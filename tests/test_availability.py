@@ -85,6 +85,9 @@ class Availability(unittest.TestCase):
         self.assertEqual(av["bar"], 0.99)
         ep = next(e for e in doc["endpoints"] if e["resource"].endswith("/steady"))
         self.assertEqual(ep["uptime_30d"], 1.0)
+        self.assertEqual((doc["payout"]["checked_at"], doc["payout"]["held"]), (None, []))
+        doc = pages.seller_json(HOST, rows, [], "Example", None, "2026-11-21T00:00:00Z", ["0xabc"])
+        self.assertEqual((doc["payout"]["checked_at"], doc["payout"]["held"]), ("2026-11-21T00:00:00Z", ["0xabc"]))
         html_text = pages.seller_page(HOST, rows, set(), [], [], None, None)[0]
         self.assertIn("Availability", html_text)
         self.assertIn("1 of 3 endpoints below 99%", html_text)

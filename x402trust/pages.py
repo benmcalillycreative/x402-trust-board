@@ -260,7 +260,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain):
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
 
 
-def seller_json(host, rows, proofs, name, onchain=None):
+def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None):
     """Machine-readable seller record: what the check-before-you-pay API reads."""
     from .report import listed_on
     grade, avg = host_grade(rows)
@@ -299,6 +299,11 @@ def seller_json(host, rows, proofs, name, onchain=None):
             "verified": level in ("dns_signed", "site_signed"),
             "best_level": level,
             "proofs": [{"address": p["address"], "level": p["level"]} for p in proofs],
+            # When the board last read this seller's DNS record and payout file (at most daily). Clients that
+            # want fresher than that read DNS themselves, as x402-trust-guard does by default.
+            "checked_at": checked_at,
+            # New addresses waiting out the hold (spec section 7): not counted yet.
+            "held": held or [],
         },
         "onchain": ({k: onchain.get(k) for k in ("usd", "payments", "payers", "own_share") if k in onchain}
                     if onchain else None),
@@ -510,6 +515,8 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         by_host[r["host"]].append(r)
     levels = payout.load(conn)
     conn.executescript(payout.SCHEMA)
+    checked = dict(conn.execute("SELECT host, checked_at FROM payout_checks").fetchall())
+    holding = payout.held(conn)
     proofs = defaultdict(list)
     for host, address, lv in ((h, a, l) for h, m in levels.items() for a, l in m.items()):
         proofs[host].append({"address": address, "level": lv})
@@ -528,7 +535,8 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(
-            seller_json(host, hrows, proofs.get(host, []), name, chain.get(host)), separators=(",", ":")))
+            seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
+                        checked.get(host.split(":")[0]), holding.get(host.split(":")[0])), separators=(",", ":")))
         index.append((name, s, grade, verified, len(hrows)))
     index.sort(key=lambda t: (t[1]))
     lis = "".join(
