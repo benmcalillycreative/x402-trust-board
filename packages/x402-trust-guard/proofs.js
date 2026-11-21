@@ -165,9 +165,10 @@ export class ProofCache {
 }
 
 const PROOF_REASON = "The address you're about to pay isn't in the payout proof this seller published.";
-const ROTATED = "The seller's DNS payout proof lists this address now (it changed after the board's last check).";
+const HELD = "The seller's DNS proof lists this address, but it's new: payout addresses count only after a 72-hour hold " +
+  "(a domain takeover looks exactly like a wallet change at first). If the seller changed wallets on purpose, it clears by itself.";
 
-/** The board's seller data with one more proof, for rebuilding a verdict after a live match. */
+/** The board's seller data with one more proof (kept for callers that rebuild a verdict). */
 export const withProof = (seller, proof) =>
   seller ? { ...seller, payout: { ...(seller.payout || {}), proofs: [...(seller.payout?.proofs || []), proof] } } : seller;
 
@@ -180,21 +181,25 @@ const liveFields = (live) => ({
 
 /**
  * Combine a verdict built from the board's data (refreshed every few hours) with a live DNS check.
- *   - The board saw a contradiction, but the address is in the seller's DNS proof now (a rotation since
- *     the board's last look): rebuild the verdict with that proof (rerun), and answer no better than
- *     "caution". Without rerun the board's answer stands.
+ *   - The live proof lists the address, but the board's record of this seller doesn't (yet), or holds it as new:
+ *     the address is inside the hold for new payout addresses (spec section 7), so "avoid", with
+ *     pay_to.on_hold set. A seller who lists the new address first and waits out the hold never gets here.
  *   - The board saw nothing wrong, but the live DNS proof doesn't list the address: "avoid".
+ * The third argument is accepted and ignored (older callers passed a verdict rebuilder).
  */
-export function reconcile(result, live, rerun = null) {
+export function reconcile(result, live) {
   if (!result || !result.pay_to || !live) return result;
-  if (live.status === "match" && result.pay_to.contradicts_seller_proof) {
-    if (!rerun) return { ...result, dns_live: live.status, ...liveFields(live) };
-    const out = rerun({ address: result.pay_to.address, level: live.level });
-    return { ...out, verdict: out.verdict === "ok" ? "caution" : out.verdict, reasons: [...(out.reasons || []), ROTATED],
-      dns_live: live.status, ...liveFields(live) };
-  }
   const out = { ...result, reasons: [...(result.reasons || [])], pay_to: { ...result.pay_to }, dns_live: live.status,
     ...liveFields(live) };
+  const held = (result.seller?.payout?.held || []).map(norm).includes(norm(result.pay_to.address));
+  if (live.status === "match" && (result.pay_to.contradicts_seller_proof || held)) {
+    out.pay_to.contradicts_seller_proof = true;
+    out.pay_to.on_hold = true;
+    out.reasons = out.reasons.filter((r) => r !== PROOF_REASON);
+    if (!out.reasons.includes(HELD)) out.reasons.push(HELD);
+    out.verdict = "avoid";
+    return out;
+  }
   if (live.status === "match" && !out.pay_to.proven_by_seller) out.pay_to.proven_by_seller = live.level;
   if (live.status === "mismatch") {
     out.pay_to.contradicts_seller_proof = true;

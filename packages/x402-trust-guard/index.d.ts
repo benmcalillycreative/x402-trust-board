@@ -6,7 +6,7 @@ export interface CheckResult {
   reasons: string[];
   endpoint: Record<string, unknown> | null;
   seller: Record<string, unknown> | null;
-  pay_to: { address: string; proven_by_seller: string | null; matches_listing: boolean | null; contradicts_seller_proof: boolean } | null;
+  pay_to: { address: string; proven_by_seller: string | null; matches_listing: boolean | null; contradicts_seller_proof: boolean; on_hold?: boolean } | null;
   board: string;
   /** Present when the seller's DNS payout proof was read live: none | match | mismatch | error. */
   dns_live?: "none" | "match" | "mismatch" | "error";
@@ -27,6 +27,8 @@ export interface GuardOptions {
   dnsProofs?: boolean;
   /** When the seller's DNS proof doesn't list the quoted address. Default "block". */
   onProofMismatch?: "block" | "allow";
+  /** A new address inside the 72-hour hold (it is in the seller's proof, but recently). Default "block"; "allow" makes it "caution". */
+  onNewPayout?: "block" | "allow";
   /** DNS-over-HTTPS JSON endpoint. Default Cloudflare. */
   doh?: string;
   onResult?: (result: CheckResult | { url: string; verdict: "error"; reasons: string[] }) => void;

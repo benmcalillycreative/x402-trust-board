@@ -23,8 +23,11 @@ about the endpoint and the address it wants paid, and **stops the payment** when
 It also reads the seller's payout proof straight from DNS (`_x402-payto` TXT records), so an address swapped
 on a compromised server is caught even between the board's refreshes, without asking anyone. The lookup is
 cached by the record's TTL (at most 24 hours) and only repeated live when the quoted address isn't in the
-cached set, so the normal path adds no DNS round trip. A legitimate rotation passes that re-check (as
-`caution`, until the board catches up); a swapped address doesn't. If DNS can't be reached, it never blocks
+cached set, so the normal path adds no DNS round trip. An address that isn't in the seller's DNS
+proof is blocked. One that is, but is new to the seller's record (listed in the last 72 hours), is blocked too
+by default: a domain takeover looks exactly like a wallet change at first, so new payout addresses wait out a
+hold (`onNewPayout: "allow"` turns that into `caution`). Sellers who list a new address first and switch after
+the hold never hit it. If DNS can't be reached, it never blocks
 on that alone. [Cache policy](https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md#61-caching).
 The result says what the DNS check found in the spec's terms: `dns_outcome` is `verified`, `mismatch`,
 `malformed`, `absent` or `unchecked`, with the proof's `dns_signature` (`valid`, `invalid`, `unverifiable`

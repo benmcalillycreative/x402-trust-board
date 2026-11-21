@@ -137,16 +137,19 @@ test("live DNS proof: a swapped payTo is blocked before any check is bought; the
   dns = [];
 });
 
-test("live DNS proof: a rotation the board hasn't seen yet is let through as caution", async () => {
+test("live DNS proof: an address new to the seller's proof is held (spec 7), unless onNewPayout allows it", async () => {
   dns = [GOOD, NEW]; paid = [];
   const seen = [];
-  const pay = client({ mode: "free", onResult: (r) => seen.push(r) });
+  let pay = client({ mode: "free", onResult: (r) => seen.push(r) });
+  await assert.rejects(pay(`https://${HOST}/rotated`), /72-hour hold/);
+  assert.deepEqual(paid, [], "a domain takeover looks like this at first: not paid by default");
+  let r = seen.at(-1);
+  assert.deepEqual([r.verdict, r.pay_to.on_hold, r.dns_outcome], ["avoid", true, "verified"]);
+  pay = client({ mode: "free", onNewPayout: "allow", onResult: (r) => seen.push(r) });
   assert.equal((await pay(`https://${HOST}/rotated`)).status, 200);
   assert.deepEqual(paid, ["/rotated"]);
-  const r = seen.at(-1);
+  r = seen.at(-1);
   assert.equal(r.verdict, "caution");
-  assert.equal(r.pay_to.contradicts_seller_proof, false);
-  assert.match(r.reasons.join(" "), /changed after the board's last check/);
   dns = [];
 });
 
@@ -201,6 +204,15 @@ test("proof cache reports the spec's outcomes and the signature status (spec 6.2
   const out = reconcile({ verdict: "ok", reasons: [], pay_to: { address: GOOD } },
     { status: "match", outcome: "verified", level: "dns", signature: "invalid", issued: "2026-11-19" });
   assert.deepEqual([out.verdict, out.dns_outcome, out.dns_signature, out.dns_issued], ["ok", "verified", "invalid", "2026-11-19"]);
+});
+
+test("reconcile: an address the board holds as new stays blocked even when live DNS lists it", () => {
+  const held = { verdict: "ok", reasons: [], seller: { payout: { held: [NEW] } },
+    pay_to: { address: NEW, contradicts_seller_proof: false } };
+  const out = reconcile(held, { status: "match", outcome: "verified", level: "dns_signed", signature: "valid" });
+  assert.deepEqual([out.verdict, out.pay_to.on_hold], ["avoid", true]);
+  const plain = reconcile({ ...held, seller: { payout: { held: [] } } }, { status: "match", outcome: "verified", level: "dns" });
+  assert.deepEqual([plain.verdict, plain.pay_to.proven_by_seller], ["ok", "dns"]);
 });
 
 test("proofs.js is the same file in the API and the guard", () => {

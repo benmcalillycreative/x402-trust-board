@@ -152,9 +152,11 @@ A live DNS lookup should not sit in front of every payment. Clients SHOULD:
 1. Cache a domain's proof set for **min(record TTL, 24 hours)**. When no record exists, cache that answer
    for the negative TTL (the SOA minimum), capped the same way.
 2. When the quoted `payTo` **is** in the cached set, pay. No lookup.
-3. When it **isn't**, look up DNS live (bypassing the cache) before deciding. A legitimate rotation
-   passes this re-check; an address swapped on a compromised server fails it, because the attacker
-   can't change the domain's DNS. This is the only path that pays for a round trip.
+3. When it **isn't**, look up DNS live (bypassing the cache) before deciding. An address swapped on a
+   compromised server fails this re-check, because the attacker can't change the domain's DNS. An address
+   that passes it but is new to the domain's record is still inside the hold (section 7): a verifier with
+   history (directly, or through a monitor) SHOULD treat it as on hold rather than verified. This is the only
+   path that pays for a round trip.
 4. Rate-limit those re-checks per domain (for example, at most one a minute), so a hostile server
    quoting random addresses can't make the client hammer DNS.
 5. Treat a failed lookup as no evidence either way: never block on DNS being unreachable alone.

@@ -19,7 +19,7 @@ import { openapi, wellKnown } from "./openapi.js";
 import { ICON_PNG_BASE64 } from "./icon.js";
 import { registerPlan, planRoute, decodeSettlement } from "./plan.js";
 import { countPaid, stats } from "./stats.js";
-import { ProofCache, reconcile, withProof } from "./proofs.js";
+import { ProofCache, reconcile } from "./proofs.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
@@ -290,11 +290,11 @@ app.get("/v1/check", async (c) => {
   }
   const payTo = c.req.query("payTo");
   let result = verdict(target, seller, payTo, c.env.BOARD_URL);
-  // The board reads payout proofs a few times a day. When its data says the address contradicts the
-  // seller's proof, look at DNS live before answering: the seller may have rotated since.
-  if (seller && result.pay_to?.contradicts_seller_proof) {
+  // The board reads payout proofs about daily. When its data says the address contradicts the seller's
+  // proof, or holds it as new, look at DNS live before answering (proofs.js reconcile decides).
+  if (seller && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
     const live = await proofCache(c.env).check(target.host, payTo, { fresh: true });
-    result = reconcile(result, live, (p) => verdict(target, withProof(seller, p), payTo, c.env.BOARD_URL));
+    result = reconcile(result, live);
   }
   return c.json(result);
 });

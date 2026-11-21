@@ -114,9 +114,9 @@ try {
   const bad = await pay(`${W}/v1/check?url=${encodeURIComponent("https://api.example.com/x")}&payTo=0x${"dd".repeat(20)}`);
   assert.equal((await bad.json()).verdict, "avoid");
   const rot = await (await pay(`${W}/v1/check?url=${encodeURIComponent("https://api.example.com/x")}&payTo=0x${"ee".repeat(20)}`)).json();
-  assert.equal(rot.verdict, "caution", JSON.stringify(rot));
+  assert.equal(rot.verdict, "avoid", JSON.stringify(rot)); // new in the seller's DNS proof: inside the hold
   assert.equal(rot.dns_live, "match");
-  assert.equal(rot.pay_to.contradicts_seller_proof, false);
+  assert.equal(rot.pay_to.on_hold, true);
   assert.ok(calls.some((u) => u.startsWith("/dns?name=_x402-payto.api.example.com")));
   const unk = await pay(`${W}/v1/check?url=${encodeURIComponent("https://never.example/x")}`);
   assert.equal((await unk.json()).verdict, "unknown");

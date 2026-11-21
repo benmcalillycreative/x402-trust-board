@@ -14,7 +14,7 @@
 // board's refreshes. That lookup is cached by the record's TTL (at most 24 hours) and only repeated
 // live when the quoted address isn't in the cached set: no DNS round trip on the normal path.
 import { parseTarget, verdict } from "./verdict.js";
-import { ProofCache, reconcile, withProof } from "./proofs.js";
+import { ProofCache, reconcile } from "./proofs.js";
 
 export const DEFAULT_API = "https://api.settlewatch.com";
 export const DEFAULT_BOARD = "https://settlewatch.com/";
@@ -41,6 +41,8 @@ export class PaymentBlocked extends Error {
  * @param {boolean} [opts.dnsProofs=true]  check the seller's DNS payout proof live (cached by its TTL)
  * @param {"block"|"allow"} [opts.onProofMismatch="block"]  the seller's DNS proof doesn't list the address
  *        (use "allow" only for sellers that quote a fresh address for every payment)
+ * @param {"block"|"allow"} [opts.onNewPayout="block"]  the address is in the seller's proof but new, inside the
+ *        72-hour hold (spec section 7). "allow" treats it as "caution" instead, so onCaution decides
  * @param {string} [opts.doh]  DNS-over-HTTPS JSON endpoint (default Cloudflare)
  * @param {(result: object) => void} [opts.onResult]  called with every verdict (for logging)
  * @param {typeof fetch} [opts.fetch]
@@ -50,7 +52,7 @@ export class PaymentBlocked extends Error {
 export function withTrustGuard(client, opts = {}) {
   const o = {
     mode: "paid", onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
-    dnsProofs: true, onProofMismatch: "block",
+    dnsProofs: true, onProofMismatch: "block", onNewPayout: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
   };
   const cache = new Map();
@@ -64,10 +66,10 @@ export function withTrustGuard(client, opts = {}) {
       if (!res.ok) throw new Error(`board returned HTTP ${res.status}`);
       const seller = await res.json();
       const result = verdict(target, seller, payTo, o.board);
-      // The board's file says the address contradicts the seller's proof: ask DNS live, the seller may have rotated.
-      if (o.dnsProofs && result.pay_to?.contradicts_seller_proof) {
+      // The board's file says the address contradicts the seller's proof, or holds it as new: ask DNS live.
+      if (o.dnsProofs && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
         const live = await proofs.check(target.host, payTo, { fresh: true });
-        return reconcile(result, live, (p) => verdict(target, withProof(seller, p), payTo, o.board));
+        return reconcile(result, live);
       }
       return result;
     }
@@ -114,6 +116,7 @@ export function withTrustGuard(client, opts = {}) {
     }
     if (!result) return;
     if (live && live.status !== "mismatch") result = reconcile(result, live);
+    if (result.pay_to?.on_hold && result.verdict === "avoid" && o.onNewPayout === "allow") result = { ...result, verdict: "caution" };
     o.onResult?.(result);
     const block =
       result.verdict === "avoid" ||
