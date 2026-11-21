@@ -344,10 +344,15 @@ def build_html(rows, crawl, onchain=None):
             f"{crawl['new_endpoints']:,} new · {crawl['delisted']:,} dropped"
         )
 
+    from .pages import share_tags  # here, not at the top: pages imports from this module
+    share = share_tags("Settle Watch: check an x402 seller before you pay",
+                       "Uptime, prices and payout-address proofs for thousands of agent-payable APIs, checked around the clock.")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settle Watch</title>
+<meta name="description" content="Check an x402 seller before your agent pays it: uptime, prices and payout-address proofs for thousands of agent-payable APIs.">
+{share}
 <style>
 :root {{
   --bg:#f7f6f2; --panel:#ffffff; --ink:#1b1b18; --muted:#6b6a63; --line:#e4e2da;

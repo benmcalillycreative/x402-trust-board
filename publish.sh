@@ -40,6 +40,8 @@ for f in site/*.html; do
     sed 's|<span class="contact-line">.*</span>||' "$f" > "$SITE/$(basename "$f")"
   fi
 done
+# Images for link previews (share cards).
+for f in site/*.png; do if [ -f "$f" ]; then cp "$f" "$SITE/"; fi; done
 # The board's own domain (GitHub Pages reads it from this file; github.io links redirect there).
 # Set X402T_PUBLISH_DOMAIN= (empty) in settings.env to publish without one.
 DOMAIN="${X402T_PUBLISH_DOMAIN-settlewatch.com}"

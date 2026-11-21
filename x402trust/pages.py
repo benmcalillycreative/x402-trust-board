@@ -105,10 +105,25 @@ details{margin-top:12px}details summary{cursor:pointer}details form.alert{margin
 """
 
 
+SHARE_IMAGE = "https://settlewatch.com/og.png"
+
+
+def share_tags(title, description, image=SHARE_IMAGE):
+    """Open Graph and Twitter tags, so a link to the page shows a card on LinkedIn, Facebook, X and Slack."""
+    t, d = esc(title), esc(description)
+    return (f'<meta property="og:site_name" content="Settle Watch"><meta property="og:type" content="website">'
+            f'<meta property="og:title" content="{t}"><meta property="og:description" content="{d}">'
+            f'<meta property="og:image" content="{image}"><meta property="og:image:width" content="1200">'
+            f'<meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">'
+            f'<meta name="twitter:title" content="{t}"><meta name="twitter:description" content="{d}">'
+            f'<meta name="twitter:image" content="{image}">')
+
+
 def page(title, body, description=""):
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}">'
+            f'{share_tags(title, description or "Check an x402 seller before your agent pays it.")}'
             f'<style>{PAGE_CSS}</style></head><body><main>{body}</main></body></html>')
 
 
