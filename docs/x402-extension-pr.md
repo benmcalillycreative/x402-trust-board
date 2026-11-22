@@ -20,6 +20,7 @@ that keeps DNS off the hot path, named outcomes with signature status as a separ
 addresses so a registrar takeover is caught while honest rotations pass.
 
 **Implementations.** x402-trust-guard (client hook), teppi-check 0.6.0+ (independent verifier), Settle Watch
-(monitor and seller tooling). Two sellers publish DNS proofs today, one signed.
+(monitor and seller tooling). Three seller domains publish DNS proofs today (two signed, one covering ten services), and one more publishes
+the well-known file across nine hosts; the live list is at settlewatch.com/proofs.html.
 
 Happy to rename, trim, or restructure to fit how the maintainers want extensions shaped.
