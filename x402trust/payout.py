@@ -44,6 +44,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import config, db, netguard
 from .ethsig import hexbytes, keccak256, personal_hash, recover_address
@@ -329,8 +330,26 @@ def check_host(host):
 
 # ---------- the cycle step ----------
 
+EXTRA_HOSTS_FILE = Path(__file__).resolve().parent.parent / "proof-hosts.txt"
+
+
+def extra_hosts(path=None):
+    """Domains listed in proof-hosts.txt: they publish a proof but no catalog lists them."""
+    try:
+        lines = Path(path or EXTRA_HOSTS_FILE).read_text().splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        h = line.split("#")[0].strip().lower().rstrip(".")
+        if h and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", h) and h not in out:
+            out.append(h)
+    return out
+
+
 def due_hosts(conn):
-    """Hosts that quoted a pay-to address recently and haven't been checked today."""
+    """Hosts that quoted a pay-to address recently and haven't been checked today, plus the
+    domains in proof-hosts.txt."""
     since = (datetime.now(timezone.utc) - timedelta(days=config.SCORE_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = conn.execute(
@@ -338,7 +357,9 @@ def due_hosts(conn):
            WHERE p.ts >= ? AND p.quoted_pay_to IS NOT NULL AND e.host IS NOT NULL
              AND e.host NOT IN (SELECT host FROM payout_checks WHERE checked_at >= ?)""",
         (since, cutoff)).fetchall()
-    return [r[0].split(":")[0] for r in rows]
+    hosts = [r[0].split(":")[0] for r in rows]
+    recent = {r[0] for r in conn.execute("SELECT host FROM payout_checks WHERE checked_at >= ?", (cutoff,))}
+    return hosts + [h for h in extra_hosts() if h not in recent and h not in hosts]
 
 
 def level_of(source, signer):

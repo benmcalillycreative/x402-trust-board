@@ -487,7 +487,7 @@ PROOF_ORDER = ["dns_signed", "site_signed", "dns", "site"]
 SHORT_LEVEL = {"dns_signed": "DNS + signature", "site_signed": "Site file + signature", "dns": "DNS", "site": "Site file"}
 
 
-def proofs_page(entries, total, manifest_only=0, held=None):
+def proofs_page(entries, total, manifest_only=0, held=None, outside=None):
     """proofs.html: every seller that proves its payout wallet, strongest first.
 
     entries: [(host, slug, name, level, n_addresses)]; total: sellers on the board."""
@@ -506,6 +506,16 @@ def proofs_page(entries, total, manifest_only=0, held=None):
     table = (f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Proof</th><th>Addresses</th><th></th></tr>'
              f'</thead><tbody>{rows}</tbody></table></div>') if entries else \
         '<div class="card"><p>No seller publishes one yet. <a href="verify.html">Be the first</a>.</p></div>'
+    outside = sorted(outside or [], key=lambda e: (PROOF_ORDER.index(e[1]), e[0]))
+    out_rows = "".join(
+        f'<tr><td><a href="https://{esc(h)}" rel="nofollow">{esc(h)}</a></td><td>{esc(SHORT_LEVEL[lv])}</td>'
+        f'<td>{k}</td><td>{"new address on hold" if held.get(h) else ""}</td></tr>' for h, lv, k in outside)
+    outside_html = (
+        '<h2>Outside the catalogs</h2><p class="muted">These publish a proof but aren\'t listed in a catalog the board '
+        'reads, so they have no seller page. Listed from '
+        '<a href="https://github.com/benmcalillycreative/x402-trust-board/blob/main/proof-hosts.txt">proof-hosts.txt</a>.</p>'
+        f'<div class="card wrap"><table><thead><tr><th>Domain</th><th>Proof</th><th>Addresses</th><th></th></tr>'
+        f'</thead><tbody>{out_rows}</tbody></table></div>') if outside else ""
     extra = (f'<p class="muted">{manifest_only:,} more only list a wallet in their own x402 manifest. That is served by the '
              f'same server as the 402, so it can\'t catch a swap and doesn\'t count here.</p>') if manifest_only else ""
     body = (
@@ -519,7 +529,7 @@ def proofs_page(entries, total, manifest_only=0, held=None):
         'DNS is the strongest kind: a server takeover can\'t change it. '
         '<a href="https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md">'
         'Read the spec</a>.</p></div>'
-        f'{table}{extra}'
+        f'{table}{extra}{outside_html}'
         '<p class="muted">Updated with every board run. New addresses wait out a 72-hour hold before they count '
         '(spec section 7). <a href="payouts.json">payouts.json</a> has the raw data.</p>')
     return page("Payout proofs: Settle Watch", body,
@@ -616,17 +626,21 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     (outdir / "method.html").write_text(method_page())
     (outdir / "listing.html").write_text(listing_page())
     names = {s: n for n, s, *_ in index}
-    proven, manifest_only = [], 0
+    proven, manifest_only, outside = [], 0, []
+    extras = set(payout.extra_hosts())
     for host, m in levels.items():
         lv = best_level(set(m.values()))
         s = slug(host)
+        if lv and lv != "manifest" and s not in names and host in extras:
+            outside.append((host, lv, sum(1 for v in m.values() if v != "manifest")))
+            continue
         if not lv or s not in names:
             continue
         if lv == "manifest":
             manifest_only += 1
             continue
         proven.append((host, s, names[s], lv, sum(1 for v in m.values() if v != "manifest")))
-    (outdir / "proofs.html").write_text(proofs_page(proven, len(index), manifest_only, holding))
+    (outdir / "proofs.html").write_text(proofs_page(proven, len(index), manifest_only, holding, outside))
     (outdir / "sellers.html").write_text(page("Sellers: Settle Watch", body,
                                               "Every seller on Settle Watch, with grades and payout verification."))
     log(f"  Seller pages: {len(index):,}")

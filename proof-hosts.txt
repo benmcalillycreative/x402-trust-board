@@ -1,0 +1,5 @@
+# Domains that publish an x402 payout proof but aren't (yet) in a catalog the board reads.
+# The board checks these daily and lists them on proofs.html under "Outside the catalogs".
+# One domain per line. Add yours with a pull request.
+api.teppi.xyz
+agentbadge.xyz

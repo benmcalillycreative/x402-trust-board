@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from x402trust import pages
 
@@ -26,3 +27,21 @@ class ProofsPage(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OutsideTheCatalogs(unittest.TestCase):
+    def test_extra_hosts_file_is_parsed_safely(self):
+        import tempfile
+        from x402trust import payout
+        f = Path(tempfile.mkdtemp()) / "h.txt"
+        f.write_text("# comment\nAgentBadge.xyz.\napi.teppi.xyz  # tool\n\nnot a host\nagentbadge.xyz\n")
+        self.assertEqual(payout.extra_hosts(f), ["agentbadge.xyz", "api.teppi.xyz"])
+        self.assertEqual(payout.extra_hosts(Path("/nonexistent/x.txt")), [])
+
+    def test_outside_section_lists_domains_without_seller_links(self):
+        from x402trust.pages import proofs_page
+        html = proofs_page([], 10, outside=[("agentbadge.xyz", "dns_signed", 1)])
+        self.assertIn("Outside the catalogs", html)
+        self.assertIn('href="https://agentbadge.xyz"', html)
+        self.assertNotIn("seller/agentbadge", html)
+        self.assertNotIn("Outside the catalogs", proofs_page([], 10))
