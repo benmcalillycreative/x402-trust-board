@@ -109,7 +109,7 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
       <div style="flex:0 1 170px"><label for="issued">Date</label>
         <input type="date" id="issued"></div>
     </div>
-    <p class="hint">The address your 402 responses ask to be paid to.</p>
+    <p class="hint">The address your 402 responses ask to be paid to (x402 <code>payTo</code> or MPP <code>recipient</code>).</p>
   </div>
   <div class="step">
     <b>Sign this message with that wallet</b>
@@ -123,7 +123,7 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
     <textarea id="sig" placeholder="0x… (filled in automatically when you sign above, or paste it here)" spellcheck="false"></textarea>
     <p class="hint">No browser wallet? Sign the exact message with any wallet's "sign message" feature, or from a terminal:
       <code>cast wallet sign --private-key $KEY "$(cat message.txt)"</code>. Smart wallets (like Coinbase Smart Wallet) work
-      too, as long as the wallet is deployed on Base.</p>
+      too, as long as the wallet is deployed on Base (or on Tempo, for MPP payouts).</p>
   </div>
   <div class="step">
     <b>Publish one of these</b>

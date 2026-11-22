@@ -93,6 +93,8 @@ AVAILABILITY_DAYS = 30
 # library has no DNS client; smart-wallet signatures are checked on Base.
 DOH_URL = os.environ.get("X402T_DOH_URL", "https://cloudflare-dns.com/dns-query")
 BASE_RPC_URL = os.environ.get("X402T_BASE_RPC_URL", "https://mainnet.base.org")
+# Tempo (chain 4217), where most MPP payees are paid: used to check smart-wallet payout signatures.
+TEMPO_RPC_URL = os.environ.get("X402T_TEMPO_RPC_URL", "https://rpc.tempo.xyz")
 
 # The MPP (Machine Payments Protocol) service directory. Set to "" to turn MPP off.
 MPP_CATALOG_URL = os.environ.get("X402T_MPP_CATALOG_URL", "https://mpp.dev/api/services")

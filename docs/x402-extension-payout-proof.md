@@ -125,6 +125,9 @@ The advertisement is a hint only. It comes from the same server whose `payTo` is
 
 `PaymentPayload` carries nothing for this extension.
 
+The same record also covers MPP payees: there the address checked is the `recipient` in a
+`WWW-Authenticate: Payment` challenge. A seller paid at one address on both protocols publishes one record.
+
 ---
 
 ## Client verification

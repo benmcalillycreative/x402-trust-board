@@ -20,11 +20,21 @@ It needs no change to x402 itself, no registry, and no transaction.
 
 - **Seller domain**: the DNS name the paid resource is served from (`api.example.com`), or a parent of
   it that the seller controls (`example.com`).
-- **Payout address**: an address that appears in `accepts[].payTo`.
+- **Payout address**: an address that appears in `accepts[].payTo`, or, for MPP (section 2.1), the
+  `recipient` of a `WWW-Authenticate: Payment` challenge.
 - **Proof**: a statement, in one of the locations below, that a payout address belongs to the seller domain.
 - **Verifier**: anything that checks proofs (a client before paying, a facilitator, a catalog, a monitor).
 
 The key words MUST, SHOULD and MAY are used as in RFC 2119.
+
+### 2.1 MPP
+
+The Machine Payments Protocol has the same gap: a `402` carries `WWW-Authenticate: Payment` challenges
+whose `request` names a `recipient`, and nothing ties that recipient to the domain. Payout proofs cover
+it unchanged. The record, file, signed message and outcomes are the same; the address checked is the
+challenge's `recipient` instead of `payTo`. One record serves both protocols when a seller is paid at
+the same address. Payment methods with no on-chain recipient (card payments through a processor) have
+nothing to check and are out of scope.
 
 ## 3. Where proofs live
 
@@ -100,7 +110,9 @@ Issued: <YYYY-MM-DD>
 - Sign with EIP-191 `personal_sign` (`"\x19Ethereum Signed Message:\n" + len + message`).
 - **Externally owned accounts:** valid if `ecrecover` returns the address.
 - **Smart-contract wallets:** valid if `isValidSignature(hash, signature)` (ERC-1271) on the payout
-  network returns `0x1626ba7e`.
+  network returns `0x1626ba7e`: Base for most x402 sellers, Tempo (chain 4217) for most MPP payees. A
+  verifier that doesn't know the network MAY try each chain it supports and accept the first where the
+  wallet is deployed and the check passes.
 - **Undeployed smart wallets** (ERC-6492 wrapped signatures) are out of scope for v1: verifiers MAY
   report them as unverifiable rather than invalid. Sellers should deploy the wallet or sign with an EOA.
 

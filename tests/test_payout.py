@@ -62,13 +62,46 @@ class Signatures(unittest.TestCase):
     def test_smart_wallet_via_erc1271(self):
         calls = []
 
-        def fake_rpc(method, params):
+        def fake_rpc(method, params, url=None):
             calls.append(method)
             return "0x6080" if method == "eth_getCode" else "0x1626ba7e" + "00" * 28
 
+        saved = payout._rpc
         payout._rpc = fake_rpc
-        self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API)[0], "contract")
+        try:
+            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API)[0], "contract")
+        finally:
+            payout._rpc = saved
         self.assertEqual(calls, ["eth_getCode", "eth_call"])
+
+    def test_smart_wallet_on_tempo_for_mpp_payees(self):
+        calls = []
+
+        def fake_rpc(method, params, url=None):
+            calls.append((method, url))
+            if method == "eth_getCode":
+                return "0x6080" if url == config.TEMPO_RPC_URL else "0x"
+            return "0x1626ba7e" + "00" * 28
+
+        saved = payout._rpc
+        payout._rpc = fake_rpc
+        try:
+            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API)[0], "contract")
+        finally:
+            payout._rpc = saved
+        self.assertEqual([m for m, _ in calls], ["eth_getCode", "eth_getCode", "eth_call"])
+        self.assertEqual(calls[-1][1], config.TEMPO_RPC_URL)
+
+    def test_mpp_recipient_is_checked_like_pay_to(self):
+        # An MPP endpoint's recipient arrives as quoted_pay_to on Tempo; a DNS proof covers it the same way.
+        c = Context.__new__(Context)
+        c.wallet_domains, c.rotating_hosts = defaultdict(set), set()
+        c.payout = {"mpp.example.com": {ADDR: "dns_signed"}}
+        ep = {"host": "mpp.example.com", "resource": "https://mpp.example.com/x", "protocol": "mpp",
+              "catalog_json": json.dumps({"accepts": [{"scheme": "exact", "network": "eip155:4217", "payTo": None}]})}
+        tempo = lambda a: [{"quoted_pay_to": a, "quoted_network": "eip155:4217"}]
+        self.assertEqual(wallet_flags(ep, tempo(ADDR), c), {"payout_verified_dns"})
+        self.assertEqual(wallet_flags(ep, tempo(OTHER), c), {"payout_mismatch"})
 
 
 class Formats(unittest.TestCase):

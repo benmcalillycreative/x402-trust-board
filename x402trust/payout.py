@@ -121,9 +121,9 @@ def _valid_date(issued):
     return d <= datetime.now(timezone.utc) + timedelta(days=1)
 
 
-def _rpc(method, params):
+def _rpc(method, params, url=None):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
-    req = urllib.request.Request(config.BASE_RPC_URL, data=body, method="POST",
+    req = urllib.request.Request(url or config.BASE_RPC_URL, data=body, method="POST",
                                  headers={"Content-Type": "application/json",
                                           "User-Agent": config.USER_AGENT})
     with urllib.request.urlopen(req, timeout=config.PROBE_TIMEOUT) as resp:
@@ -133,15 +133,20 @@ def _rpc(method, params):
     return out.get("result")
 
 
-def _erc1271_valid(address, msg_hash, signature):
-    """Ask a smart-contract wallet on Base whether it signed this hash."""
-    if _rpc("eth_getCode", [address, "latest"]) in (None, "0x", "0x0"):
-        return False
+def SIGNATURE_CHAINS():
+    return [(n, u) for n, u in (("Base", config.BASE_RPC_URL), ("Tempo", config.TEMPO_RPC_URL)) if u]
+
+
+def _erc1271_valid(address, msg_hash, signature, url=None):
+    """Ask a smart-contract wallet whether it signed this hash. None if there's no contract at the
+    address on this chain, so the caller can try the next one."""
+    if _rpc("eth_getCode", [address, "latest"], url) in (None, "0x", "0x0"):
+        return None
     sig = signature
     padded = sig + b"\x00" * (-len(sig) % 32)
     data = ("0x1626ba7e" + msg_hash.hex() + (64).to_bytes(32, "big").hex()
             + len(sig).to_bytes(32, "big").hex() + padded.hex())
-    result = _rpc("eth_call", [{"to": address, "data": data}, "latest"]) or ""
+    result = _rpc("eth_call", [{"to": address, "data": data}, "latest"], url) or ""
     return result.lower().startswith("0x1626ba7e")
 
 
@@ -161,11 +166,14 @@ def check_signature(domain, address, issued, signature):
         return "wallet", ""
     if sig.endswith(ERC6492_SUFFIX):
         return "unverifiable", "smart wallet not deployed yet (ERC-6492); deploy it or sign with a regular wallet"
-    try:
-        if _erc1271_valid(address, msg_hash, sig):
+    # A smart wallet is checked on the chain it lives on: Base for x402, Tempo for MPP payees.
+    for name, url in SIGNATURE_CHAINS():
+        try:
+            ok = _erc1271_valid(address, msg_hash, sig, url)
+        except Exception as exc:  # RPC trouble: try again tomorrow rather than call it invalid
+            return "unverifiable", f"couldn't reach {name} to check a smart-wallet signature: {exc}"[:200]
+        if ok:
             return "contract", ""
-    except Exception as exc:  # RPC trouble: try again tomorrow rather than call it invalid
-        return "unverifiable", f"couldn't reach Base to check a smart-wallet signature: {exc}"[:200]
     return "invalid", "signature doesn't match this address and message"
 
 
