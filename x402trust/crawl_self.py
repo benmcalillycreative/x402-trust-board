@@ -23,6 +23,7 @@ from . import config, crawl, db, netguard
 PATH = "/.well-known/x402"
 MAX_PER_HOST = 100
 CHECK_EVERY_HOURS = 20
+MAX_ORIGINS_PER_RUN = 400   # spread the reading over cycles so one cycle never runs long
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS self_listed (
@@ -125,7 +126,7 @@ def run(conn=None, log=print, now=None):
     conn.executescript(SCHEMA)
     now = now or datetime.now(timezone.utc)
     ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    todo = due(conn, origins(conn), now)
+    todo = due(conn, origins(conn), now)[:MAX_ORIGINS_PER_RUN]
     added = relisted = seen_total = 0
     if todo:
         log(f"Reading sellers' own manifests on {len(todo):,} hosts")

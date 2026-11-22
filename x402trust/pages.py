@@ -578,10 +578,11 @@ def listing_page():
 def build(conn, rows, outdir, onchain_hosts=None, log=print):
     """Write seller/, badge/ and sellers.html under outdir. Returns the number of pages."""
     from .report import website
-    from .probe import PAYEE_SCHEMA
-    conn.executescript(PAYEE_SCHEMA)
-    month_ago = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    payee_names = dict(conn.execute("SELECT resource, name FROM payee_names WHERE last_seen >= ?", (month_ago,)))
+    try:
+        month_ago = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        payee_names = dict(conn.execute("SELECT resource, name FROM payee_names WHERE last_seen >= ?", (month_ago,)))
+    except Exception:  # no table yet, or anything else: publish without it
+        payee_names = {}
     by_host = defaultdict(list)
     for r in rows:
         if r.get("delisted") or "delisted" in r["flags"]:
@@ -627,7 +628,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     (outdir / "listing.html").write_text(listing_page())
     names = {s: n for n, s, *_ in index}
     proven, manifest_only, outside = [], 0, []
-    extras = set(payout.extra_hosts())
+    try:
+        extras = set(payout.extra_hosts())
+    except Exception:
+        extras = set()
     for host, m in levels.items():
         lv = best_level(set(m.values()))
         s = slug(host)

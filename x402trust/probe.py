@@ -239,9 +239,13 @@ def run(conn=None, limit=None, log=print):
                 [res.get(c) for c in COLUMNS],
             )
             if res.get("payee_name"):
-                conn.execute(
-                    "INSERT INTO payee_names VALUES (?,?,?,?) ON CONFLICT (resource) DO UPDATE SET "
-                    "name=excluded.name, last_seen=excluded.last_seen", (res["resource"], res["payee_name"], res["ts"], res["ts"]))
+                try:
+                    conn.execute(
+                        "INSERT INTO payee_names VALUES (?,?,?,?) ON CONFLICT (resource) DO UPDATE SET "
+                        "name=excluded.name, last_seen=excluded.last_seen",
+                        (res["resource"], res["payee_name"], res["ts"], res["ts"]))
+                except Exception:  # a side table must never stop the probe run
+                    pass
             done += 1
             if done % 500 == 0:
                 conn.commit()
