@@ -438,7 +438,7 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
   <a class="stat red" href="#red"><b>{len(red):,}</b><span>red flags</span></a>
   <div class="stat"><b>{len(terms):,}</b><span>with payment-term problems</span></div>
   <div class="stat"><b>{len(graded):,}</b><span>graded ({grades.get('A', 0):,} A)</span></div>
-  <a class="stat" href="verify.html"><b>{n_verified:,}</b><span>with a verified payout address</span></a>
+  <a class="stat" href="proofs.html"><b>{n_verified:,}</b><span>with a verified payout address</span></a>
 </div>
 <div class="twocol">
 <div><h2>Who's really in the catalog</h2>

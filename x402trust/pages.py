@@ -481,6 +481,49 @@ if(q.get('url')){f.url.value=q.get('url');if(q.get('method')==='POST')f.method.v
 """
 
 
+PROOF_ORDER = ["dns_signed", "site_signed", "dns", "site"]
+SHORT_LEVEL = {"dns_signed": "DNS + signature", "site_signed": "Site file + signature", "dns": "DNS", "site": "Site file"}
+
+
+def proofs_page(entries, total, manifest_only=0, held=None):
+    """proofs.html: every seller that proves its payout wallet, strongest first.
+
+    entries: [(host, slug, name, level, n_addresses)]; total: sellers on the board."""
+    held = held or {}
+    entries = sorted(entries, key=lambda e: (PROOF_ORDER.index(e[3]), e[1]))
+    n = len(entries)
+    n_dns = sum(1 for e in entries if e[3].startswith("dns"))
+    n_signed = sum(1 for e in entries if e[3].endswith("_signed"))
+    share = f"{n / total * 100:.1f}" if total else "0"
+    rows = "".join(
+        f'<tr><td><a href="seller/{esc(s)}.html">{esc(s)}</a>'
+        f'{f"<br><span class=muted>{esc(nm)}</span>" if nm and nm != s else ""}</td>'
+        f'<td>{esc(SHORT_LEVEL[lv])}</td><td>{k}</td>'
+        f'<td>{"new address on hold" if held.get(h) else ""}</td></tr>'
+        for h, s, nm, lv, k in entries)
+    table = (f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Proof</th><th>Addresses</th><th></th></tr>'
+             f'</thead><tbody>{rows}</tbody></table></div>') if entries else \
+        '<div class="card"><p>No seller publishes one yet. <a href="verify.html">Be the first</a>.</p></div>'
+    extra = (f'<p class="muted">{manifest_only:,} more only list a wallet in their own x402 manifest. That is served by the '
+             f'same server as the 402, so it can\'t catch a swap and doesn\'t count here.</p>') if manifest_only else ""
+    body = (
+        '<p class="muted"><a href="index.html">Settle Watch</a> / Payout proofs</p>'
+        '<h1>Who proves their payout wallet</h1>'
+        f'<p class="sub"><b>{n:,} of {total:,}</b> sellers ({share}%) publish a payout proof: {n_dns:,} in DNS, '
+        f'{n_signed:,} signed by the payout wallet. An agent can check it before it pays, so a hijacked server '
+        'can\'t quietly swap in its own wallet.</p>'
+        '<div class="card"><p><b>Run an x402 service?</b> <a href="verify.html">Publish your proof</a>: one DNS record, '
+        'signed by your payout wallet, about ten minutes and free. You\'ll show up here on the next board run. '
+        'DNS is the strongest kind: a server takeover can\'t change it. '
+        '<a href="https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md">'
+        'Read the spec</a>.</p></div>'
+        f'{table}{extra}'
+        '<p class="muted">Updated with every board run. New addresses wait out a 72-hour hold before they count '
+        '(spec section 7). <a href="payouts.json">payouts.json</a> has the raw data.</p>')
+    return page("Payout proofs: Settle Watch", body,
+                f"{n:,} of {total:,} x402 sellers prove their payout wallet. See who, and publish yours.")
+
+
 def listing_page():
     """'Why isn't my endpoint in the Bazaar?' A free check for sellers, run by the check API."""
     body = (
@@ -565,6 +608,18 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     (outdir / "pro.html").write_text(pro_page())
     (outdir / "method.html").write_text(method_page())
     (outdir / "listing.html").write_text(listing_page())
+    names = {s: n for n, s, *_ in index}
+    proven, manifest_only = [], 0
+    for host, m in levels.items():
+        lv = best_level(set(m.values()))
+        s = slug(host)
+        if not lv or s not in names:
+            continue
+        if lv == "manifest":
+            manifest_only += 1
+            continue
+        proven.append((host, s, names[s], lv, sum(1 for v in m.values() if v != "manifest")))
+    (outdir / "proofs.html").write_text(proofs_page(proven, len(index), manifest_only, holding))
     (outdir / "sellers.html").write_text(page("Sellers: Settle Watch", body,
                                               "Every seller on Settle Watch, with grades and payout verification."))
     log(f"  Seller pages: {len(index):,}")
