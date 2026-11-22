@@ -232,8 +232,9 @@ Exceptions verifiers should handle:
 
 - To rotate: publish the new address (new record or entry), **wait one TTL** so resolvers serve it,
   switch `payTo`, then remove the old one.
-- TTL: 3600 seconds is a sensible default. Lower it (to 300, say) a day before a planned change and
-  raise it again after.
+- TTL: **300 seconds** is the suggested default. Clients cache for min(TTL, 24 h), so the TTL is also
+  the worst-case window for revoking an address after a compromise, which nobody plans for. The cost
+  is a few more DNS lookups.
 - To revoke: remove the record or entry. Verifiers SHOULD re-check at least daily.
 - Verifiers that keep history SHOULD remember the addresses a domain has proven (trust on first use, like
   SSH host keys) and hold a newly listed address for a while before it counts (Settle Watch: 72 hours),
@@ -297,7 +298,7 @@ Verifiers:
 - The Settle Watch board, which also keeps the history behind section 7's hold.
 
 Sellers publishing a DNS proof: `madebydevx.com` (signed, covers its 10 services), `api.settlewatch.com` (signed),
-`api.teppi.xyz`. Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
+`api.teppi.xyz` (signed). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
 
 ## 10. Relation to the Offer and Receipt extension
 

@@ -24,7 +24,7 @@ transaction. A seller that publishes nothing is unaffected, and an absent proof 
 One TXT record per payout address at `_x402-payto.<domain>`:
 
 ```
-_x402-payto.example.com.  3600  IN  TXT  "v=x402payto1; a=0x1234567890AbcdEF1234567890aBcdef12345678; d=2026-11-19; s=0x62d8…1c"
+_x402-payto.example.com.  300  IN  TXT  "v=x402payto1; a=0x1234567890AbcdEF1234567890aBcdef12345678; d=2026-11-19; s=0x62d8…1c"
 ```
 
 | Field | Required | Meaning |
@@ -164,7 +164,8 @@ Levels, strongest first: `dns_signed`, `site_signed`, `dns`, `site`.
 
 - To rotate: publish the new address beside the old one, wait out the hold below, switch `payTo`, then remove the
   old record.
-- TTL: 3600 s is a sensible default; lower it before a planned change.
+- TTL: 300 s is the suggested default. It bounds how long a revoked address can still match, and a
+  compromise gives no warning to lower it first.
 - Verifiers that keep history (a monitor, or a client with persistent state) SHOULD remember the addresses a
   domain has proven, trust on first use, and hold a newly listed address for a period before it counts (the
   reference implementation uses 72 hours), treating quotes of it as `mismatch` meanwhile and alerting anyone
