@@ -133,3 +133,42 @@ class Solana(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TransactionVersions(unittest.TestCase):
+    def setUp(self):
+        self.saved = (chain_sol.rpc, dict(chain_sol.TX_VERSION))
+
+    def tearDown(self):
+        chain_sol.rpc = self.saved[0]
+        chain_sol.TX_VERSION.clear()
+        chain_sol.TX_VERSION.update(self.saved[1])
+
+    def test_retries_with_the_version_the_rpc_names_and_remembers_it(self):
+        seen = []
+
+        def fake(method, params):
+            v = params[1]["maxSupportedTransactionVersion"]
+            seen.append(v)
+            if v < 1:
+                raise RuntimeError({"code": -32015, "message": "Transaction version (1) is not supported by the "
+                                    "requesting client. Please try the request again with the following "
+                                    "configuration parameter: \"maxSupportedTransactionVersion\": 1"})
+            return {"ok": True}
+
+        chain_sol.rpc = fake
+        self.assertEqual(chain_sol.get_transaction("s1"), {"ok": True})
+        self.assertEqual(chain_sol.get_transaction("s2"), {"ok": True})
+        self.assertEqual(seen, [0, 1, 1])
+
+    def test_unreadable_transaction_is_skipped_other_errors_still_raise(self):
+        def unsupported(method, params):
+            raise RuntimeError({"message": "Transaction version not supported"})
+        chain_sol.rpc = unsupported
+        self.assertIsNone(chain_sol.get_transaction("s"))
+
+        def other(method, params):
+            raise RuntimeError({"message": "Invalid param"})
+        chain_sol.rpc = other
+        with self.assertRaises(RuntimeError):
+            chain_sol.get_transaction("s")

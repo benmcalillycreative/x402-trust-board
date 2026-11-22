@@ -17,6 +17,7 @@ numbers would mislead.
 """
 
 import json
+import re
 import time
 import urllib.error
 import urllib.request
@@ -108,6 +109,30 @@ def rpc(method, params):
             raise RuntimeError(err)
         return out.get("result")
     raise RateLimited("all Solana RPCs are rate-limiting or failing")
+
+
+TX_VERSION = {"max": 0}
+
+
+def get_transaction(signature):
+    """getTransaction, coping with newer transaction formats. An RPC refuses a transaction whose
+    version is above maxSupportedTransactionVersion ("Transaction version (1) is not supported ...").
+    Ask again with the version it names (and remember it); a transaction that still can't be read is
+    skipped (None) rather than stopping the whole run."""
+    for _ in range(3):
+        try:
+            return rpc("getTransaction", [signature, {"encoding": "jsonParsed",
+                                                      "maxSupportedTransactionVersion": TX_VERSION["max"]}])
+        except RuntimeError as exc:
+            msg = str(exc)
+            if "version" not in msg.lower() or "not supported" not in msg.lower():
+                raise
+            m = re.search(r"version \(?(\d+)\)?", msg, re.I)
+            wanted = int(m.group(1)) if m else None
+            if wanted is None or wanted <= TX_VERSION["max"] or wanted > 10:
+                return None
+            TX_VERSION["max"] = wanted
+    return None
 
 
 def tracked_owners(conn):
@@ -230,9 +255,8 @@ def run(conn=None, log=print, budget_seconds=None):
                     ts = _iso(s.get("blockTime") or time.time())
                     value, payer = 0, None
                     if s.get("err") is None:
-                        tx = rpc("getTransaction", [s["signature"], {"encoding": "jsonParsed",
-                                                                     "maxSupportedTransactionVersion": 0}])
-                        value, payer = read_payment(tx, account)
+                        tx = get_transaction(s["signature"])
+                        value, payer = read_payment(tx, account) if tx else (0, None)
                         fetched += 1
                     conn.execute("INSERT OR IGNORE INTO sol_txs VALUES (?,?,?,?,?)",
                                  (s["signature"], account, ts, payer, value))
