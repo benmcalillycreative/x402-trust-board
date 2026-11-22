@@ -57,6 +57,9 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
 
 - Fields are separated by `;`, keys are case-insensitive, whitespace around keys and values is ignored.
 - Verifiers MUST join a TXT record's character strings before parsing (signatures exceed 255 bytes).
+- DNS-over-HTTPS resolvers differ in how they print TXT data: some return each character string quoted
+  (RFC 1035 presentation format), others the bare text. Normalize to the joined, unquoted strings before
+  parsing or comparing answers from more than one resolver. (Found by AgentBadge while dogfooding.)
 - A domain MAY have several records, one per address (e.g. one per network, or old and new during a
   rotation).
 - A record on `example.com` covers `example.com` and all its subdomains. Verifiers SHOULD look up the
@@ -298,7 +301,7 @@ Verifiers:
 - The Settle Watch board, which also keeps the history behind section 7's hold.
 
 Sellers publishing a DNS proof: `madebydevx.com` (signed, covers its 10 services), `api.settlewatch.com` (signed),
-`api.teppi.xyz` (signed). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
+`api.teppi.xyz` (signed), `agentbadge.xyz` (signed, DNS and well-known file). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
 
 ## 10. Relation to the Offer and Receipt extension
 
