@@ -184,6 +184,23 @@ class OnChain(unittest.TestCase):
         self.assertIn("vs last month", md2.replace("(no change)", "vs last month"))
         self.assertIn("2026-10.html", (config.REPORT_DIR / "state" / "index.html").read_text())
 
+    def test_monthly_auto_bootstraps_then_finalises(self):
+        import shutil
+        from datetime import datetime, timezone
+        from x402trust import monthly
+        score.run(self.conn, log=lambda *_: None)
+        shutil.rmtree(config.REPORT_DIR / "state", ignore_errors=True)
+        quiet = lambda *_: None
+        mid = datetime(2026, 11, 22, tzinfo=timezone.utc)
+        self.assertIsNotNone(monthly.auto(self.conn, log=quiet, now=mid), "first issue written straight away")
+        self.assertTrue((config.REPORT_DIR / "state" / "2026-11.json").exists())
+        self.assertIsNone(monthly.auto(self.conn, log=quiet, now=mid), "only once mid-month")
+        first = datetime(2026, 12, 1, 6, tzinfo=timezone.utc)
+        self.assertIsNotNone(monthly.auto(self.conn, log=quiet, now=first), "rewritten with the full month")
+        made = json.loads((config.REPORT_DIR / "state" / "2026-11.json").read_text())["generated_at"]
+        self.assertTrue(made.startswith("2026-12-01"))
+        self.assertIsNone(monthly.auto(self.conn, log=quiet, now=datetime(2026, 12, 2, tzinfo=timezone.utc)))
+
     def test_next_run_only_scans_new_blocks(self):
         STATE["head"] += 100
         STATE["logs"].append(transfer(STATE["head"] - 1, "0x" + "%040x" % 99, A, 0.01))

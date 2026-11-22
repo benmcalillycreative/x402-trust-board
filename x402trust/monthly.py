@@ -263,11 +263,13 @@ def _html(md_text, label):
                 f"Monthly snapshot of the agent-payments market (x402 and MPP): {label}.")
 
 
-def run(conn=None, label=None, log=print):
+def run(conn=None, label=None, log=print, now=None):
     conn = conn or db.connect()
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     label_key = label or now.strftime("%Y-%m")
     pretty = datetime.strptime(label_key, "%Y-%m").strftime("%B %Y")
+    if label_key == now.strftime("%Y-%m"):
+        pretty += " (so far)"  # a month still under way; the issue is rewritten once it ends
     outdir = config.REPORT_DIR / "state"
     outdir.mkdir(parents=True, exist_ok=True)
     stats = collect(conn, now)
@@ -295,12 +297,23 @@ def run(conn=None, label=None, log=print):
     return outdir / f"{label_key}.md"
 
 
-def auto(conn, log=print):
-    """In the first days of a month, write last month's issue once."""
-    now = datetime.now(timezone.utc)
+def auto(conn, log=print, now=None):
+    """Write last month's issue in the first days of a month. Before there is any issue at all, write
+    one straight away for the month so far, so the page exists; it is rewritten with the full month
+    on the 1st."""
+    now = now or datetime.now(timezone.utc)
+    outdir = config.REPORT_DIR / "state"
+    last = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+    if not outdir.is_dir() or not any(outdir.glob("*.json")):
+        return run(conn, label=last if now.day <= 3 else now.strftime("%Y-%m"), log=log, now=now)
     if now.day > 3:
         return None
-    last = (now.replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
-    if (config.REPORT_DIR / "state" / f"{last}.json").exists():
-        return None
-    return run(conn, label=last, log=log)
+    path = outdir / f"{last}.json"
+    if path.exists():
+        try:
+            made = json.loads(path.read_text()).get("generated_at", "")
+        except ValueError:
+            made = ""
+        if made[:10] >= now.replace(day=1).strftime("%Y-%m-%d"):
+            return None  # already written after the month ended
+    return run(conn, label=last, log=log, now=now)
