@@ -29,7 +29,7 @@ Alerts
 import argparse
 import sys
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, db, monthly, notes, payout, plans, probe,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, plans, probe,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
@@ -132,6 +132,10 @@ def main(argv=None):
                 crawl_circle.run(conn)
             except Exception as exc:
                 print(f"Circle marketplace crawl failed: {exc}", file=sys.stderr)
+        try:
+            crawl_self.run(conn)
+        except Exception as exc:
+            print(f"Own-manifest crawl failed: {exc}", file=sys.stderr)
     if args.command in ("probe", "run"):
         probe.run(conn, limit=args.limit)
     if args.command == "payout" and args.args:

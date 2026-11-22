@@ -148,7 +148,8 @@ def markdown(s, label, prev=None):
                            s["payout_proofs"], s["onchain"])
     cat = ", ".join(f"{n:,} {name}" for key, name in (("bazaar", "in Coinbase's x402 Bazaar"),
                                                         ("circle", "only in Circle's marketplace"),
-                                                        ("mpp", "in the MPP directory"))
+                                                        ("mpp", "in the MPP directory"),
+                                                        ("self", "only in sellers' own manifests"))
                     for n in [c["by_catalog"].get(key, 0)] if n)
     lines = [
         f"# State of agent payments: {label}",
@@ -202,7 +203,8 @@ def markdown(s, label, prev=None):
         "## How this is measured",
         "",
         "Counts cover endpoints listed now (delisted ones are left out), and a service is a distinct host. "
-        f"Listings come from Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory. Each "
+        f"Listings come from Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and sellers' own "
+        "/.well-known/x402 manifests. Each "
         "endpoint is asked for its price without paying, and the answer is compared with its listing. Grades "
         "weigh uptime, speed, whether the terms match, and paying customers. On-chain figures are USDC "
         "transfers on Base and Solana to the addresses endpoints ask to be paid, for services whose every address has been "

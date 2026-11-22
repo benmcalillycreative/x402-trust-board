@@ -190,7 +190,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain):
     from .report import listed_on
     cats = {c for r in rows for c in listed_on(r)}
     names_ = [n for k, n in (("bazaar", "Coinbase x402 Bazaar"), ("circle", "Circle Agent Marketplace"),
-                             ("mpp", "MPP directory")) if k in cats]
+                             ("mpp", "MPP directory"), ("self", "the seller's own manifest")) if k in cats]
     if names_:
         summary.append("listed on " + " and ".join(names_))
     body.append(f'<div class="card"><h2>Summary</h2><p>{esc(" · ".join(summary))}</p>'

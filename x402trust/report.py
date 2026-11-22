@@ -60,10 +60,13 @@ def export_json(rows, path):
 
 
 def listed_on(r):
-    """Which catalogs list this endpoint: bazaar, circle, mpp."""
+    """Which catalogs list this endpoint: bazaar, circle, mpp, or self (only the seller's own manifest)."""
     if (r.get("protocol") or "x402") == "mpp":
         return ["mpp"]
-    out = [] if r.get("source") == "circle" else ["bazaar"]
+    if r.get("source") == "self":
+        out = ["self"]
+    else:
+        out = [] if r.get("source") == "circle" else ["bazaar"]
     if r.get("circle_seen"):
         out.append("circle")
     return out
@@ -313,7 +316,7 @@ def build_html(rows, crawl, onchain=None):
             f'data-search="{esc((name + " " + r["resource"] + " " + (r["description"] or "")).lower())}">'
             f'<td><span class="grade {grade_cls}">{esc(r["grade"])}</span></td>'
             f'<td class="num" data-v="{r["score"]}">{r["score"]}</td>'
-            f'<td class="ep"><div class="name"><a class="seller" href="seller/{esc(r["host"])}.html">{esc(name)}</a>{site_link(r["host"])}{" <span class=cur>curated</span>" if r["curated"] else ""}{" <span class=proto>MPP</span>" if r["protocol"] == "mpp" else ""}{" <span class=proto>Circle</span>" if r.get("source") == "circle" else ""}</div>'
+            f'<td class="ep"><div class="name"><a class="seller" href="seller/{esc(r["host"])}.html">{esc(name)}</a>{site_link(r["host"])}{" <span class=cur>curated</span>" if r["curated"] else ""}{" <span class=proto>MPP</span>" if r["protocol"] == "mpp" else ""}{" <span class=proto>Circle</span>" if r.get("source") == "circle" else ""}{" <span class=proto>Own manifest</span>" if r.get("source") == "self" else ""}</div>'
             f'<div class="url">{esc(r["resource"])}</div>'
             f'<div class="flags">{flags}</div></td>'
             f'<td class="num" data-v="{r["uptime"] or 0}">{uptime}</td>'
