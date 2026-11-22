@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.benmcalillycreative/settle-watch",
+  "title": "Settle Watch",
+  "description": "Check an x402 or MPP API before your agent pays it: uptime, price and a proven payout address.",
+  "repository": {
+    "url": "https://github.com/benmcalillycreative/x402-trust-board",
+    "source": "github"
+  },
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.settlewatch.com/mcp"
+    }
+  ]
+}
