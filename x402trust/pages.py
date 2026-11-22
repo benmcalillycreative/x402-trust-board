@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import config, db, notes, payout, plans
+from . import categories, config, db, notes, payout, plans
 from .score import FLAG_TEXT, grade_for, severity
 
 BOARD = "https://settlewatch.com/"
@@ -95,6 +95,7 @@ text-align:left;vertical-align:top;font-size:14px}th{font-size:12px;text-transfo
 .chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;margin:2px 4px 2px 0;background:var(--chip)}
 .chip.red{background:var(--redbg);color:var(--red)}.chip.warn{background:var(--warnbg);color:var(--warn)}
 .chip.good{background:var(--goodbg);color:var(--good)}code{font-size:12px;word-break:break-all}
+p.chips{display:flex;flex-wrap:wrap;gap:6px}p.chips a{padding:4px 10px;border:1px solid var(--line);border-radius:999px;text-decoration:none;font-size:13px}p.chips a.on{border-color:var(--ink);font-weight:600}
 .g{font-weight:700}.muted{color:var(--muted)}textarea{width:100%;font:12px ui-monospace,monospace;padding:8px;
 border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 form.alert{display:flex;gap:8px;flex-wrap:wrap}form.alert input[type=email],form.alert input[type=text],form.alert textarea,form.alert select{flex:1 1 220px;padding:8px 10px;
@@ -299,6 +300,7 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             "protocol": r.get("protocol") or "x402",
             "listed_on": listed_on(r),
             "payee_name": r.get("payee_name"),  # ENS name its 402 declares (payee-name draft), unverified here
+            "category": r.get("category"),
             "flags": [{"code": f, "severity": severity(f), "text": FLAG_TEXT.get(f, f)} for f in r["flags"]],
         })
     level = best_level({p["level"] for p in proofs})
@@ -536,6 +538,44 @@ def proofs_page(entries, total, manifest_only=0, held=None, outside=None):
                 f"{n:,} of {total:,} x402 sellers prove their payout wallet. See who, and publish yours.")
 
 
+GRADE_RANK = {g: i for i, g in enumerate(["A", "B", "C", "D", "F"])}
+
+
+def categories_page(index, top=8):
+    """categories.html: the best-graded sellers in each category. Ranked on what the board measures
+    (grade, then endpoints watched), never on how good the content is."""
+    by_cat = defaultdict(list)
+    for name, s, grade, verified, n, cat in index:
+        if grade in GRADE_RANK:
+            by_cat[cat].append((GRADE_RANK[grade], not verified, -n, s, name, grade, verified, n))
+    sections = []
+    for cat in categories.ORDER:
+        sellers = sorted(by_cat.get(cat, []))[:top]
+        if not sellers:
+            continue
+        rows = "".join(
+            f'<tr><td><a href="seller/{esc(s)}.html">{esc(s)}</a>'
+            f'{f"<br><span class=muted>{esc(nm)}</span>" if nm and nm != s else ""}</td>'
+            f'<td class="g" style="color:{GRADE_COLOR.get(g, "inherit")}">{esc(g)}</td><td>{n}</td>'
+            f'<td>{"✓" if v else ""}</td></tr>' for *_, s, nm, g, v, n in sellers)
+        total = len(by_cat[cat])
+        sections.append(
+            f'<h2 id="{esc(cat)}">{esc(categories.LABELS[cat])}</h2>'
+            f'<p class="muted">Top {len(sellers)} of {total:,} graded sellers · '
+            f'<a href="sellers.html#{esc(cat)}">see all</a></p>'
+            f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Grade</th><th>Endpoints</th>'
+            f'<th>Payout verified</th></tr></thead><tbody>{rows}</tbody></table></div>')
+    body = (
+        '<p class="muted"><a href="index.html">Settle Watch</a> / Categories</p>'
+        '<h1>Best sellers by category</h1>'
+        '<p class="sub">Sellers grouped by what their catalog listings describe, ranked by the board\'s grade: uptime, '
+        'honest pricing and payout safety, then a verified payout address. The board doesn\'t judge how good the '
+        'content is, only whether paying for it is safe. <a href="method.html">How grades work</a>.</p>'
+        + "".join(sections))
+    return page("Categories: Settle Watch", body,
+                "The best-graded x402 and MPP sellers in each category, from market data to AI models.")
+
+
 def listing_page():
     """'Why isn't my endpoint in the Bazaar?' A free check for sellers, run by the check API."""
     body = (
@@ -588,6 +628,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         if r.get("delisted") or "delisted" in r["flags"]:
             continue
         r["payee_name"] = payee_names.get(r["resource"])
+        try:
+            r["category"] = categories.categorize(r)
+        except Exception:  # grouping is a nicety; never let it stop a publish
+            r["category"] = "other"
         by_host[r["host"]].append(r)
     levels = payout.load(conn)
     conn.executescript(payout.SCHEMA)
@@ -613,16 +657,29 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(
             seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
                         checked.get(host.split(":")[0]), holding.get(host.split(":")[0])), separators=(",", ":")))
-        index.append((name, s, grade, verified, len(hrows)))
+        index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))
     index.sort(key=lambda t: (t[1]))
     lis = "".join(
-        f'<tr><td><a href="seller/{esc(s)}.html">{esc(s)}</a><br><span class="muted">{esc(n if n != s else "")}</span></td>'
+        f'<tr data-cat="{esc(cat)}"><td><a href="seller/{esc(s)}.html">{esc(s)}</a><br><span class="muted">{esc(n if n != s else "")}</span></td>'
+        f'<td>{esc(categories.LABELS[cat])}</td>'
         f'<td class="g" style="color:{GRADE_COLOR.get(g, "inherit")}">{esc(g or "—")}</td><td>{c}</td>'
-        f'<td>{"✓" if v else ""}</td></tr>' for n, s, g, v, c in index)
+        f'<td>{"✓" if v else ""}</td></tr>' for n, s, g, v, c, cat in index)
+    cat_counts = Counter(t[5] for t in index)
+    cat_chips = '<p class="chips" id="cats"><a href="#" data-cat="" class="on">All</a> ' + " ".join(
+        f'<a href="#{esc(c)}" data-cat="{esc(c)}">{esc(categories.LABELS[c])} <span class="muted">{cat_counts[c]:,}</span></a>'
+        for c in categories.ORDER if cat_counts.get(c)) + "</p>"
+    chip_js = ("<script>(function(){var cs=document.querySelectorAll('#cats a'),rs=document.querySelectorAll('tr[data-cat]');"
+               "function pick(c){cs.forEach(function(a){a.classList.toggle('on',a.dataset.cat===c)});"
+               "rs.forEach(function(r){r.style.display=!c||r.dataset.cat===c?'':'none'})}"
+               "cs.forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();pick(a.dataset.cat);"
+               "history.replaceState(null,'',a.dataset.cat?'#'+a.dataset.cat:location.pathname)})});"
+               "if(location.hash)pick(location.hash.slice(1))})();</script>")
     body = (f'<p class="muted"><a href="index.html">Settle Watch</a></p><h1>Sellers</h1>'
             f'<p class="sub">Run one of these? <a href="listing.html">Check why a route isn\'t in the Bazaar</a> · <a href="pro.html">What sellers get</a>. {len(index):,} sellers with endpoints listed in the x402 Bazaar, Circle\'s Agent Marketplace or the MPP directory.</p>'
-            f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Grade</th><th>Endpoints</th>'
-            f'<th>Payout verified</th></tr></thead><tbody>{lis}</tbody></table></div>')
+            f'<p class="muted">Grouped by what their catalog listings describe. <a href="categories.html">Top sellers in each category</a>.</p>{cat_chips}'
+            f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Category</th><th>Grade</th><th>Endpoints</th>'
+            f'<th>Payout verified</th></tr></thead><tbody>{lis}</tbody></table></div>{chip_js}')
+    (outdir / "categories.html").write_text(categories_page(index))
     (outdir / "pro.html").write_text(pro_page())
     (outdir / "method.html").write_text(method_page())
     (outdir / "listing.html").write_text(listing_page())

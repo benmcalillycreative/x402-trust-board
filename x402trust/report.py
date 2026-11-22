@@ -20,7 +20,7 @@ def load(conn):
                e.pay_to, e.l30_payers, e.l30_calls, e.curated, e.first_seen, e.delisted, e.protocol,
                e.source, e.circle_seen,
                s.probes, s.uptime, s.p50_latency_ms, s.score, s.grade, s.flags, s.computed_at,
-               s.uptime_30d, s.probes_30d, s.history_days, e.last_seen
+               s.uptime_30d, s.probes_30d, s.history_days, e.last_seen, e.tags
         FROM scores s JOIN endpoints e USING (resource)
         ORDER BY s.score DESC, e.l30_payers DESC
         """
@@ -499,7 +499,7 @@ sign it with the wallet. Verified endpoints get a green mark, and if anything ev
 somewhere else, the board flags it. <a href="verify.html">Verify your payout address</a>.
 Not showing up in the Bazaar? <a href="listing.html">Run the free listing check</a>.</p>
 <p>Every seller has its own page with all of its endpoints, its payout proofs and a badge for its own site:
-<a href="sellers.html">browse sellers</a>. What the verdicts mean and what they can't promise:
+<a href="sellers.html">browse sellers</a> or <a href="categories.html">the best in each category</a>. What the verdicts mean and what they can't promise:
 <a href="method.html">method and limits</a>.{state_link}</p>
 {contact_html}
 <p class="engine">Built by engine {engine_version()}. <a href="{SOURCE_URL}">Read the code</a> that grades every endpoint.</p>
