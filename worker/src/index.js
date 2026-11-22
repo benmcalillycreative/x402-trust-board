@@ -20,6 +20,7 @@ import { ICON_PNG_BASE64 } from "./icon.js";
 import { registerPlan, planRoute, decodeSettlement } from "./plan.js";
 import { countPaid, stats } from "./stats.js";
 import { ProofCache, reconcile } from "./proofs.js";
+import { withPayeeName } from "./payee.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
@@ -296,6 +297,8 @@ app.get("/v1/check", async (c) => {
     const live = await proofCache(c.env).check(target.host, payTo, { fresh: true });
     result = reconcile(result, live);
   }
+  // An endpoint that declares an ENS payee-name: check that binding too (payee.js).
+  result = await withPayeeName(c.env, result, seller, target, payTo);
   return c.json(result);
 });
 

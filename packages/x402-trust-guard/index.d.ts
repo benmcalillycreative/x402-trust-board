@@ -16,6 +16,9 @@ export interface CheckResult {
   dns_signature?: "valid" | "invalid" | "unverifiable" | "none";
   /** The proof's Issued date (reported, never used to soften a mismatch). */
   dns_issued?: string;
+  /** Paid mode: the ENS payee-name the endpoint declares (Identity WG draft) and whether it binds this payTo. */
+  payee_name?: { name: string; verdict: true | false | "inconclusive"; reason: string;
+                 expires_at: string | null; parent_can_control: boolean | "unknown" | null };
 }
 export interface GuardOptions {
   mode?: "paid" | "free";

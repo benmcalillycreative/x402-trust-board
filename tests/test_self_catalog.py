@@ -39,6 +39,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.reply(200, json.dumps(STATE["manifest"]).encode())
         body = {"x402Version": 2, "accepts": [{"scheme": "exact", "network": "eip155:8453", "asset": USDC,
                                                "amount": "1000", "payTo": PAY}]}
+        if self.path == "/named":
+            body["extensions"] = {"payee-name": {"info": {"name": "acme.402api.eth"}}}
         return self.reply(402, json.dumps(body).encode())
 
 
@@ -122,6 +124,21 @@ class SelfCatalog(unittest.TestCase):
         STATE["manifest"] = {"resources": []}
         self.run_at(75)
         self.assertEqual(self.row("/x")["delisted"], 1)
+
+    def test_declared_payee_name_is_recorded_and_published(self):
+        from x402trust import pages, probe, report, score
+        STATE["bazaar"] = [bazaar_item("/a"), bazaar_item("/named")]
+        crawl.run(self.conn, log=lambda *_: None)
+        probe.run(self.conn, log=lambda *_: None)
+        names = dict(self.conn.execute("SELECT resource, name FROM payee_names"))
+        self.assertEqual(names, {f"{BASE}/named": "acme.402api.eth"})
+        score.run(self.conn, log=lambda *_: None)
+        out = Path(tempfile.mkdtemp())
+        pages.build(self.conn, report.load(self.conn), out, log=lambda *_: None)
+        seller = json.loads(next((out / "seller").glob("*.json")).read_text())
+        by_res = {e["resource"]: e.get("payee_name") for e in seller["endpoints"]}
+        self.assertEqual(by_res[f"{BASE}/named"], "acme.402api.eth")
+        self.assertIsNone(by_res[f"{BASE}/a"])
 
     def test_no_manifest_is_fine(self):
         out = self.run_at()

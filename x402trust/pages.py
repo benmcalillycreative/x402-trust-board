@@ -11,6 +11,7 @@ import html
 import json
 import re
 from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
 
 from . import config, db, notes, payout, plans
 from .score import FLAG_TEXT, grade_for, severity
@@ -297,6 +298,7 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             "listed_pay_to": r.get("pay_to"),
             "protocol": r.get("protocol") or "x402",
             "listed_on": listed_on(r),
+            "payee_name": r.get("payee_name"),  # ENS name its 402 declares (payee-name draft), unverified here
             "flags": [{"code": f, "severity": severity(f), "text": FLAG_TEXT.get(f, f)} for f in r["flags"]],
         })
     level = best_level({p["level"] for p in proofs})
@@ -566,10 +568,15 @@ def listing_page():
 def build(conn, rows, outdir, onchain_hosts=None, log=print):
     """Write seller/, badge/ and sellers.html under outdir. Returns the number of pages."""
     from .report import website
+    from .probe import PAYEE_SCHEMA
+    conn.executescript(PAYEE_SCHEMA)
+    month_ago = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    payee_names = dict(conn.execute("SELECT resource, name FROM payee_names WHERE last_seen >= ?", (month_ago,)))
     by_host = defaultdict(list)
     for r in rows:
         if r.get("delisted") or "delisted" in r["flags"]:
             continue
+        r["payee_name"] = payee_names.get(r["resource"])
         by_host[r["host"]].append(r)
     levels = payout.load(conn)
     conn.executescript(payout.SCHEMA)

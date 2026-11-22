@@ -34,6 +34,11 @@ The result says what the DNS check found in the spec's terms: `dns_outcome` is `
 or `none`) and `dns_issued` date when it's verified. Only `mismatch` blocks.
 [Outcomes](https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md#62-outcomes).
 
+In paid mode, an endpoint whose 402 declares an ENS **payee-name** (the Identity working group's
+[draft](https://github.com/x402-foundation/wg-identity/issues/36)) is checked too: an address or origin the
+name doesn't list is `avoid`, a lapsed name is `caution`, and a read that fails changes nothing. The result
+carries it as `payee_name`. Settle Watch checks both ways of proving a payout address; it doesn't pick one.
+
 Price problems (asking well above the listing), flaky uptime, low grades and thin history come back as `caution`,
 which you can choose to block too (`onCaution: "block"`).
 

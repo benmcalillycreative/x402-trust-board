@@ -207,3 +207,15 @@ def parse_402(headers, body_bytes):
         if accepts:
             return "mpp", {"accepts": accepts}
     return "none", None
+
+
+def payee_name(terms):
+    """The ENS name a 402 declares under extensions["payee-name"] (the Identity WG's payee-name draft),
+    or None. Only a plausible lowercase name is kept; verifying it is the check API's job."""
+    ext = (terms or {}).get("extensions") if isinstance(terms, dict) else None
+    pn = ext.get("payee-name") if isinstance(ext, dict) else None
+    info = pn.get("info") if isinstance(pn, dict) else None
+    name = info.get("name") if isinstance(info, dict) else None
+    if isinstance(name, str) and re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}", name.strip()) and len(name) <= 253:
+        return name.strip()
+    return None

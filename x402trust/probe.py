@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlsplit
 
 from . import config, db, netguard
-from .parse import norm_addr, parse_402, pick_requirement, requirement_fields
+from .parse import norm_addr, parse_402, payee_name, pick_requirement, requirement_fields
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -114,6 +114,7 @@ def probe_one(row):
             quoted_asset=quoted.get("asset"),
             quoted_pay_to=quoted.get("pay_to"),
             quoted_example=1 if quoted.get("example") else None,
+            payee_name=payee_name(terms),
         )
         if row["pay_to"] and quoted.get("pay_to"):
             result["payto_matches"] = int(norm_addr(row["pay_to"]) == norm_addr(quoted["pay_to"]))
@@ -124,6 +125,17 @@ def probe_one(row):
         # Listed as paid, but served for free. Not dangerous, but the listing is wrong.
         return {**result, "outcome": "free"}
     return {**result, "outcome": classify_status(status, resource), "error": f"HTTP {status}"}
+
+
+# Endpoints whose 402 declares an ENS payee-name (Identity WG draft); the check API verifies it.
+PAYEE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS payee_names (
+    resource    TEXT PRIMARY KEY,
+    name        TEXT NOT NULL,
+    first_seen  TEXT NOT NULL,
+    last_seen   TEXT NOT NULL
+);
+"""
 
 
 TEMPLATE = re.compile(r"/:[A-Za-z_]|\{[A-Za-z_]+\}|<[A-Za-z_]+>")
@@ -214,6 +226,7 @@ def run(conn=None, limit=None, log=print):
         log(f"  Note: this Python ({ssl.OPENSSL_VERSION}) can't do TLS 1.3, so some endpoints "
             "will show as inconclusive. Python from python.org fixes that.")
 
+    conn.executescript(PAYEE_SCHEMA)
     counts = defaultdict(int)
     done = 0
     with ThreadPoolExecutor(max_workers=config.PROBE_WORKERS) as pool:
@@ -225,6 +238,10 @@ def run(conn=None, limit=None, log=print):
                 f"INSERT INTO probes ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
                 [res.get(c) for c in COLUMNS],
             )
+            if res.get("payee_name"):
+                conn.execute(
+                    "INSERT INTO payee_names VALUES (?,?,?,?) ON CONFLICT (resource) DO UPDATE SET "
+                    "name=excluded.name, last_seen=excluded.last_seen", (res["resource"], res["payee_name"], res["ts"], res["ts"]))
             done += 1
             if done % 500 == 0:
                 conn.commit()
