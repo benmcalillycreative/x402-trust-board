@@ -15,6 +15,9 @@
 // live when the quoted address isn't in the cached set: no DNS round trip on the normal path.
 import { parseTarget, verdict } from "./verdict.js";
 import { ProofCache, reconcile } from "./proofs.js";
+import { GUARD_API } from "./limits.js";
+
+export { limitPayments, reusePaymentOnRetry } from "./limits.js";
 
 export const DEFAULT_API = "https://api.settlewatch.com";
 export const DEFAULT_BOARD = "https://settlewatch.com/";
@@ -55,6 +58,7 @@ export function withTrustGuard(client, opts = {}) {
     dnsProofs: true, onProofMismatch: "block", onNewPayout: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
   };
+  client[GUARD_API] = o.api; // so limitPayments never counts the check's own cent as a purchase
   const cache = new Map();
   const proofs = new ProofCache({ fetch: o.fetch, doh: o.doh, verify: verifySig });
   let paidFetch = null;

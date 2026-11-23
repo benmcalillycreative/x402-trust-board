@@ -44,3 +44,19 @@ export declare const DEFAULT_BOARD: string;
 export declare class PaymentBlocked extends Error { result: CheckResult; }
 export declare function withTrustGuard<T extends { onBeforePaymentCreation: (hook: any) => unknown }>(client: T, opts?: GuardOptions): T;
 export declare function checkFree(url: string, payTo?: string, opts?: { board?: string; fetch?: typeof fetch }): Promise<CheckResult>;
+
+export interface PaymentLimit {
+  /** Start a new turn: the agent may make `perTurn` purchases again. */
+  newTurn(): void;
+  /** Run `fn` as one turn. */
+  turn<T>(fn: () => Promise<T> | T): Promise<T>;
+  readonly used: number;
+  readonly remaining: number;
+}
+/** At most `perTurn` purchases (default 1) until `newTurn()`. Register after withTrustGuard. */
+export declare function limitPayments(client: { onBeforePaymentCreation: (hook: any) => unknown;
+  onPaymentCreationFailure: (hook: any) => unknown; onPaymentResponse: (hook: any) => unknown },
+  opts?: { perTurn?: number; exempt?: string[]; onBlocked?: (info: { url: string; used: number; perTurn: number }) => void }): PaymentLimit;
+/** A retry of a purchase whose outcome is unknown resends the payment already signed for it, so it can't charge twice. */
+export declare function reusePaymentOnRetry<T extends { createPaymentPayload: (pr: any) => Promise<any>; onPaymentResponse: (hook: any) => unknown }>(
+  client: T, opts?: { maxSeconds?: number }): T;

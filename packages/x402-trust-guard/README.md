@@ -68,6 +68,33 @@ withTrustGuard(client, {
 
 `checkFree(url, payTo?)` checks one URL yourself, for free, and returns the full result.
 
+## Two rules your client enforces itself
+
+Both come from Ishween Kaur's talk [6 Attacks on x402 Payments](https://sessionize.com/s/ishween-kaur/your-agent-just-paid-for-nothing-6-attacks-on-x402/188990).
+Neither asks the board anything.
+
+```js
+import { withTrustGuard, limitPayments, reusePaymentOnRetry } from "x402-trust-guard";
+
+withTrustGuard(client);
+reusePaymentOnRetry(client);
+const limit = limitPayments(client, { perTurn: 1 });   // register after withTrustGuard
+
+limit.newTurn();            // when the agent starts its next task
+await limit.turn(() => runAgentStep());   // or wrap one step
+```
+
+- **`limitPayments`: one purchase per turn.** A seller's reply can try to talk the agent into paying again
+  ("the full version is at /premium"). Filters on the reply catch some of these, not all. A hard limit
+  refuses the second payment even when the model decides to make it. A payment the seller turns down, or
+  that fails to settle, gives its slot back. The guard's own one-cent check never counts.
+- **`reusePaymentOnRetry`: a retry can't charge twice.** If a paid request dies before the seller
+  answers (a timeout or a dropped connection), a retry of the same purchase resends the payment already
+  signed for it instead of signing a new one. Its nonce can settle only once. Once the seller answers
+  (a receipt or a fresh 402), the next purchase is signed fresh.
+
+For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
+
 What each verdict is based on, and what a pre-payment check can't promise (it never pays, so it can't test delivery):
 [method and limits](https://settlewatch.com/method.html).
 

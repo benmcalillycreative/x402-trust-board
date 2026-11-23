@@ -9,6 +9,7 @@ The cycle
   signups   process self-serve alert sign-ups from the Worker (also part of run)
   monthly [YYYY-MM]  write the "State of agent payments" snapshot (run does it early each month)
   payout    check sellers' published payout proofs (once a day per host)
+  paywall   look for paid routes that leak for free (twin URLs, cached copies); private findings only
   chain     count real USDC payments to sellers' Base wallets (incremental, time-capped)
             payout HOST   check one host right now and show what was found
   run       all of the above; crawls only once a day (what the schedule calls)
@@ -29,10 +30,10 @@ Alerts
 import argparse
 import sys
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, plans, probe,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, paywall, plans, probe,
                report, score, signups, stats)
 
-CYCLE = ["crawl", "probe", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
+CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
 MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email"]
 
 
@@ -138,6 +139,11 @@ def main(argv=None):
             print(f"Own-manifest crawl failed: {exc}", file=sys.stderr)
     if args.command in ("probe", "run"):
         probe.run(conn, limit=args.limit)
+    if args.command in ("paywall", "run"):
+        try:
+            paywall.run(conn)
+        except Exception as exc:  # a side check must never stop the cycle
+            print(f"Paywall check failed: {exc}", file=sys.stderr)
     if args.command == "payout" and args.args:
         hosts = [h.lower().replace("https://", "").split("/")[0] for h in args.args]
         payout.run(conn, hosts=hosts, log=lambda *_: None)

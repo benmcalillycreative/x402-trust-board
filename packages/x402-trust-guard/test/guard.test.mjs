@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
-import { withTrustGuard, checkFree } from "../index.js";
+import { withTrustGuard, checkFree, limitPayments, reusePaymentOnRetry } from "../index.js";
 import { ProofCache, dnsNames, joinTxt, reconcile } from "../proofs.js";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -17,7 +17,7 @@ const SWAP = "0x" + "5a".repeat(20);  // a swapped address the fake API doesn't 
 const NEW = "0x" + "ee".repeat(20);   // a legitimate rotation the board hasn't seen yet
 let dns = [], dnsQueries = 0;         // the seller's live _x402-payto records
 const HOST = "seller.example";
-let server, base, paid = [], checks = 0;
+let server, base, paid = [], checks = 0, sigs = [], flakyDrops = 0;
 
 const SELLER = {
   host: HOST, name: "Seller", grade: "A", generated_at: new Date().toISOString(),
@@ -60,8 +60,14 @@ before(async () => {
     // https://seller.example/..., routed here by the fetch shim below.
     const payTo = { "/hijacked": BAD, "/swapped": SWAP, "/rotated": NEW }[url.pathname] || GOOD;
     if (!signed) { res.writeHead(402, { "payment-required": required(`https://${HOST}${url.pathname}`, payTo) }); return res.end("{}"); }
+    sigs.push(signed);
+    // /flaky drops the connection the first time a payment arrives (outcome unknown to the buyer).
+    if (url.pathname === "/flaky" && flakyDrops > 0) { flakyDrops--; return req.socket.destroy(); }
+    // /refuse turns the payment down with a fresh 402: nothing was charged.
+    if (url.pathname === "/refuse") { res.writeHead(402, { "payment-required": required(`https://${HOST}/refuse`, payTo) }); return res.end("{}"); }
     paid.push(url.pathname);
-    res.writeHead(200); res.end("paid content");
+    const receipt = Buffer.from(JSON.stringify({ success: true, transaction: "0x" + "ab".repeat(32), network: "eip155:8453", payer: GOOD })).toString("base64");
+    res.writeHead(200, url.pathname === "/flaky" ? { "payment-response": receipt } : {}); res.end("paid content");
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -76,9 +82,10 @@ const shim = (input, init) => {
   return fetch(req);
 };
 
-function client(opts) {
+function client(opts, extra) {
   const c = new x402Client().register("eip155:*", new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
   withTrustGuard(c, { board: `${base}/board/`, api: `${base}/api`, doh: `${base}/dns`, fetch: shim, ...opts });
+  extra?.(c);
   return wrapFetchWithPayment(shim, c);
 }
 
@@ -225,4 +232,43 @@ test("verdict logic matches the API's copy", () => {
   const here = fs.readFileSync(new URL("../verdict.js", import.meta.url), "utf8");
   const api = fs.readFileSync(new URL("../../../worker/src/check.js", import.meta.url), "utf8");
   assert.equal(here, api, "packages/x402-trust-guard/verdict.js must stay a copy of worker/src/check.js");
+});
+
+test("limitPayments: one purchase per turn, the check's own cent doesn't count, newTurn resets", async () => {
+  paid = []; checks = 0; dns = [];
+  let limit, blocked = [];
+  const pay = client({ mode: "paid" }, (c) => { limit = limitPayments(c, { onBlocked: (i) => blocked.push(i.url) }); });
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  assert.equal(checks, 1, "the check API was paid, and that didn't use the turn's purchase");
+  // The seller's reply says "the full version is at /premium": the agent tries, the lock refuses.
+  await assert.rejects(pay(`https://${HOST}/premium`), /1 of 1 allowed payment/);
+  assert.deepEqual(blocked, [`https://${HOST}/premium`]);
+  assert.equal(limit.remaining, 0);
+  limit.newTurn();
+  assert.equal((await pay(`https://${HOST}/premium`)).status, 200);
+  assert.deepEqual(paid, ["/good", "/premium"]);
+});
+
+test("limitPayments: a payment the seller turns down gives its slot back", async () => {
+  paid = []; dns = [];
+  let limit;
+  const pay = client({ mode: "free" }, (c) => { limit = limitPayments(c); });
+  assert.equal((await pay(`https://${HOST}/refuse`)).status, 402);
+  assert.equal(limit.used, 0);
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  assert.equal(limit.used, 1);
+});
+
+test("reusePaymentOnRetry: a retry after a dropped connection resends the same payment; after a receipt it's new", async () => {
+  paid = []; sigs = []; dns = []; flakyDrops = 1;
+  let limit;
+  const pay = client({ mode: "free" }, (c) => { reusePaymentOnRetry(c); limit = limitPayments(c, { perTurn: 2 }); });
+  await assert.rejects(pay(`https://${HOST}/flaky`));               // paid, but the answer never came
+  assert.equal((await pay(`https://${HOST}/flaky`)).status, 200);  // the retry
+  assert.equal(sigs.length, 2);
+  assert.equal(sigs[1], sigs[0], "the retry carried the same signed payment, so it can settle only once");
+  assert.equal(limit.used, 1, "a retry of the same payment isn't a second purchase");
+  assert.equal((await pay(`https://${HOST}/flaky`)).status, 200);  // a new, deliberate purchase
+  assert.notEqual(sigs[2], sigs[1], "once the seller sent a receipt, the next purchase is signed fresh");
+  assert.equal(limit.used, 2);
 });
