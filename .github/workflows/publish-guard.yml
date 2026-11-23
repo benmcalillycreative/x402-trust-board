@@ -1,0 +1,39 @@
+# Publishes packages/x402-trust-guard to npm from GitHub, with no npm token: npm trusts this workflow
+# (trusted publishing). Runs when a tag like guard-v0.5.0 is pushed, or by hand from the Actions tab.
+# Tests must pass first, and a version that's already on npm is skipped.
+name: Publish x402-trust-guard
+
+on:
+  push:
+    tags: ["guard-v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # lets npm verify this workflow instead of a token
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/x402-trust-guard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@^11.5.1
+      - run: npm ci
+      - run: npm test
+      - name: Skip if this version is already published
+        id: check
+        run: |
+          v=$(node -p "require('./package.json').version")
+          if npm view "x402-trust-guard@$v" version >/dev/null 2>&1; then
+            echo "x402-trust-guard@$v is already on npm; nothing to do."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        run: npm publish --access public
