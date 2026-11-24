@@ -37,6 +37,8 @@ REPORT_DIR = DATA_DIR / "reports"
 
 # Identify the crawler honestly so endpoint owners know who is knocking.
 CONTACT = os.environ.get("X402T_CONTACT", "")
+# Teppi (teppi.xyz): its list of payout addresses that kept payments for nothing usable.
+TEPPI_ORIGIN = os.environ.get("X402T_TEPPI_ORIGIN", "https://api.teppi.xyz")
 USER_AGENT = "x402trust/0.9 (independent endpoint monitor; never pays; {})".format(
     CONTACT or "contact not set"
 )

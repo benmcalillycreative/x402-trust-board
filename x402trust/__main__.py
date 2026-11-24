@@ -30,7 +30,7 @@ Alerts
 import argparse
 import sys
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, paywall, plans, probe,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, paywall, plans, probe, teppi,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
@@ -156,6 +156,10 @@ def main(argv=None):
             payout.run(conn)
         except Exception as exc:  # never let this block scoring
             print(f"Payout check failed: {exc}", file=sys.stderr)
+        try:
+            teppi.run(conn)
+        except Exception as exc:  # an outside list must never block scoring
+            print(f"Teppi payout list failed: {exc}", file=sys.stderr)
     if args.command == "chain" or (args.command == "run" and config.CHAIN_ENABLED):
         try:
             chain.run(conn)

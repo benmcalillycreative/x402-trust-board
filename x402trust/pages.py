@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import categories, config, db, notes, payout, plans
+from . import categories, config, db, notes, payout, plans, teppi
 from .score import FLAG_TEXT, grade_for, severity
 
 BOARD = "https://settlewatch.com/"
@@ -169,7 +169,7 @@ def chips(flags):
     return "".join(out)
 
 
-def seller_page(host, rows, levels, proofs, host_notes, site, onchain):
+def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None):
     grade, avg = host_grade(rows)
     level = best_level(levels)
     verified = level in ("dns_signed", "site_signed")
@@ -221,6 +221,14 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain):
         body.append('<div class="card"><h2>Payout address</h2><p>Not verified. Nothing yet proves that the wallet these '
                     'endpoints ask to be paid belongs to this seller.</p><p class="muted">Run this service? '
                     '<a href="../verify.html">Verify your payout address</a>: free, about five minutes, no transaction.</p></div>')
+    if teppi_kept:
+        items = "".join(f'<li><code>{esc(a)}</code>: <a href="{esc(teppi.link(a))}" rel="nofollow noopener">evidence on '
+                        f'Teppi ↗</a></li>' for a in teppi_kept)
+        body.append(f'<div class="card"><h2>Delivery record from Teppi</h2><p>Teppi paid for calls to '
+                    f'{"this address" if len(teppi_kept) == 1 else "these addresses"} and got nothing usable back:</p>'
+                    f'<ul>{items}</ul><p class="muted">This is Teppi\'s finding from calls it paid for, shown next to '
+                    f'this page\'s grade and not counted in it. The grade covers what the board measures without paying. '
+                    f'<a href="https://teppi.xyz" rel="nofollow noopener">About Teppi ↗</a></p></div>')
     if host_notes:
         items = "".join(f'<li>{esc(n.get("note") or "")} <span class="muted">({esc(n.get("added") or "")})</span></li>'
                         for n in host_notes)
@@ -277,7 +285,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain):
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
 
 
-def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None):
+def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None):
     """Machine-readable seller record: what the check-before-you-pay API reads."""
     from .report import listed_on
     grade, avg = host_grade(rows)
@@ -301,6 +309,7 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             "listed_on": listed_on(r),
             "payee_name": r.get("payee_name"),  # ENS name its 402 declares (payee-name draft), unverified here
             "category": r.get("category"),
+            "teppi_kept_payments": bool(r.get("teppi_kept")),  # on Teppi's list; Teppi's finding, not in the grade
             "flags": [{"code": f, "severity": severity(f), "text": FLAG_TEXT.get(f, f)} for f in r["flags"]],
         })
     level = best_level({p["level"] for p in proofs})
@@ -326,6 +335,8 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
         },
         "onchain": ({k: onchain.get(k) for k in ("usd", "payments", "payers", "own_share") if k in onchain}
                     if onchain else None),
+        # Teppi's record (teppi.xyz): payout addresses whose paid calls returned nothing usable. Beside the grade.
+        "teppi": {"kept_payments": [{"address": a, "evidence": teppi.link(a)} for a in (teppi_kept or [])]},
         "page": f"{BOARD}seller/{slug(host)}.html",
         "endpoints": eps,
     }
@@ -623,11 +634,16 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         payee_names = dict(conn.execute("SELECT resource, name FROM payee_names WHERE last_seen >= ?", (month_ago,)))
     except Exception:  # no table yet, or anything else: publish without it
         payee_names = {}
+    try:
+        kept = teppi.load(conn)
+    except Exception:  # an outside list never stops a publish
+        kept = {}
     by_host = defaultdict(list)
     for r in rows:
         if r.get("delisted") or "delisted" in r["flags"]:
             continue
         r["payee_name"] = payee_names.get(r["resource"])
+        r["teppi_kept"] = kept.get((r.get("pay_to") or "").lower())
         try:
             r["category"] = categories.categorize(r)
         except Exception:  # grouping is a nicety; never let it stop a publish
@@ -650,13 +666,14 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         if not s:
             continue
         hn = [n for n in all_notes if note_host(n["match"]) == host.lower()]
+        tk = sorted({r["teppi_kept"] for r in hrows if r.get("teppi_kept")})
         html_text, svg, grade, verified, name = seller_page(
-            host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host))
+            host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk)
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(
             seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
-                        checked.get(host.split(":")[0]), holding.get(host.split(":")[0])), separators=(",", ":")))
+                        checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk), separators=(",", ":")))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))
     index.sort(key=lambda t: (t[1]))
     lis = "".join(
