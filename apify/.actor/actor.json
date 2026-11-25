@@ -1,0 +1,28 @@
+{
+    "$schema": "https://apify.com/schemas/v1/actor.ide.json",
+    "actorSpecification": 1,
+    "name": "settle-watch",
+    "title": "Settle Watch: check x402 payments before your agent pays",
+    "description": "MCP server that checks an x402 or MPP endpoint before an AI agent pays it: is it up, are its payment terms what it listed, is the payout address proven to be the seller's, and is it a look-alike of an established seller.",
+    "version": "1.0",
+    "buildTag": "latest",
+    "usesStandbyMode": true,
+    "meta": {
+        "templateId": "ts-mcp-proxy",
+        "generatedBy": "Claude (claude-opus-5-5)"
+    },
+    "inputSchema": {
+        "title": "Settle Watch",
+        "description": "No input: connect an MCP client to this Actor's Standby URL at /mcp.",
+        "type": "object",
+        "schemaVersion": 1,
+        "properties": {},
+        "required": []
+    },
+    "outputSchema": "./output_schema.json",
+    "storages": {
+        "dataset": "./dataset_schema.json"
+    },
+    "dockerfile": "../Dockerfile",
+    "webServerMcpPath": "/mcp"
+}

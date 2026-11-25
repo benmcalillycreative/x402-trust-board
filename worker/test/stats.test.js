@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { countPaid, countFree, stats } from "../src/stats.js";
+import { mcp, partnerOf, FREE_PER_DAY } from "../src/mcp.js";
 
 function kv() {
   const m = new Map();
@@ -20,9 +21,32 @@ test("paid and free calls are counted apart and both show in stats", async () =>
   await countFree(env, "check_payment", false);
   await countFree(env, "check_listing", true);
   const s = await stats(env);
-  assert.deepEqual(s.last_7_days, { checks: 1, plans: 0, usd: 0.01, payers: 1, free_checks: 3, free_caller_days: 2 });
+  assert.deepEqual(s.last_7_days, { checks: 1, plans: 0, usd: 0.01, payers: 1, free_checks: 3, free_caller_days: 2, partner_checks: 0 });
   assert.deepEqual(Object.keys(s.days[0].payers), ["0xa1d1...1978"], "shortened in plain ASCII");
   const keys = [...env.SIGNUPS.m.keys()].sort();
   assert.ok(keys[0].startsWith("fr:") && keys[1].startsWith("st:"), "free counts never share a record with payments");
   assert.ok(![...env.SIGNUPS.m.values()].some((v) => /\d+\.\d+\.\d+\.\d+/.test(v)), "no network addresses stored");
+});
+
+test("a marketplace key skips the per-IP cap and is counted under its own name", async () => {
+  const env = { SIGNUPS: kv(), PARTNER_KEYS: "apify:k-123, other:k-456", BOARD_URL: "https://settlewatch.com/" };
+  assert.equal(partnerOf(env, "Bearer k-123"), "apify");
+  assert.equal(partnerOf(env, "k-456"), "other");
+  assert.equal(partnerOf(env, "Bearer nope"), null);
+  assert.equal(partnerOf({}, "Bearer k-123"), null);
+  const call = (auth) => {
+    const c = { env, req: { method: "POST", json: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "check_payment", arguments: { url: "https://seller.example/x" } } }),
+      header: (h) => (h === "authorization" ? auth : h === "cf-connecting-ip" ? "203.0.113.9" : undefined) },
+      json: (o) => o, body: () => null };
+    return mcp(c, async () => null, null);
+  };
+  for (let i = 0; i < FREE_PER_DAY; i++) await call(undefined);
+  assert.equal((await call(undefined)).result.isError, true, "the free cap still holds without a key");
+  const r = await call("Bearer k-123");
+  assert.notEqual(r.result.isError, true, "the partner's call goes through from the same address");
+  const s = await stats(env);
+  assert.equal(s.last_7_days.partner_checks, 1);
+  assert.equal(s.last_7_days.free_checks, FREE_PER_DAY, "partner calls aren't counted as free ones");
+  assert.deepEqual(s.days[0].partners, { apify: 1 });
 });

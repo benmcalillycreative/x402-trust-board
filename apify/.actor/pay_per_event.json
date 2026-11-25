@@ -1,0 +1,7 @@
+{
+    "check": {
+        "eventTitle": "Payment check",
+        "eventDescription": "One check_payment or check_listing call that returned an answer. Refused or failed calls aren't charged.",
+        "eventPriceUsd": 0.01
+    }
+}

@@ -51,8 +51,25 @@ const LISTING_TOOL = {
 const rpc = (id, result) => ({ jsonrpc: "2.0", id, result });
 const rpcErr = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
-async function allowed(env, ip, tool) {
+// Marketplaces that bill their own users per call (the Apify Store listing, say) reach this server from
+// a few shared addresses, so they'd hit the per-IP cap at once. Each gets a key, set as the Worker secret
+// PARTNER_KEYS ("apify:<key>,other:<key>"); calls carrying one skip the cap and are counted under its name.
+export function partnerOf(env, header) {
+  const token = (header || "").replace(/^Bearer\s+/i, "").trim();
+  if (!token || !env.PARTNER_KEYS) return null;
+  for (const pair of env.PARTNER_KEYS.split(",")) {
+    const i = pair.indexOf(":");
+    if (i > 0 && pair.slice(i + 1).trim() === token) return pair.slice(0, i).trim();
+  }
+  return null;
+}
+
+async function allowed(env, ip, tool, partner = null) {
   if (!env.SIGNUPS) return true;
+  if (partner) {
+    await countFree(env, tool, false, partner).catch(() => {});
+    return true;
+  }
   const key = `rl:mcp:${ip}:${Math.floor(Date.now() / 86400e3)}`;
   const n = parseInt((await env.SIGNUPS.get(key)) || "0", 10) + 1;
   await env.SIGNUPS.put(key, String(n), { expirationTtl: 86400 });
@@ -60,10 +77,10 @@ async function allowed(env, ip, tool) {
   return n <= FREE_PER_DAY;
 }
 
-async function callListing(env, args, ip, runListing) {
+async function callListing(env, args, ip, runListing, partner) {
   const parsed = parseListingInput(args?.url, args?.method);
   if (parsed.error) return { isError: true, content: [{ type: "text", text: parsed.error }] };
-  if (!(await allowed(env, ip, "check_listing"))) {
+  if (!(await allowed(env, ip, "check_listing", partner))) {
     return { isError: true, content: [{ type: "text", text: `Free limit reached (${FREE_PER_DAY} checks a day). Try again tomorrow.` }] };
   }
   const out = await runListing(env, parsed.target, parsed.method);
@@ -71,10 +88,10 @@ async function callListing(env, args, ip, runListing) {
   return { content: [{ type: "text", text: `${out.summary}\n\n${lines.join("\n")}` }], structuredContent: out };
 }
 
-async function callTool(env, args, ip, loadSeller) {
+async function callTool(env, args, ip, loadSeller, partner) {
   const target = parseTarget(args?.url);
   if (!target) return { isError: true, content: [{ type: "text", text: "Pass the full https:// URL you're about to pay as `url`." }] };
-  if (!(await allowed(env, ip, "check_payment"))) {
+  if (!(await allowed(env, ip, "check_payment", partner))) {
     return { isError: true, content: [{ type: "text", text:
       `Free limit reached (${FREE_PER_DAY} checks a day). Unlimited checks: GET /v1/check?url=... paid per call with x402.` }] };
   }
@@ -85,7 +102,7 @@ async function callTool(env, args, ip, loadSeller) {
   return { content: [{ type: "text", text: `${line}\n\n${JSON.stringify(out, null, 2)}` }], structuredContent: out };
 }
 
-async function handle(env, msg, ip, loadSeller, runListing) {
+async function handle(env, msg, ip, loadSeller, runListing, partner) {
   const { id, method, params } = msg || {};
   if (id === undefined || id === null) return null; // a notification: nothing to send back
   if (method === "initialize") {
@@ -104,8 +121,8 @@ async function handle(env, msg, ip, loadSeller, runListing) {
     const isListing = runListing && params?.name === LISTING_TOOL.name;
     if (params?.name !== TOOL.name && !isListing) return rpcErr(id, -32602, `Unknown tool: ${params?.name}`);
     try {
-      if (isListing) return rpc(id, await callListing(env, params.arguments || {}, ip, runListing));
-      return rpc(id, await callTool(env, params.arguments || {}, ip, loadSeller));
+      if (isListing) return rpc(id, await callListing(env, params.arguments || {}, ip, runListing, partner));
+      return rpc(id, await callTool(env, params.arguments || {}, ip, loadSeller, partner));
     } catch (e) {
       return rpc(id, { isError: true, content: [{ type: "text", text: "Couldn't read the board just now. Try again shortly." }] });
     }
@@ -123,7 +140,8 @@ export async function mcp(c, loadSeller, runListing) {
   }
   const ip = c.req.header("cf-connecting-ip") || "unknown";
   const msgs = Array.isArray(body) ? body : [body];
-  const out = (await Promise.all(msgs.map((m) => handle(c.env, m, ip, loadSeller, runListing)))).filter(Boolean);
+  const partner = partnerOf(c.env, c.req.header("authorization"));
+  const out = (await Promise.all(msgs.map((m) => handle(c.env, m, ip, loadSeller, runListing, partner)))).filter(Boolean);
   if (!out.length) return c.body(null, 202);
   return c.json(Array.isArray(body) ? out : out[0]);
 }

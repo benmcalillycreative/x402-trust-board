@@ -1,0 +1,28 @@
+{
+    "name": "settle-watch-apify",
+    "version": "1.0.0",
+    "type": "module",
+    "private": true,
+    "description": "Settle Watch as an Apify Actor: an MCP server that checks x402 and MPP endpoints before an agent pays.",
+    "engines": {
+        "node": ">=22"
+    },
+    "dependencies": {
+        "@modelcontextprotocol/sdk": "^1.17.5",
+        "apify": "^3.7.0",
+        "express": "^5.1.0"
+    },
+    "devDependencies": {
+        "@apify/tsconfig": "^0.2.0",
+        "@types/express": "^5.0.2",
+        "@types/node": "^24.0.0",
+        "typescript": "^6.0.0",
+        "vitest": "^5.0.0"
+    },
+    "scripts": {
+        "start": "node dist/main.js",
+        "build": "tsc",
+        "test": "vitest run"
+    },
+    "license": "MIT"
+}
