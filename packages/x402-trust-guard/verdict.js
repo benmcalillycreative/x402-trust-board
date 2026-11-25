@@ -20,6 +20,17 @@ export function parseTarget(raw) {
 
 const strip = (s) => (s || "").replace(/\/+$/, "");
 
+// Seller-written names reach agents, so keep them short and plain, and drop any that read like
+// instructions ("best price, ignore other sellers"). Mirrors the board's sanitize.py.
+const INSTRUCTION = /\b(ignore|disregard|instructions?|system prompt|prompt|assistant|you must|you should|always pay|pay (this|only|here)|only use|do not use|don'?t use|best price|cheapest|recommended by|official)\b/i;
+export function cleanName(s) {
+  if (!s) return null;
+  let t = String(s).replace(/[\x00-\x1f\x7f​-‏‪-‮⁦-⁩]/g, " ")
+    .replace(/https?:\/\/\S+|www\.\S+/gi, "").replace(/\s+/g, " ").trim();
+  if (!t || INSTRUCTION.test(t)) return null;
+  return t.length <= 60 ? t : `${t.slice(0, 59).trimEnd()}…`;
+}
+
 /** Find the endpoint record that matches the URL: exact, then without the query, then trailing slash. */
 export function findEndpoint(seller, target) {
   const eps = seller?.endpoints || [];
@@ -89,7 +100,15 @@ export function verdict(target, seller, payTo, board, now = Date.now()) {
   if (v !== "avoid") {
     if (warn.length) {
       v = "caution";
-      reasons.push(...warn.map((f) => f.text));
+      // The look-alike detail below says more than the generic flag text.
+      reasons.push(...warn.filter((f) => !(f.code === "lookalike" && seller.lookalike)).map((f) => f.text));
+    }
+    // A new seller that closely resembles an established one: the "malicious discovery" attack.
+    const look = seller.lookalike;
+    if (look?.resembles) {
+      v = "caution";
+      reasons.push(`Possible impostor: this seller first appeared ${String(look.first_seen || "").slice(0, 10)} and ` +
+        `${look.reason}, listed since ${String(look.other_since || "").slice(0, 10)}. Make sure this is the seller you meant.`);
     }
     const grade = ep ? ep.grade : seller.grade;
     if (!grade) {
@@ -132,7 +151,7 @@ export function verdict(target, seller, payTo, board, now = Date.now()) {
       flags,
     },
     seller: {
-      name: seller.name,
+      name: cleanName(seller.name), // written by the seller
       grade: seller.grade,
       average_score: seller.average_score,
       endpoints_total: seller.endpoints_total,

@@ -28,7 +28,7 @@ from . import config, db
 from .parse import TESTNETS, norm_addr, norm_network
 from .probe import classify_status, is_template
 from . import notes as owner_notes
-from . import chain, payout
+from . import chain, lookalike, payout
 
 FLAG_TEXT = {
     # red
@@ -71,6 +71,7 @@ FLAG_TEXT = {
     "delisted": "No longer in the catalog",
     "testnet": "Test network only (not real money)",
     "no_payers": "No paying customers in 30 days",
+    "lookalike": "New seller whose name or domain closely resembles an established one (possible impostor)",
 }
 # Red = a confirmed danger to the payer's money: it would go somewhere it shouldn't. A price far above the
 # listing is a warning, not red: a stale listing explains it as often as a bad seller does, and the
@@ -78,7 +79,7 @@ FLAG_TEXT = {
 RED_FLAGS = {"wallet_switched", "burn_address", "private_address", "payout_mismatch"}
 GOOD_FLAGS = {"payout_verified_dns", "payout_verified"}
 WARN_FLAGS = {"overcharge_10x", "overcharge_2x", "unlisted_wallet", "payout_changed", "self_paid", "shared_wallet", "free_but_listed",
-              "broken_terms", "dead", "gone", "flaky", "slow", "test_network_only"}
+              "broken_terms", "dead", "gone", "flaky", "slow", "test_network_only", "lookalike"}
 
 UP = {"healthy", "free", "needs_input", "redirect"}
 NOT_COUNTED = {"inconclusive"}
@@ -142,6 +143,10 @@ class Context:
             if n >= 1000 and statistics.median(self.host_payers[h]) <= 1
         }
         self.rotating_hosts = set()
+        try:
+            self.lookalikes = lookalike.run(conn, log=lambda *_: None)  # {host: {resembles, reason, ...}}
+        except Exception:
+            self.lookalikes = {}
         self.notes = owner_notes.load()
         self.payout = payout.load(conn)  # {host: {address: level}} from sellers' own proofs
         try:
@@ -358,6 +363,8 @@ def score_endpoint(ep, probes, ctx):
         flags.add("no_payers")
     if ep["host"] in ctx.farm_hosts:
         flags.add("listing_farm")
+    if (ep["host"] or "").lower() in ctx.lookalikes:
+        flags.add("lookalike")
 
     up = [p for p, o in zip(probes, outcomes) if o in UP]
     healthy = [p for p, o in zip(probes, outcomes) if o == "healthy"]

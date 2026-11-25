@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import categories, config, db, notes, payout, plans, teppi
+from . import categories, config, db, lookalike, notes, payout, plans, sanitize, teppi
 from .score import FLAG_TEXT, grade_for, severity
 
 BOARD = "https://settlewatch.com/"
@@ -169,13 +169,13 @@ def chips(flags):
     return "".join(out)
 
 
-def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None):
+def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None):
     grade, avg = host_grade(rows)
     level = best_level(levels)
     verified = level in ("dns_signed", "site_signed")
     color = GRADE_COLOR.get(grade, "#8a8a85")
     names = Counter(r["service_name"] for r in rows if r.get("service_name"))
-    name = names.most_common(1)[0][0] if names else host
+    name = (sanitize.seller_text(names.most_common(1)[0][0]) if names else None) or host
     grades = Counter(r["grade"] for r in rows)
     red = sum(1 for r in rows if any(severity(f) == "red" for f in r["flags"]))
     body = [f'<p class="muted"><a href="../index.html">Settle Watch</a> / <a href="../sellers.html">Sellers</a></p>',
@@ -221,6 +221,13 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
         body.append('<div class="card"><h2>Payout address</h2><p>Not verified. Nothing yet proves that the wallet these '
                     'endpoints ask to be paid belongs to this seller.</p><p class="muted">Run this service? '
                     '<a href="../verify.html">Verify your payout address</a>: free, about five minutes, no transaction.</p></div>')
+    if looks:
+        body.append(f'<div class="card"><h2>Possible impostor</h2><p>This seller first appeared '
+                    f'{esc((looks.get("first_seen") or "")[:10])}, and {esc(looks["reason"])}, listed since '
+                    f'{esc((looks.get("other_since") or "")[:10])}. Make sure this is the seller you meant: '
+                    f'<a href="{esc(slug(looks["resembles"]))}.html">compare with {esc(looks["resembles"])}</a>.</p>'
+                    f'<p class="muted">A copy of an established seller, often cheaper, is a known way to take an '
+                    f'agent\'s payment. Some matches are coincidences; this is a warning, not a verdict.</p></div>')
     if teppi_kept:
         items = "".join(f'<li><code>{esc(a)}</code>: <a href="{esc(teppi.link(a))}" rel="nofollow noopener">evidence on '
                         f'Teppi ↗</a></li>' for a in teppi_kept)
@@ -285,7 +292,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
 
 
-def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None):
+def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None, looks=None):
     """Machine-readable seller record: what the check-before-you-pay API reads."""
     from .report import listed_on
     grade, avg = host_grade(rows)
@@ -315,8 +322,11 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
     level = best_level({p["level"] for p in proofs})
     return {
         "host": host,
-        "name": name,
+        "name": name,  # written by the seller; cleaned of links and instruction-like text (sanitize.py)
         "generated_at": db.now(),
+        # A new seller that closely resembles an established one (lookalike.py). A warning, not red.
+        "lookalike": ({k: looks.get(k) for k in ("resembles", "reason", "first_seen", "other_since")}
+                      if looks else None),
         "grade": grade,
         "average_score": avg,
         "endpoints_total": len(rows),
@@ -552,12 +562,16 @@ def proofs_page(entries, total, manifest_only=0, held=None, outside=None):
 GRADE_RANK = {g: i for i, g in enumerate(["A", "B", "C", "D", "F"])}
 
 
-def categories_page(index, top=8):
+CATEGORY_MIN_DAYS = 14
+
+
+def categories_page(index, top=8, exclude=()):
     """categories.html: the best-graded sellers in each category. Ranked on what the board measures
-    (grade, then endpoints watched), never on how good the content is."""
+    (grade, then endpoints watched), never on how good the content is. Sellers in `exclude` (listed
+    under CATEGORY_MIN_DAYS, or flagged as look-alikes) aren't ranked."""
     by_cat = defaultdict(list)
     for name, s, grade, verified, n, cat in index:
-        if grade in GRADE_RANK:
+        if grade in GRADE_RANK and s not in exclude:
             by_cat[cat].append((GRADE_RANK[grade], not verified, -n, s, name, grade, verified, n))
     sections = []
     for cat in categories.ORDER:
@@ -582,6 +596,8 @@ def categories_page(index, top=8):
         '<p class="sub">Sellers grouped by what their catalog listings describe, ranked by the board\'s grade: uptime, '
         'honest pricing and payout safety, then a verified payout address. The board doesn\'t judge how good the '
         'content is, only whether paying for it is safe. <a href="method.html">How grades work</a>.</p>'
+        f'<p class="muted">Ranked here only after {CATEGORY_MIN_DAYS} days listed, and never while a seller closely '
+        'resembles an established one.</p>'
         + "".join(sections))
     return page("Categories: Settle Watch", body,
                 "The best-graded x402 and MPP sellers in each category, from market data to AI models.")
@@ -638,6 +654,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         kept = teppi.load(conn)
     except Exception:  # an outside list never stops a publish
         kept = {}
+    try:
+        looks_all = lookalike.load(conn)
+    except Exception:
+        looks_all = {}
     by_host = defaultdict(list)
     for r in rows:
         if r.get("delisted") or "delisted" in r["flags"]:
@@ -661,20 +681,27 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     (outdir / "seller").mkdir(parents=True, exist_ok=True)
     (outdir / "badge").mkdir(parents=True, exist_ok=True)
     index = []
+    # Best-in-category ranks only sellers listed for CATEGORY_MIN_DAYS and not flagged as look-alikes.
+    young_cut = (datetime.now(timezone.utc) - timedelta(days=CATEGORY_MIN_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    not_ranked = set()
     for host, hrows in by_host.items():
         s = slug(host)
         if not s:
             continue
         hn = [n for n in all_notes if note_host(n["match"]) == host.lower()]
         tk = sorted({r["teppi_kept"] for r in hrows if r.get("teppi_kept")})
+        looks = looks_all.get(host.lower())
         html_text, svg, grade, verified, name = seller_page(
-            host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk)
+            host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk, looks)
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(
             seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
-                        checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk), separators=(",", ":")))
+                        checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks), separators=(",", ":")))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))
+        first = min((r.get("first_seen") or "9999" for r in hrows), default="9999")
+        if looks or first > young_cut:
+            not_ranked.add(s)
     index.sort(key=lambda t: (t[1]))
     lis = "".join(
         f'<tr data-cat="{esc(cat)}"><td><a href="seller/{esc(s)}.html">{esc(s)}</a><br><span class="muted">{esc(n if n != s else "")}</span></td>'
@@ -696,7 +723,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
             f'<p class="muted">Grouped by what their catalog listings describe. <a href="categories.html">Top sellers in each category</a>.</p>{cat_chips}'
             f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Category</th><th>Grade</th><th>Endpoints</th>'
             f'<th>Payout verified</th></tr></thead><tbody>{lis}</tbody></table></div>{chip_js}')
-    (outdir / "categories.html").write_text(categories_page(index))
+    (outdir / "categories.html").write_text(categories_page(index, exclude=not_ranked))
     (outdir / "pro.html").write_text(pro_page())
     (outdir / "method.html").write_text(method_page())
     (outdir / "listing.html").write_text(listing_page())
