@@ -25,6 +25,8 @@ PRICE = "$0.01"
 #   CDP_API_KEY_SECRET
 #   ALERTS_TOKEN        a long random string; the same value goes in the board's settings.env
 
-# Holds alert sign-up requests until the board picks them up (created on first deploy).
+# Holds alert sign-ups, usage counts and rate limits. Pinned so a deploy from anywhere (a new laptop,
+# GitHub Actions) binds the same namespace instead of creating an empty one.
 [[kv_namespaces]]
 binding = "SIGNUPS"
+id = "30fc68fd0c9e498ea90989dec9a31455"
