@@ -323,8 +323,7 @@ Verifiers:
 - The Settle Watch board, which also keeps the history behind section 7's hold.
 
 Sellers publishing a DNS proof: `madebydevx.com` (signed, covers its 10 services), `api.settlewatch.com` (signed),
-`api.teppi.xyz` (signed), `agentbadge.xyz` (signed, DNS and well-known file). Well-known file only:
-`minia2a.uk` (signed). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
+`api.teppi.xyz` (signed), `agentbadge.xyz` (signed, DNS and well-known file). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
 
 ## 10. Relation to the Offer and Receipt extension
 
