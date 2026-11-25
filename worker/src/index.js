@@ -21,6 +21,7 @@ import { registerPlan, planRoute, decodeSettlement } from "./plan.js";
 import { countPaid, stats } from "./stats.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
+import { payerOf, publicKeys, signReceipt } from "./receipt.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
@@ -244,6 +245,9 @@ registerPlan(app, paywall);
 // Discovery documents for directories such as x402scan.
 app.get("/openapi.json", (c) => c.json(openapi(c.env, new URL(c.req.url).origin, priceOf(c.env))));
 app.get("/.well-known/x402", (c) => c.json(wellKnown(new URL(c.req.url).origin)));
+// Public keys for verifying paid-check receipts.
+app.get("/.well-known/settlewatch-keys.json", async (c) =>
+  c.json(await publicKeys(c.env), 200, { "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" }));
 
 // Free MCP tool (capped per IP per day) for agents in Claude, Cursor and other MCP clients.
 app.all("/mcp", (c) => mcp(c, loadSeller, runListing));
@@ -299,7 +303,11 @@ app.get("/v1/check", async (c) => {
   }
   // An endpoint that declares an ENS payee-name: check that binding too (payee.js).
   result = await withPayeeName(c.env, result, seller, target, payTo);
-  return c.json(result);
+  // Paid answers carry a signed receipt (receipt.js). A signing problem never costs the caller the answer.
+  const receipt = await signReceipt(c.env, {
+    result, url: target.url, payTo, payer: payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),
+  }).catch(() => null);
+  return c.json(receipt ? { ...result, receipt } : result);
 });
 
 // Live DNS proofs, cached per isolate by the spec's policy (proofs.js).

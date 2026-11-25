@@ -1,0 +1,56 @@
+# Creates the Ed25519 key that signs paid-check receipts and stores it straight into the Worker secret
+# RECEIPT_KEY. The private key is generated on the runner and piped to Cloudflare: it is never printed,
+# saved as a file or stored in GitHub. Only the public key and its id are shown.
+#
+# Runs only by hand. It does nothing if RECEIPT_KEY already exists, unless "rotate" is ticked. When you
+# rotate, add the old public key to RECEIPT_RETIRED_KEYS in worker/wrangler.toml so old receipts still verify.
+name: Create receipt key
+
+on:
+  workflow_dispatch:
+    inputs:
+      rotate:
+        description: "Replace an existing key (old receipts need the old public key kept as retired)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  key:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Skip if a key already exists
+        id: have
+        run: |
+          if npx wrangler secret list --format json | grep -q '"RECEIPT_KEY"'; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "RECEIPT_KEY already exists."
+          fi
+      - name: Generate the key and store it in Cloudflare
+        if: steps.have.outputs.exists != 'true' || inputs.rotate
+        run: |
+          node -e '
+            const { generateKeyPairSync, createHash } = require("node:crypto");
+            const { privateKey } = generateKeyPairSync("ed25519");
+            const jwk = privateKey.export({ format: "jwk" });
+            const kid = "sw-" + createHash("sha256").update(jwk.x).digest("hex").slice(0, 16);
+            require("node:fs").writeSync(2, `Public key ${jwk.x} (id ${kid})\n`);
+            process.stdout.write(JSON.stringify({ d: jwk.d, x: jwk.x }));
+          ' | npx wrangler secret put RECEIPT_KEY

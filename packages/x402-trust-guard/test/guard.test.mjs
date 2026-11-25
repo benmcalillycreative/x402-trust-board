@@ -272,3 +272,19 @@ test("reusePaymentOnRetry: a retry after a dropped connection resends the same p
   assert.notEqual(sigs[2], sigs[1], "once the seller sent a receipt, the next purchase is signed fresh");
   assert.equal(limit.used, 2);
 });
+
+test("verifyReceipt: checks a signed answer and catches a changed verdict", async () => {
+  const { verifyReceipt, canonical } = await import("../receipt.js");
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const x = (await crypto.subtle.exportKey("jwk", pair.publicKey)).x;
+  const answer = { url: "https://a.example/x", verdict: "ok", reasons: [] };
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(answer))))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const body = { v: 1, issuer: "settlewatch.com", kid: "sw-test", issued_at: "2026-11-25T00:00:00.000Z",
+    checked: { url: answer.url, pay_to: null }, verdict: "ok", result_sha256: hash, paid_by: null };
+  const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(canonical(body))))
+    .toString("base64url");
+  const keys = { keys: [{ kid: "sw-test", alg: "Ed25519", public_key: x, status: "active" }] };
+  assert.deepEqual(await verifyReceipt({ ...answer, receipt: { ...body, signature: sig } }, { keys }), { valid: true, reason: "ok" });
+  assert.equal((await verifyReceipt({ ...answer, verdict: "avoid", receipt: { ...body, signature: sig } }, { keys })).valid, false);
+});

@@ -17,6 +17,7 @@
     "verdict.js",
     "proofs.js",
     "limits.js",
+    "receipt.js",
     "README.md",
     "LICENSE"
   ],

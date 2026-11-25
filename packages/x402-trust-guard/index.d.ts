@@ -22,6 +22,8 @@ export interface CheckResult {
 }
 export interface GuardOptions {
   mode?: "paid" | "free";
+  /** Paid mode: the signed receipt on each paid answer, to keep as proof the payee was checked. */
+  onReceipt?: (receipt: Receipt, answer: object) => void | Promise<void>;
   onCaution?: "allow" | "block";
   onUnknown?: "allow" | "block";
   onError?: "allow" | "block";
@@ -60,3 +62,18 @@ export declare function limitPayments(client: { onBeforePaymentCreation: (hook: 
 /** A retry of a purchase whose outcome is unknown resends the payment already signed for it, so it can't charge twice. */
 export declare function reusePaymentOnRetry<T extends { createPaymentPayload: (pr: any) => Promise<any>; onPaymentResponse: (hook: any) => unknown }>(
   client: T, opts?: { maxSeconds?: number }): T;
+
+export interface Receipt {
+  v: 1;
+  issuer: string;
+  kid: string;
+  issued_at: string;
+  checked: { url: string; pay_to: string | null };
+  verdict: string;
+  result_sha256: string;
+  paid_by: string | null;
+  signature: string;
+}
+/** Check a paid answer's receipt against Settle Watch's published keys (fetched unless `keys` is given). */
+export declare function verifyReceipt(answer: { receipt?: Receipt } & object,
+  opts?: { keys?: object; keysUrl?: string; fetch?: typeof fetch }): Promise<{ valid: boolean; reason: string }>;

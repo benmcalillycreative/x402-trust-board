@@ -18,6 +18,7 @@ import { ProofCache, reconcile } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 
 export { limitPayments, reusePaymentOnRetry } from "./limits.js";
+export { verifyReceipt } from "./receipt.js";
 
 export const DEFAULT_API = "https://api.settlewatch.com";
 export const DEFAULT_BOARD = "https://settlewatch.com/";
@@ -48,6 +49,8 @@ export class PaymentBlocked extends Error {
  *        72-hour hold (spec section 7). "allow" treats it as "caution" instead, so onCaution decides
  * @param {string} [opts.doh]  DNS-over-HTTPS JSON endpoint (default Cloudflare)
  * @param {(result: object) => void} [opts.onResult]  called with every verdict (for logging)
+ * @param {(receipt: object, answer: object) => void} [opts.onReceipt]  paid mode: called with the signed
+ *        receipt on each paid answer, to keep as proof the payee was checked (verifyReceipt checks one)
  * @param {typeof fetch} [opts.fetch]
  * @param {string} [opts.api]
  * @param {string} [opts.board]
@@ -85,7 +88,12 @@ export function withTrustGuard(client, opts = {}) {
     if (payTo) q.set("payTo", payTo);
     const res = await paidFetch(`${o.api}/v1/check?${q}`);
     if (!res.ok) throw new Error(`check API returned HTTP ${res.status}`);
-    return res.json();
+    const answer = await res.json();
+    // Paid answers carry a receipt signed by Settle Watch: proof this payee was checked before paying.
+    if (answer?.receipt && o.onReceipt) {
+      try { await o.onReceipt(answer.receipt, answer); } catch { /* a logging hook never blocks a payment */ }
+    }
+    return answer;
   }
 
   async function check(url, payTo) {

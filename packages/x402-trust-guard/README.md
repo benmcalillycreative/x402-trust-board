@@ -95,6 +95,22 @@ await limit.turn(() => runAgentStep());   // or wrap one step
 
 For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
 
+## Signed receipts (paid mode)
+
+Each paid answer carries a `receipt` signed by Settle Watch (Ed25519): the URL and payout address checked,
+when, the verdict, a hash of the whole answer and the wallet that paid. Keep it as proof that your agent
+checked the payee before paying. The free tool and free mode don't include one.
+
+```js
+import { withTrustGuard, verifyReceipt } from "x402-trust-guard";
+
+withTrustGuard(client, { onReceipt: (receipt) => auditLog.write(receipt) });
+
+// Later, anyone can check one against the public keys at
+// https://api.settlewatch.com/.well-known/settlewatch-keys.json
+const { valid, reason } = await verifyReceipt(answer);
+```
+
 What each verdict is based on, and what a pre-payment check can't promise (it never pays, so it can't test delivery):
 [method and limits](https://settlewatch.com/method.html).
 
