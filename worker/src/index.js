@@ -242,6 +242,7 @@ app.get("/llms.txt", (c) => {
 - [MCP server](${o}/mcp): tools check_payment and check_listing. Free, up to 100 checks a day.
 - [Check](${o}/v1/check?url=): GET /v1/check?url=<paid URL>&payTo=<address from its 402>. ${priceOf(c.env)} USDC on Base over x402, with a signed receipt ([keys](${o}/.well-known/settlewatch-keys.json)).
 - Verdicts: ok (fine to pay), caution (warnings, little history or stale data), avoid (the money would go somewhere it shouldn't), unknown (never seen).
+- Before paying: check first; on avoid, stop and ask your user; on caution, tell them the warning. Pay once, and on a timeout resend the same signed payment rather than signing a new one.
 - [OpenAPI](${o}/openapi.json) · [x402 discovery](${o}/.well-known/x402)
 - [The board, for agents](${c.env.BOARD_URL}llms.txt): every seller as Markdown and JSON.
 

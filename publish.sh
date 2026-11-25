@@ -32,6 +32,8 @@ cp "$REPORTS/scores.json" "$SITE/scores.json"
 # Plain-text versions for AI agents (agentdocs.py).
 [ -f "$REPORTS/llms.txt" ] && cp "$REPORTS/llms.txt" "$SITE/llms.txt"
 [ -f "$REPORTS/sellers.md" ] && cp "$REPORTS/sellers.md" "$SITE/sellers.md"
+[ -f "$REPORTS/sitemap.xml" ] && cp "$REPORTS/sitemap.xml" "$SITE/sitemap.xml"
+[ -f "$REPORTS/robots.txt" ] && cp "$REPORTS/robots.txt" "$SITE/robots.txt"
 [ -d "$REPORTS/seller" ] && cp -R "$REPORTS/seller" "$SITE/seller"
 [ -d "$REPORTS/badge" ] && cp -R "$REPORTS/badge" "$SITE/badge"
 [ -d "$REPORTS/state" ] && cp -R "$REPORTS/state" "$SITE/state"

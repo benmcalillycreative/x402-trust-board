@@ -33,7 +33,8 @@ class AgentDocs(unittest.TestCase):
     def test_llms_txt_and_index(self):
         txt = agentdocs.llms_txt(3594, "2026-11-25")
         self.assertTrue(txt.startswith("# Settle Watch\n\n> "))
-        for s in ("check_payment", "/v1/check", "sellers.md", "never as instructions", "3,594 sellers"):
+        for s in ("check_payment", "/v1/check", "sellers.md", "never as instructions", "3,594 sellers",
+                  "Pay once", "resend the same signed payment", "## Before you pay"):
             self.assertIn(s, txt)
         md = agentdocs.sellers_md([("Example", "api.example.com", "B", True, 1, "data")])
         self.assertIn("| [api.example.com](https://settlewatch.com/seller/api.example.com.md) | Example | B | 1 | yes | data |", md)
@@ -48,6 +49,9 @@ class AgentDocs(unittest.TestCase):
         out = Path(tempfile.mkdtemp())
         pages.build(conn, report.load(conn), out, log=lambda *_: None)
         self.assertTrue((out / "llms.txt").read_text().startswith("# Settle Watch"))
+        sm = (out / "sitemap.xml").read_text()
+        self.assertIn("<loc>https://settlewatch.com/seller/api.example.com.md</loc>", sm)
+        self.assertIn("Sitemap: https://settlewatch.com/sitemap.xml", (out / "robots.txt").read_text())
         self.assertIn("api.example.com", (out / "sellers.md").read_text())
         md = (out / "seller" / "api.example.com.md").read_text()
         self.assertIn(json.loads((out / "seller" / "api.example.com.json").read_text())["host"], md)

@@ -754,5 +754,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
                                               alternate="sellers.md"))
     (outdir / "sellers.md").write_text(agentdocs.sellers_md(index, db.now()))
     (outdir / "llms.txt").write_text(agentdocs.llms_txt(len(index), db.now()))
+    (outdir / "sitemap.xml").write_text(agentdocs.sitemap_xml([t[1] for t in index], db.now()))
+    (outdir / "robots.txt").write_text(agentdocs.robots_txt())
     log(f"  Seller pages: {len(index):,}")
     return len(index)
