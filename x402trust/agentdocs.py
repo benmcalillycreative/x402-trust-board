@@ -17,10 +17,10 @@ def llms_txt(sellers=None, updated=None):
     when = f" (updated {updated})" if updated else ""
     return f"""# Settle Watch
 
-> Independent monitor of paid x402 and MPP endpoints, for AI agents that pay. Check an endpoint before
+> Independent monitor of paid x402, MPP and L402 endpoints, for AI agents that pay. Check an endpoint before
 > you pay it: is it up, does its live 402 ask for what its listing says, is the address it wants paid one
 > the seller has proven is theirs, and does it look like a copy of an established seller.{counts} listed in
-> Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory, checked several times a day
+> Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402), checked several times a day
 > without paying{when}.
 
 {DATA_NOTE}
@@ -143,8 +143,8 @@ def seller_md(d):
 def sellers_md(index, updated=None):
     """index: (name, slug, grade, verified, endpoints, category) tuples, as pages.build collects them."""
     out = ["# Settle Watch: all sellers", "",
-           f"{len(index):,} sellers with paid endpoints listed in the x402 Bazaar, Circle's Agent Marketplace or the "
-           f"MPP directory{f', updated {updated}' if updated else ''}. {DATA_NOTE} Each seller's full record: "
+           f"{len(index):,} sellers with paid endpoints listed in the x402 Bazaar, Circle's Agent Marketplace, the "
+           f"MPP directory or 402 Index (L402){f', updated {updated}' if updated else ''}. {DATA_NOTE} Each seller's full record: "
            f"{BOARD}seller/<host>.md", "",
            "| Seller | Name | Grade | Endpoints | Payout verified | Category |", "|---|---|---|---|---|---|"]
     for name, s, grade, verified, n, cat in index:

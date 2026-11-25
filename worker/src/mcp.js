@@ -13,9 +13,9 @@ export const FREE_PER_DAY = 100;
 
 const TOOL = {
   name: "check_payment",
-  title: "Check before paying an x402 / MPP endpoint",
+  title: "Check before paying an x402 / MPP / L402 endpoint",
   description:
-    "Before paying an agent-payable API (x402 or MPP), check whether it is safe: does it answer reliably, " +
+    "Before paying an agent-payable API (x402, MPP or L402), check whether it is safe: does it answer reliably, " +
     "do its payment terms match its listing (no switched or burn wallets, no overcharges), and is the address " +
     "it asks you to pay one the seller has proven is theirs. Returns verdict ok | caution | avoid | unknown with reasons. " +
     "Pass the payTo address from the 402 response when you have it.",
@@ -23,7 +23,7 @@ const TOOL = {
     type: "object",
     properties: {
       url: { type: "string", description: "The full https:// URL you are about to pay" },
-      payTo: { type: "string", description: "Optional: the address its 402 response asks you to pay" },
+      payTo: { type: "string", description: "Optional: the address its 402 response asks you to pay (for L402, the payee node key from the invoice)" },
     },
     required: ["url"],
   },

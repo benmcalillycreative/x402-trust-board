@@ -100,6 +100,8 @@ TEMPO_RPC_URL = os.environ.get("X402T_TEMPO_RPC_URL", "https://rpc.tempo.xyz")
 
 # The MPP (Machine Payments Protocol) service directory. Set to "" to turn MPP off.
 MPP_CATALOG_URL = os.environ.get("X402T_MPP_CATALOG_URL", "https://mpp.dev/api/services")
+# L402 (Lightning) services, from 402 Index's public directory API. Set empty to skip.
+L402_CATALOG_URL = os.environ.get("X402T_L402_CATALOG_URL", "https://402index.io/api/v1/services?protocol=l402")
 # Circle's Agent Marketplace lists x402 sellers too, many of them not in the Bazaar. Empty turns it off.
 CIRCLE_CATALOG_URL = os.environ.get(
     "X402T_CIRCLE_CATALOG_URL", "https://api.circle.com/v2/x402/discovery/resources")

@@ -3,13 +3,17 @@
 x402: v1 puts terms in the JSON body, v2 in a base64 PAYMENT-REQUIRED header.
 MPP (Machine Payments Protocol): one or more `WWW-Authenticate: Payment ...`
 challenges, each with a base64url JSON `request` (amount, currency, recipient).
-MPP terms are translated into the same shape as x402's `accepts` list, so the
-rest of the board treats both protocols alike.
+L402 (Lightning): `WWW-Authenticate: L402 macaroon="…", invoice="lnbc…"` (LSAT in older servers);
+the price and the payee (the receiving node's key) are read from the invoice.
+MPP and L402 terms are translated into the same shape as x402's `accepts` list, so the
+rest of the board treats every protocol alike.
 """
 
 import base64
 import json
 import re
+
+from . import bolt11
 
 # Legacy v1 network names -> CAIP-2 ids used by v2.
 NETWORK_ALIASES = {
@@ -45,7 +49,12 @@ USD_STABLES_6DP = {
 }
 
 TESTNETS = {"eip155:84532", "eip155:11155111", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
-            "solana:EtWTRABZaYq6iMfeYKouRu166VLGtfcB"}
+            "solana:EtWTRABZaYq6iMfeYKouRu166VLGtfcB", "lightning:testnet", "lightning:signet", "lightning:regtest"}
+
+# Lightning amounts are kept in millisatoshis (asset "msat"). Their dollar value needs a bitcoin price,
+# which the L402 crawl sets from its directory's own sats-and-dollars prices (crawl_l402.btc_price).
+L402_ASSET = "msat"
+MSAT_USD = None
 
 
 def norm_network(network):
@@ -68,6 +77,8 @@ def to_usd(amount, asset):
             return int(str(amount)) / 1_000_000
         if a == "usd":  # MPP card payments through Stripe: amounts in cents
             return int(str(amount)) / 100
+        if a == L402_ASSET and MSAT_USD:
+            return round(int(str(amount)) * MSAT_USD, 6)
     except ValueError:
         return None
     return None
@@ -175,6 +186,35 @@ def parse_mpp(values):
     return accepts
 
 
+def parse_l402(values):
+    """`WWW-Authenticate: L402 macaroon="…", invoice="…"` (or LSAT) -> x402-style accepts list."""
+    accepts = []
+    for value in values:
+        for chunk in re.split(r",\s*(?=(?:L402|LSAT)\s)", value, flags=re.I):
+            chunk = chunk.strip()
+            scheme = chunk[:5].upper()
+            if scheme not in ("L402 ", "LSAT "):
+                continue
+            params = {m.group(1).lower(): m.group(2) if m.group(2) is not None else m.group(3)
+                      for m in _PARAM.finditer(chunk[5:])}
+            invoice = params.get("invoice")
+            if not invoice or not (params.get("macaroon") or params.get("token")):
+                continue
+            try:
+                inv = bolt11.decode(invoice)
+            except bolt11.InvoiceError:
+                continue
+            accepts.append({
+                "scheme": "exact" if inv["amount_msat"] else "upto",  # an open invoice names no price
+                "network": inv["network"],
+                "amount": str(inv["amount_msat"]) if inv["amount_msat"] is not None else None,
+                "asset": L402_ASSET,
+                "payTo": inv["payee"],
+                "l402Scheme": scheme.strip(),
+            })
+    return accepts
+
+
 def parse_402(headers, body_bytes):
     """Return (protocol, terms) where terms has an x402-style "accepts" list, or ('none', None).
 
@@ -183,13 +223,15 @@ def parse_402(headers, body_bytes):
     """
     pairs = list(headers.items()) if hasattr(headers, "items") else list(headers or [])
     header = None
-    challenges = []
+    challenges, lightning = [], []
     for key, value in pairs:
         k = key.lower()
         if k == "payment-required" and header is None:
             header = value
         elif k == "www-authenticate" and "payment" in (value or "").lower():
             challenges.append(value)
+        elif k == "www-authenticate" and (value or "").strip()[:5].upper() in ("L402 ", "LSAT "):
+            lightning.append(value)
     if header:
         decoded = decode_header(header)
         if isinstance(decoded, dict) and decoded.get("accepts"):
@@ -206,6 +248,10 @@ def parse_402(headers, body_bytes):
         accepts = parse_mpp(challenges)
         if accepts:
             return "mpp", {"accepts": accepts}
+    if lightning:
+        accepts = parse_l402(lightning)
+        if accepts:
+            return "l402", {"accepts": accepts}
     return "none", None
 
 

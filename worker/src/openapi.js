@@ -20,10 +20,10 @@ export function openapi(env, origin, price) {
       title: "Settle Watch: check before you pay",
       version: "1.0.0",
       description:
-        "Independent pre-payment check for x402 and MPP endpoints: does it answer, do its payment terms match its " +
+        "Independent pre-payment check for x402, MPP and L402 endpoints: does it answer, do its payment terms match its " +
         "listing, and is the address it wants paid one the seller has proven is theirs.",
       "x-guidance":
-        "Before paying any x402 or MPP endpoint, call GET /v1/check?url=<the URL you are about to pay>&payTo=<the " +
+        "Before paying any x402, MPP or L402 endpoint, call GET /v1/check?url=<the URL you are about to pay>&payTo=<the " +
         "address its 402 asks for>. Don't pay when verdict is 'avoid'. 'caution' means look at the reasons first.",
       contact: { url: env.BOARD_URL },
     },

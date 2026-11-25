@@ -189,6 +189,11 @@ def run(conn=None, limit=None, log=print):
     taking at most HOST_CAP_PER_CYCLE from any one host."""
     conn = conn or db.connect()
     batch = limit or config.PROBE_BATCH
+    try:
+        from .crawl_l402 import load_price
+        load_price(conn)  # so live Lightning quotes get a dollar value
+    except Exception:
+        pass
     rows = conn.execute(
         """
         WITH last AS (SELECT resource, MAX(ts) AS last_ts FROM probes GROUP BY resource),

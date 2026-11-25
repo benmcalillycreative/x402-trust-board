@@ -63,6 +63,8 @@ def listed_on(r):
     """Which catalogs list this endpoint: bazaar, circle, mpp, or self (only the seller's own manifest)."""
     if (r.get("protocol") or "x402") == "mpp":
         return ["mpp"]
+    if r.get("protocol") == "l402":
+        return ["l402"]
     if r.get("source") == "self":
         out = ["self"]
     else:
@@ -316,7 +318,7 @@ def build_html(rows, crawl, onchain=None):
             f'data-search="{esc((name + " " + r["resource"] + " " + (r["description"] or "")).lower())}">'
             f'<td><span class="grade {grade_cls}">{esc(r["grade"])}</span></td>'
             f'<td class="num" data-v="{r["score"]}">{r["score"]}</td>'
-            f'<td class="ep"><div class="name"><a class="seller" href="seller/{esc(r["host"])}.html">{esc(name)}</a>{site_link(r["host"])}{" <span class=cur>curated</span>" if r["curated"] else ""}{" <span class=proto>MPP</span>" if r["protocol"] == "mpp" else ""}{" <span class=proto>Circle</span>" if r.get("source") == "circle" else ""}{" <span class=proto>Own manifest</span>" if r.get("source") == "self" else ""}</div>'
+            f'<td class="ep"><div class="name"><a class="seller" href="seller/{esc(r["host"])}.html">{esc(name)}</a>{site_link(r["host"])}{" <span class=cur>curated</span>" if r["curated"] else ""}{" <span class=proto>MPP</span>" if r["protocol"] == "mpp" else ""}{" <span class=proto>L402</span>" if r["protocol"] == "l402" else ""}{" <span class=proto>Circle</span>" if r.get("source") == "circle" else ""}{" <span class=proto>Own manifest</span>" if r.get("source") == "self" else ""}</div>'
             f'<div class="url">{esc(r["resource"])}</div>'
             f'<div class="flags">{flags}</div></td>'
             f'<td class="num" data-v="{r["uptime"] or 0}">{uptime}</td>'
@@ -461,7 +463,7 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 <p class="lede">Graded endpoints (at most {PER_HOST_ROWS} per host) and every endpoint whose payment terms don't match its listing.</p>
 <div class="tools">
   <input type="search" id="q" placeholder="Filter by name, URL or description">
-  <select id="proto" aria-label="Protocol"><option value="">x402 + MPP</option><option value="x402">x402 only</option><option value="mpp">MPP only</option></select>
+  <select id="proto" aria-label="Protocol"><option value="">All protocols</option><option value="x402">x402 only</option><option value="mpp">MPP only</option><option value="l402">L402 only</option></select>
   <label class="chk"><input type="checkbox" id="redonly"> Problems only</label>
 </div>
 <div class="wrap"><table id="t">

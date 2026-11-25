@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS endpoints (
     l30_payers          INTEGER,
     last_called_at      TEXT,
     catalog_json        TEXT,               -- the raw catalog entry, for later re-analysis
-    protocol            TEXT DEFAULT 'x402' -- x402 (Coinbase Bazaar) | mpp (MPP directory)
+    protocol            TEXT DEFAULT 'x402' -- x402 (Coinbase Bazaar) | mpp (MPP directory) | l402 (402 Index)
 );
 
 CREATE TABLE IF NOT EXISTS probes (
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS probes (
     outcome             TEXT NOT NULL,      -- healthy | free | broken_402 | http_error | unreachable | blocked
     status_code         INTEGER,
     latency_ms          INTEGER,
-    protocol            TEXT,               -- v1 | v2 | none
+    protocol            TEXT,               -- v1 | v2 | mpp | l402 | none
     quoted_amount       TEXT,
     quoted_usd          REAL,
     quoted_network      TEXT,

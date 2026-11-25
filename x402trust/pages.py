@@ -193,7 +193,8 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
     from .report import listed_on
     cats = {c for r in rows for c in listed_on(r)}
     names_ = [n for k, n in (("bazaar", "Coinbase x402 Bazaar"), ("circle", "Circle Agent Marketplace"),
-                             ("mpp", "MPP directory"), ("self", "the seller's own manifest")) if k in cats]
+                             ("mpp", "MPP directory"), ("l402", "402 Index (L402)"),
+                             ("self", "the seller's own manifest")) if k in cats]
     if names_:
         summary.append("listed on " + " and ".join(names_))
     body.append(f'<div class="card"><h2>Summary</h2><p>{esc(" · ".join(summary))}</p>'
@@ -365,7 +366,7 @@ def method_page():
 <h1>Method and limits</h1>
 <p class="sub">What the board checks, what its answers mean, and what they can't promise.</p>
 <div class="card"><h2>What is checked</h2>
-<p>Every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory is asked for its
+<p>Every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402) is asked for its
 price several times a day <b>without paying</b>. The answer (network, amount, the address to pay) is compared with the
 listing and with earlier answers. USDC payments to each service's payout addresses are counted on Base and Solana.
 Sellers can publish a signed <a href="verify.html">payout proof</a>.</p></div>
@@ -722,7 +723,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
                "history.replaceState(null,'',a.dataset.cat?'#'+a.dataset.cat:location.pathname)})});"
                "if(location.hash)pick(location.hash.slice(1))})();</script>")
     body = (f'<p class="muted"><a href="index.html">Settle Watch</a></p><h1>Sellers</h1>'
-            f'<p class="sub">Run one of these? <a href="listing.html">Check why a route isn\'t in the Bazaar</a> · <a href="pro.html">What sellers get</a>. {len(index):,} sellers with endpoints listed in the x402 Bazaar, Circle\'s Agent Marketplace or the MPP directory.</p>'
+            f'<p class="sub">Run one of these? <a href="listing.html">Check why a route isn\'t in the Bazaar</a> · <a href="pro.html">What sellers get</a>. {len(index):,} sellers with endpoints listed in the x402 Bazaar, Circle\'s Agent Marketplace, the MPP directory or 402 Index (L402).</p>'
             f'<p class="muted">Grouped by what their catalog listings describe. <a href="categories.html">Top sellers in each category</a>.</p>{cat_chips}'
             f'<div class="card wrap"><table><thead><tr><th>Seller</th><th>Category</th><th>Grade</th><th>Endpoints</th>'
             f'<th>Payout verified</th></tr></thead><tbody>{lis}</tbody></table></div>{chip_js}')

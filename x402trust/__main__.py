@@ -32,7 +32,7 @@ import os
 import sys
 import time
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, failures, monthly, notes, payout, paywall, plans, probe, teppi,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, failures, crawl_l402, monthly, notes, payout, paywall, plans, probe, teppi,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
@@ -158,6 +158,11 @@ def main(argv=None):
                 crawl_circle.run(conn)
             except Exception as exc:
                 print(f"Circle marketplace crawl failed: {exc}", file=sys.stderr)
+        if config.L402_CATALOG_URL:
+            try:
+                crawl_l402.run(conn)
+            except Exception as exc:  # one directory failing shouldn't stop the others
+                print(f"L402 directory crawl failed: {exc}", file=sys.stderr)
         try:
             if not late("own-manifest crawl"):
                 crawl_self.run(conn)

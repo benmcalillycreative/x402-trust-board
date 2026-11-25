@@ -433,8 +433,9 @@ def score_endpoint(ep, probes, ctx):
             consistency -= penalty
     consistency = max(0.0, consistency)
 
-    if ep["l30_payers"] is None and (_protocol(ep) == "mpp" or _source(ep) in ("circle", "self")):
-        # The MPP directory and Circle's marketplace don't publish usage, so leave adoption out
+    if ep["l30_payers"] is None and (_protocol(ep) in ("mpp", "l402") or _source(ep) in ("circle", "self")):
+        # The MPP and L402 directories and Circle's marketplace don't publish usage (and Lightning
+        # payments can't be read on a public chain), so leave adoption out
         # instead of scoring it zero.
         score = round(100 * (0.50 * uptime + 0.15 * speed + 0.20 * consistency) / 0.85)
     else:

@@ -31,7 +31,7 @@ def collect(conn, now=None):
     eps = conn.execute(
         "SELECT host, COALESCE(protocol,'x402') proto, COALESCE(source,'bazaar') src, first_seen, "
         "l30_calls, l30_payers FROM endpoints WHERE delisted=0").fetchall()
-    by_catalog = Counter("mpp" if e["proto"] == "mpp" else e["src"] for e in eps)
+    by_catalog = Counter(e["proto"] if e["proto"] in ("mpp", "l402") else e["src"] for e in eps)
     hosts = Counter(e["host"] for e in eps)
     first_seen_host = {}
     for h, fs in conn.execute("SELECT host, MIN(first_seen) FROM endpoints GROUP BY host"):
@@ -149,6 +149,7 @@ def markdown(s, label, prev=None):
     cat = ", ".join(f"{n:,} {name}" for key, name in (("bazaar", "in Coinbase's x402 Bazaar"),
                                                         ("circle", "only in Circle's marketplace"),
                                                         ("mpp", "in the MPP directory"),
+                                                        ("l402", "L402 services in 402 Index"),
                                                         ("self", "only in sellers' own manifests"))
                     for n in [c["by_catalog"].get(key, 0)] if n)
     lines = [

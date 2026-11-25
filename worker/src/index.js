@@ -46,7 +46,7 @@ function routes(env) {
     "GET /v1/check": {
       accepts: { scheme: "exact", price: priceOf(env), network: BASE, payTo: env.PAY_TO, maxTimeoutSeconds: 60 },
       description:
-        "Check an x402 or MPP endpoint before paying it: uptime, payment-term red flags (switched or " +
+        "Check an x402, MPP or L402 endpoint before paying it: uptime, payment-term red flags (switched or " +
         "burn wallets, overcharges) and whether the payout address is proven by the seller. Returns " +
         "ok, caution, avoid or unknown with reasons.",
       mimeType: "application/json",
@@ -217,7 +217,7 @@ const app = new Hono();
 app.get("/", (c) =>
   c.json({
     name: "Settle Watch check API",
-    what: "Ask before you pay: is this x402/MPP endpoint up, are its payment terms what it listed, and is the address it wants paid one the seller has proven?",
+    what: "Ask before you pay: is this x402, MPP or L402 endpoint up, are its payment terms what it listed, and is the address it wants paid one the seller has proven?",
     call: "GET /v1/check?url=<paid URL>&payTo=<address from its 402, optional>",
     price: `${priceOf(c.env)} USDC on Base (x402 v2, exact scheme)`,
     verdicts: { ok: "fine to pay", caution: "works but has warnings or little history", avoid: "money would go somewhere it shouldn't", unknown: "never seen" },
@@ -236,7 +236,7 @@ app.get("/llms.txt", (c) => {
   const o = new URL(c.req.url).origin;
   return c.text(`# Settle Watch check API
 
-> Ask before you pay: is this x402 or MPP endpoint up, are its payment terms what it listed, is the address it
+> Ask before you pay: is this x402, MPP or L402 endpoint up, are its payment terms what it listed, is the address it
 > wants paid one the seller has proven, and does it look like a copy of an established seller?
 
 - [MCP server](${o}/mcp): tools check_payment and check_listing. Free, up to 100 checks a day.
@@ -293,8 +293,9 @@ app.use("/v1/check", async (c, next) => {
   const target = parseTarget(raw);
   if (!target) return c.json({ error: "Pass the full https:// URL you're about to pay as ?url=" }, 400);
   const payTo = c.req.query("payTo");
-  if (payTo && !/^0x[0-9a-fA-F]{40}$/.test(payTo) && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(payTo)) {
-    return c.json({ error: "payTo should be an 0x… or Solana address" }, 400);
+  if (payTo && !/^0x[0-9a-fA-F]{40}$/.test(payTo) && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(payTo) &&
+      !/^0[23][0-9a-fA-F]{64}$/.test(payTo)) {
+    return c.json({ error: "payTo should be an 0x… or Solana address, or a Lightning node key (66 hex characters)" }, 400);
   }
   c.set("target", target);
   return next();
