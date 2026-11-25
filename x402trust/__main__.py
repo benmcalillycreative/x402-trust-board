@@ -32,11 +32,11 @@ import os
 import sys
 import time
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, monthly, notes, payout, paywall, plans, probe, teppi,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, failures, monthly, notes, payout, paywall, plans, probe, teppi,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
-MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email"]
+MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures"]
 
 
 def status(conn):
@@ -56,6 +56,12 @@ def status(conn):
 
 def manage(args):
     a = args.args
+    if args.command == "failures":
+        if not a:
+            print("Usage: failures HOST [--days 30]")
+            return 1
+        print(failures.text(db.connect(), a[0], args.days))
+        return 0
     if args.command == "note":
         if len(a) < 3:
             print('Usage: note HOST_OR_URL retired|intended "what they said" [--when-http 410]')
@@ -107,6 +113,7 @@ def main(argv=None):
                         help="probe this many endpoints this time (default: X402T_PROBE_BATCH)")
     parser.add_argument("--when-http", help="for note: only endpoints whose latest check returned these codes, e.g. 410")
     parser.add_argument("--name", help="for watch: the name to greet them by")
+    parser.add_argument("--days", type=int, default=30, help="for failures: how many days back")
     parser.add_argument("--dry-run", action="store_true", help="for alerts: print emails instead of sending")
     args = parser.parse_args(argv)
 
