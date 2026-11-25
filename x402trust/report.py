@@ -244,6 +244,9 @@ def build_html(rows, crawl, onchain=None):
     grades = Counter(r["grade"] for r in graded)
     red = [r for r in rows if set(r["flags"]) & RED_FLAGS]
     n_mpp = sum(1 for r in rows if r["protocol"] == "mpp")
+    n_l402 = sum(1 for r in rows if r["protocol"] == "l402")
+    l402_stat = (f'<div class="stat"><b>{n_l402:,}</b><span>L402 (Lightning), from 402 Index</span></div>'
+                 if n_l402 else "")
     state_link = (' Monthly: <a href="state/index.html">State of agent payments</a>.'
                   if (config.REPORT_DIR / "state" / "index.html").exists() else "")
     n_circle = sum(1 for r in rows if r.get("source") == "circle")
@@ -431,11 +434,11 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 </style></head>
 <body><main>
 <h1>Settle Watch</h1>
-<p class="sub">Independent checks of the x402 Bazaar, Circle's Agent Marketplace and the MPP service directory. Probed without paying. {crawl_line}</p>
+<p class="sub">Independent checks of the x402 Bazaar, Circle's Agent Marketplace, the MPP service directory and L402 services in 402 Index. Probed without paying. {crawl_line}</p>
 <div class="stats">
   <div class="stat"><b>{total:,}</b><span>endpoints listed</span></div>
   <div class="stat"><b>{n_hosts:,}</b><span>distinct services (hosts)</span></div>
-  <div class="stat"><b>{n_mpp:,}</b><span>from the MPP directory</span></div>
+  <div class="stat"><b>{n_mpp:,}</b><span>from the MPP directory</span></div>{l402_stat}
   {circle_stat}
   <div class="stat"><b>{big_share}%</b><span>of listings from one host</span></div>
   <div class="stat"><b>{answered_pct}%</b><span>of checked listings answered</span></div>
