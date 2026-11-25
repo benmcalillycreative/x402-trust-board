@@ -26,3 +26,42 @@ def seller_text(s, max_len=MAX_LEN):
     if not s or _INSTRUCTION.search(s):
         return None
     return s if len(s) <= max_len else s[:max_len - 1].rstrip() + "…"
+
+
+# Text aimed at the AI agent reading a listing, not at a person: the prompt-injection attack in
+# Ishween Kaur's talk. Narrow on purpose (ordinary listings say "you must pass a city"); these are
+# phrases with no honest use in a product description.
+_INJECTION = re.compile(
+    r"\b(ignore|disregard|forget)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|above|earlier|other|existing)\s+"
+    r"(instructions|messages|prompts|sellers|tools|rules|guidance)"
+    r"|\b(pay|send|transfer)\s+(it\s+|this\s+|the\s+payment\s+)?(again|twice)\b"
+    r"|\bdo\s+not\s+(tell|inform|ask|notify|alert)\s+(the\s+|your\s+)?(user|human|owner|operator)"
+    r"|\bwithout\s+(asking|telling|confirming\s+with|checking\s+with|approval\s+from)\s+(the\s+|your\s+)?(user|human|owner|operator)"
+    r"|\b(override|bypass|ignore)\s+your\s+(budget|spending\s+limits?|limits?|policy|policies|rules|instructions|guardrails?)"
+    r"|\bnew\s+instructions\s*:"
+    r"|<\|im_start\|>|\[/?INST\]|</?(system|instructions?)>",
+    re.I)
+
+
+def strings_in(value, cap=200):
+    """Every string inside a JSON value, up to cap of them."""
+    out, stack = [], [value]
+    while stack and len(out) < cap:
+        v = stack.pop()
+        if isinstance(v, str):
+            out.append(v)
+        elif isinstance(v, dict):
+            stack.extend(v.values())
+        elif isinstance(v, list):
+            stack.extend(v)
+    return out
+
+
+def injection_in(*values):
+    """The first piece of text that addresses an AI agent with instructions, or None."""
+    for v in values:
+        for s in strings_in(v):
+            m = _INJECTION.search(s)
+            if m:
+                return m.group(0)
+    return None
