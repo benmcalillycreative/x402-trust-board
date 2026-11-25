@@ -177,7 +177,10 @@ silently redirect payments.
 A live DNS lookup should not sit in front of every payment. Clients SHOULD:
 
 1. Cache a domain's proof set for **min(record TTL, 24 hours)**. When no record exists, cache that answer
-   for the negative TTL (the SOA minimum), capped the same way.
+   for the negative TTL (the SOA minimum), capped the same way. The well-known file has no TTL: cache it
+   for at most 24 hours, and record when it was last fetched successfully, meaning a 200 with a body, or
+   a 304 answering a validator (ETag or Last-Modified) the client already holds. A 304 without a matching
+   validator is a failed fetch, not a pass.
 2. When the quoted `payTo` **is** in the cached set, pay. No lookup.
 3. When it **isn't**, look up DNS live (bypassing the cache) before deciding. An address swapped on a
    compromised server fails this re-check, because the attacker can't change the domain's DNS. An address
@@ -231,6 +234,9 @@ chain access MUST report a contract wallet's signature as `unverifiable`, never 
 The age of a proof is information, not an outcome. A verifier SHOULD report `Issued` with a `verified`
 result and MUST NOT downgrade the outcome or the level for age alone. A client MAY apply its own maximum
 age; a proof older than that is then treated as `absent` under the client's policy, never as `mismatch`.
+That age is measured from the client's last successful fetch of the proof (6.1), never from `Issued`, the
+response's `Date` or its `Last-Modified`: re-signing an unchanged address is never required (4.3), so
+`Issued` can be old forever and stays informational. (Raised by iris.)
 In the other direction, age MUST NOT soften a `mismatch`: a record that is
 still published and doesn't list `P` looks the same whether the seller rotated carelessly or the endpoint
 was hijacked, and the second is what the proof exists to catch. Sellers avoid the false alarm by adding
@@ -249,11 +255,13 @@ Exceptions verifiers should handle:
 
 - To rotate: publish the new address (new record or entry), **wait one TTL** so resolvers serve it,
   switch `payTo`, then remove the old one.
-- **When different people run the DNS and the site**, change the slower place first: add the new address
-  to DNS, wait one TTL plus however long the DNS change takes to land, then add the file entry, then
-  switch `payTo`, then remove the old address from both. In the other order there is a window where
-  `payTo` has switched and the file lists the new address but DNS doesn't, and because DNS decides when
-  it exists (section 6, step 1) the file entry is ignored and verifiers report a `mismatch`.
+- **When different people run the DNS and the site**, change DNS first: add the new address there, wait
+  one TTL plus however long the DNS change takes to land, then switch `payTo`, then remove the old
+  address. Update the file too, but its timing doesn't matter: because DNS decides when it exists
+  (section 6, step 1), the file never overrides DNS, so a verifier holding a day-old copy of the file
+  reaches the same answer as one that fetched it a second ago. The file's cache lifetime is a
+  performance setting, never a correctness one. The order matters only the other way round: a `payTo`
+  switched before DNS lists the new address is a `mismatch`, whatever the file says.
 - Publishing any DNS proof is a commitment: from then on only addresses in DNS count for that domain, and
   file-only addresses stop counting. A seller whose DNS changes slowly should plan rotations around that,
   or publish only the file. (Both points raised by iris.)
