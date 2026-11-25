@@ -32,7 +32,7 @@ import os
 import sys
 import time
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, paywall, plans, probe, teppi,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, monthly, notes, payout, paywall, plans, probe, teppi,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
@@ -125,6 +125,11 @@ def main(argv=None):
         print(f"Cycle past {soft / 3600:g}h; skipping {step} this time.", file=sys.stderr)
         return True
 
+    if args.command == "run":
+        try:
+            demand.run(conn)  # before the crawl, so new sellers agents asked about get read
+        except Exception as exc:
+            print(f"Demand read failed: {exc}", file=sys.stderr)
     crawl_now = args.command == "crawl" or (args.command == "run" and crawl.due(conn))
     if args.command == "run" and not crawl_now:
         print(f"Catalog crawled within the last {config.CRAWL_EVERY_HOURS:g}h; skipping crawl.")

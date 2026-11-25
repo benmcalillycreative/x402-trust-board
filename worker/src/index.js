@@ -22,6 +22,7 @@ import { countPaid, stats } from "./stats.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
 import { payerOf, publicKeys, signReceipt } from "./receipt.js";
+import { countDemand, demand } from "./demand.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
@@ -239,6 +240,13 @@ app.route("/v1/alerts", signups);
 // Public usage numbers: paid checks and plan payments per day, no emails, payers shortened.
 app.get("/v1/stats", async (c) => c.json(await stats(c.env), 200, { "cache-control": "public, max-age=300" }));
 
+// Which sellers agents check (hosts only), for the board: private, read with ALERTS_TOKEN (demand.js).
+app.get("/v1/demand", async (c) => {
+  if (!c.env.ALERTS_TOKEN || c.req.header("authorization") !== `Bearer ${c.env.ALERTS_TOKEN}`) return c.json({ error: "Not allowed." }, 401);
+  if (!c.env.SIGNUPS) return c.json({ error: "Not set up on this deployment." }, 503);
+  return c.json(await demand(c.env), 200, { "cache-control": "no-store" });
+});
+
 // The seller plan, paid in USDC through the same x402 middleware (see plan.js).
 registerPlan(app, paywall);
 
@@ -303,6 +311,7 @@ app.get("/v1/check", async (c) => {
   }
   // An endpoint that declares an ENS payee-name: check that binding too (payee.js).
   result = await withPayeeName(c.env, result, seller, target, payTo);
+  await countDemand(c.env, target.host, !!seller).catch(() => {});
   // Paid answers carry a signed receipt (receipt.js). A signing problem never costs the caller the answer.
   const receipt = await signReceipt(c.env, {
     result, url: target.url, payTo, payer: payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),

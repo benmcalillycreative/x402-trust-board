@@ -49,6 +49,12 @@ def origins(conn):
         p = urlsplit(res or "")
         if p.scheme == "https" or (p.scheme == "http" and config.ALLOW_PRIVATE):
             out.add(f"{p.scheme}://{p.netloc.lower()}")
+    # Sellers agents asked about that no catalog lists: their own manifest is the only way in.
+    try:
+        from .demand import unknown_origins
+        out.update(unknown_origins(conn))
+    except Exception:
+        pass
     return sorted(out)
 
 

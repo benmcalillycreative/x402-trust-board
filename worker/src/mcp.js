@@ -6,6 +6,7 @@ import { parseTarget, verdict } from "./check.js";
 import { withPayeeName } from "./payee.js";
 import { parseListingInput } from "./listing.js";
 import { countFree } from "./stats.js";
+import { countDemand } from "./demand.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const FREE_PER_DAY = 100;
@@ -78,6 +79,7 @@ async function callTool(env, args, ip, loadSeller) {
       `Free limit reached (${FREE_PER_DAY} checks a day). Unlimited checks: GET /v1/check?url=... paid per call with x402.` }] };
   }
   const seller = await loadSeller(env, target.host);
+  await countDemand(env, target.host, !!seller).catch(() => {});
   const out = await withPayeeName(env, verdict(target, seller, args?.payTo, env.BOARD_URL), seller, target, args?.payTo);
   const line = `${out.verdict.toUpperCase()}: ${out.reasons.join(" ")}`;
   return { content: [{ type: "text", text: `${line}\n\n${JSON.stringify(out, null, 2)}` }], structuredContent: out };
