@@ -85,8 +85,10 @@ export class ProofCache {
     if (!res.ok) throw new Error(`DNS-over-HTTPS returned HTTP ${res.status}`);
     const j = await res.json();
     if (j.Status !== 0 && j.Status !== 3) throw new Error(`DNS lookup failed (status ${j.Status})`);
+    // A CNAME at _x402-payto (spec 3.1) arrives as the chain: CNAME answers, then the TXT records at its end.
+    // Keep the TXT records wherever they sit, and cache no longer than the shortest link.
     const answers = (j.Answer || []).filter((a) => a.type === 16);
-    const ttl = Math.min(...answers.map((a) => a.TTL), ...(j.Authority || []).map((a) => a.TTL), MAX_SECONDS);
+    const ttl = Math.min(...(j.Answer || []).map((a) => a.TTL), ...(j.Authority || []).map((a) => a.TTL), MAX_SECONDS);
     const parsed = answers.map((a) => parseRecord(joinTxt(a.data), name)).filter(Boolean);
     return { records: parsed.filter((r) => !r.malformed), malformed: parsed.some((r) => r.malformed), ttl };
   }

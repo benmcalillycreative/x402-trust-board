@@ -68,6 +68,16 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
   the Public Suffix List, e.g. `onrender.com`, `workers.dev`, `vercel.app`), because one customer's
   record there says nothing about another's subdomain. Sellers on shared hosting use 3.2.
 
+- `_x402-payto.<domain>` MAY be a CNAME. This is for sellers whose zone someone else runs (an ops team,
+  an agency, a registrar panel no deploy pipeline can reach): they point that one label at a zone they do
+  control and publish the TXT records there. Verifiers MUST follow the chain, up to 3 links, and evaluate
+  the TXT records at its end. Recursive resolvers and DNS-over-HTTPS do this already; an implementation
+  that checks each answer's owner name must accept records at the chain's end rather than report
+  `malformed`. A chain that ends with no `x402payto1` record is `absent`. Whoever controls the target zone
+  controls the proofs, which is the same trust as the domain owner delegating the label. Nothing else lives
+  at `_x402-payto`, so a CNAME there displaces no other record. Cache for the shortest TTL in the chain.
+  (Raised by iris while deploying 3.2.)
+
 DNS is preferred because someone who takes over a web server or a deployment usually can't change the
 domain's DNS.
 
@@ -128,6 +138,8 @@ verified against the address's public key. Not yet checked by the reference veri
 
 `Issued` MUST NOT be more than one day in the future. It is not an expiry; it records when the
 seller made the statement, so verifiers can show its age and sellers can re-issue after a rotation.
+Sellers are never required to re-sign an unchanged address, and verifiers MUST NOT downgrade a proof for
+its age alone (section 6.2).
 
 ## 5. Verification levels
 
@@ -217,7 +229,9 @@ pass. In practice it means the seller signed with the wrong wallet or the wrong 
 chain access MUST report a contract wallet's signature as `unverifiable`, never `invalid`.
 
 The age of a proof is information, not an outcome. A verifier SHOULD report `Issued` with a `verified`
-result and MAY let the client set a maximum age, but age MUST NOT soften a `mismatch`: a record that is
+result and MUST NOT downgrade the outcome or the level for age alone. A client MAY apply its own maximum
+age; a proof older than that is then treated as `absent` under the client's policy, never as `mismatch`.
+In the other direction, age MUST NOT soften a `mismatch`: a record that is
 still published and doesn't list `P` looks the same whether the seller rotated carelessly or the endpoint
 was hijacked, and the second is what the proof exists to catch. Sellers avoid the false alarm by adding
 the new address before switching (section 7).
@@ -235,6 +249,14 @@ Exceptions verifiers should handle:
 
 - To rotate: publish the new address (new record or entry), **wait one TTL** so resolvers serve it,
   switch `payTo`, then remove the old one.
+- **When different people run the DNS and the site**, change the slower place first: add the new address
+  to DNS, wait one TTL plus however long the DNS change takes to land, then add the file entry, then
+  switch `payTo`, then remove the old address from both. In the other order there is a window where
+  `payTo` has switched and the file lists the new address but DNS doesn't, and because DNS decides when
+  it exists (section 6, step 1) the file entry is ignored and verifiers report a `mismatch`.
+- Publishing any DNS proof is a commitment: from then on only addresses in DNS count for that domain, and
+  file-only addresses stop counting. A seller whose DNS changes slowly should plan rotations around that,
+  or publish only the file. (Both points raised by iris.)
 - TTL: **300 seconds** is the suggested default. Clients cache for min(TTL, 24 h), so the TTL is also
   the worst-case window for revoking an address after a compromise, which nobody plans for. The cost
   is a few more DNS lookups.

@@ -185,6 +185,20 @@ test("proof cache: TTL, a live re-check only on a miss, rate-limited, shared hos
   assert.equal(reconcile({ verdict: "ok", reasons: [], pay_to: { address: SWAP } }, { status: "error" }).verdict, "ok");
 });
 
+test("proof cache follows a CNAME at _x402-payto to records the seller keeps elsewhere (spec 3.1)", async () => {
+  const f = async () => new Response(JSON.stringify({ Status: 0, Answer: [
+    { name: "_x402-payto.seller.example.", type: 5, TTL: 120, data: "proofs.ops-team.example." },
+    { name: "proofs.ops-team.example.", type: 16, TTL: 600, data: `"v=x402payto1; a=${GOOD}"` }] }));
+  let t = 0, n = 0;
+  const pc = new ProofCache({ fetch: async (...a) => { n++; return f(...a); }, doh: "https://doh.test/q", now: () => t });
+  const r = await pc.check("seller.example", GOOD);
+  assert.equal(r.status, "match");
+  assert.equal(r.outcome, "verified");
+  t = 121e3;
+  await pc.check("seller.example", GOOD);
+  assert.equal(n, 2, "cached for the CNAME's shorter TTL, not the TXT record's");
+});
+
 test("proof cache reports the spec's outcomes and the signature status (spec 6.2)", async () => {
   let txt = [];
   const f = async () => new Response(JSON.stringify({ Status: 0, Answer: txt.map((d) => ({ type: 16, TTL: 600, data: `"${d}"` })) }));
