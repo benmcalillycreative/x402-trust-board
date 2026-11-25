@@ -351,7 +351,7 @@ def build_html(rows, crawl, onchain=None):
     share = share_tags("Settle Watch: check an x402 seller before you pay",
                        "Uptime, prices and payout-address proofs for thousands of agent-payable APIs, checked around the clock.")
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8"><link rel="alternate" type="text/markdown" href="llms.txt" title="For AI agents">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settle Watch</title>
 <meta name="description" content="Check an x402 seller before your agent pays it: uptime, prices and payout-address proofs for thousands of agent-payable APIs.">

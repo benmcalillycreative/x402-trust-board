@@ -13,7 +13,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import categories, config, db, lookalike, notes, payout, plans, sanitize, teppi
+from . import agentdocs, categories, config, db, lookalike, notes, payout, plans, sanitize, teppi
 from .score import FLAG_TEXT, grade_for, severity
 
 BOARD = "https://settlewatch.com/"
@@ -121,8 +121,9 @@ def share_tags(title, description, image=SHARE_IMAGE):
             f'<meta name="twitter:image" content="{image}">')
 
 
-def page(title, body, description=""):
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
+def page(title, body, description="", alternate=None):
+    alt = f'<link rel="alternate" type="text/markdown" href="{esc(alternate)}">' if alternate else ""
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">{alt}'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}">'
             f'{share_tags(title, description or "Check an x402 seller before your agent pays it.")}'
@@ -286,7 +287,8 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                 f'Questions or corrections: reply to any board email.</p>')
     desc = f"{name} ({host}) on Settle Watch: grade {grade or 'not graded'}, {len(rows)} endpoints" + \
            (", payout address verified" if verified else "")
-    return page(f"{name}: Settle Watch", "".join(body), desc), badge_svg(grade, verified), grade, verified, name
+    return (page(f"{name}: Settle Watch", "".join(body), desc, alternate=f"{slug(host)}.md"),
+            badge_svg(grade, verified), grade, verified, name)
 
 
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
@@ -695,9 +697,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
             host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk, looks)
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
-        (outdir / "seller" / f"{s}.json").write_text(json.dumps(
-            seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
-                        checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks), separators=(",", ":")))
+        sj = seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
+                         checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks)
+        (outdir / "seller" / f"{s}.json").write_text(json.dumps(sj, separators=(",", ":")))
+        (outdir / "seller" / f"{s}.md").write_text(agentdocs.seller_md(sj))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))
         first = min((r.get("first_seen") or "9999" for r in hrows), default="9999")
         if looks or first > young_cut:
@@ -747,6 +750,9 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         proven.append((host, s, names[s], lv, sum(1 for v in m.values() if v != "manifest")))
     (outdir / "proofs.html").write_text(proofs_page(proven, len(index), manifest_only, holding, outside))
     (outdir / "sellers.html").write_text(page("Sellers: Settle Watch", body,
-                                              "Every seller on Settle Watch, with grades and payout verification."))
+                                              "Every seller on Settle Watch, with grades and payout verification.",
+                                              alternate="sellers.md"))
+    (outdir / "sellers.md").write_text(agentdocs.sellers_md(index, db.now()))
+    (outdir / "llms.txt").write_text(agentdocs.llms_txt(len(index), db.now()))
     log(f"  Seller pages: {len(index):,}")
     return len(index)
