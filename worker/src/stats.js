@@ -2,7 +2,8 @@
 // actually paid for. Payer addresses are public on-chain anyway; they're shortened in the output.
 
 const DAY = 86400;
-const short = (a) => (a && a.length > 12 ? `${a.slice(0, 6)}…${a.slice(-4)}` : a || "?");
+// Plain ASCII: some browsers show a JSON file's "…" as "â€¦".
+const short = (a) => (a && a.length > 12 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a || "?");
 const usd = (price) => parseFloat(String(price || "0").replace("$", "")) || 0;
 
 export async function countPaid(env, kind, settled, price) {
@@ -19,20 +20,41 @@ export async function countPaid(env, kind, settled, price) {
   await env.SIGNUPS.put(key, JSON.stringify(rec), { expirationTtl: 400 * DAY });
 }
 
+// Free MCP use, kept apart from paid counts (fr:<YYYY-MM-DD>) so a lost update here never touches money.
+// callers counts first calls of the day per network address; addresses themselves aren't stored.
+export async function countFree(env, tool, firstToday) {
+  if (!env.SIGNUPS) return;
+  const key = `fr:${new Date().toISOString().slice(0, 10)}`;
+  const rec = JSON.parse((await env.SIGNUPS.get(key)) || "{}");
+  rec[tool] = (rec[tool] || 0) + 1;
+  if (firstToday) rec.callers = (rec.callers || 0) + 1;
+  await env.SIGNUPS.put(key, JSON.stringify(rec), { expirationTtl: 400 * DAY });
+}
+
+async function readAll(env, prefix) {
+  const out = {};
+  let cursor;
+  do {
+    const page = await env.SIGNUPS.list({ prefix, cursor });
+    for (const k of page.keys) out[k.name.slice(prefix.length)] = JSON.parse((await env.SIGNUPS.get(k.name)) || "{}");
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  return out;
+}
+
 export async function stats(env) {
   const days = [];
   if (env.SIGNUPS) {
-    let cursor;
-    do {
-      const page = await env.SIGNUPS.list({ prefix: "st:", cursor });
-      for (const k of page.keys) {
-        const rec = JSON.parse((await env.SIGNUPS.get(k.name)) || "{}");
-        const payers = Object.fromEntries(Object.entries(rec.payers || {}).map(([p, n]) => [short(p), n]));
-        days.push({ day: k.name.slice(3), checks: rec.checks || 0, checks_usd: rec.checks_usd || 0,
-          plans: rec.plans || 0, plans_usd: rec.plans_usd || 0, payers });
-      }
-      cursor = page.list_complete ? null : page.cursor;
-    } while (cursor);
+    const paid = await readAll(env, "st:");
+    const free = await readAll(env, "fr:");
+    for (const day of new Set([...Object.keys(paid), ...Object.keys(free)])) {
+      const rec = paid[day] || {};
+      const f = free[day] || {};
+      const payers = Object.fromEntries(Object.entries(rec.payers || {}).map(([p, n]) => [short(p), n]));
+      days.push({ day, checks: rec.checks || 0, checks_usd: rec.checks_usd || 0,
+        plans: rec.plans || 0, plans_usd: rec.plans_usd || 0, payers,
+        free: { check_payment: f.check_payment || 0, check_listing: f.check_listing || 0, callers: f.callers || 0 } });
+    }
   }
   days.sort((a, b) => (a.day < b.day ? 1 : -1));
   const since = (n) => new Date(Date.now() - n * DAY * 1000).toISOString().slice(0, 10);
@@ -40,8 +62,12 @@ export async function stats(env) {
     const d = days.filter((x) => x.day > since(n));
     const payers = new Set(d.flatMap((x) => Object.keys(x.payers)));
     return { checks: d.reduce((s, x) => s + x.checks, 0), plans: d.reduce((s, x) => s + x.plans, 0),
-      usd: Math.round(d.reduce((s, x) => s + x.checks_usd + x.plans_usd, 0) * 100) / 100, payers: payers.size };
+      usd: Math.round(d.reduce((s, x) => s + x.checks_usd + x.plans_usd, 0) * 100) / 100, payers: payers.size,
+      free_checks: d.reduce((s, x) => s + x.free.check_payment + x.free.check_listing, 0),
+      free_caller_days: d.reduce((s, x) => s + x.free.callers, 0) };
   };
   return { generated_at: new Date().toISOString(), last_7_days: total(7), last_30_days: total(30), days: days.slice(0, 90),
-    note: "Settled payments only (paid checks at /v1/check and seller-plan payments). Payers are shortened wallet addresses." };
+    note: "checks, plans, usd and payers count settled payments only (paid checks at /v1/check and seller-plan payments); " +
+      "payers are shortened wallet addresses. free_checks counts free MCP tool calls; free_caller_days counts, per day, " +
+      "the network addresses that made at least one (addresses aren't stored). Counting free calls began 2026-11-25." };
 }

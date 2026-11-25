@@ -5,6 +5,7 @@
 import { parseTarget, verdict } from "./check.js";
 import { withPayeeName } from "./payee.js";
 import { parseListingInput } from "./listing.js";
+import { countFree } from "./stats.js";
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 export const FREE_PER_DAY = 100;
@@ -49,18 +50,19 @@ const LISTING_TOOL = {
 const rpc = (id, result) => ({ jsonrpc: "2.0", id, result });
 const rpcErr = (id, code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
 
-async function allowed(env, ip) {
+async function allowed(env, ip, tool) {
   if (!env.SIGNUPS) return true;
   const key = `rl:mcp:${ip}:${Math.floor(Date.now() / 86400e3)}`;
   const n = parseInt((await env.SIGNUPS.get(key)) || "0", 10) + 1;
   await env.SIGNUPS.put(key, String(n), { expirationTtl: 86400 });
+  if (n <= FREE_PER_DAY) await countFree(env, tool, n === 1).catch(() => {});
   return n <= FREE_PER_DAY;
 }
 
 async function callListing(env, args, ip, runListing) {
   const parsed = parseListingInput(args?.url, args?.method);
   if (parsed.error) return { isError: true, content: [{ type: "text", text: parsed.error }] };
-  if (!(await allowed(env, ip))) {
+  if (!(await allowed(env, ip, "check_listing"))) {
     return { isError: true, content: [{ type: "text", text: `Free limit reached (${FREE_PER_DAY} checks a day). Try again tomorrow.` }] };
   }
   const out = await runListing(env, parsed.target, parsed.method);
@@ -71,7 +73,7 @@ async function callListing(env, args, ip, runListing) {
 async function callTool(env, args, ip, loadSeller) {
   const target = parseTarget(args?.url);
   if (!target) return { isError: true, content: [{ type: "text", text: "Pass the full https:// URL you're about to pay as `url`." }] };
-  if (!(await allowed(env, ip))) {
+  if (!(await allowed(env, ip, "check_payment"))) {
     return { isError: true, content: [{ type: "text", text:
       `Free limit reached (${FREE_PER_DAY} checks a day). Unlimited checks: GET /v1/check?url=... paid per call with x402.` }] };
   }
