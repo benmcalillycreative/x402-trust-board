@@ -12,7 +12,12 @@ NEW=$(git rev-parse origin/main)
 [ "$OLD" = "$NEW" ] && exit 0
 git reset -q --hard "$NEW"
 TESTLOG="${X402T_DATA_DIR:-$HOME/x402-trust-data}/logs/update-tests.log"
-if /usr/bin/env python3 -m unittest discover -s tests > "$TESTLOG" 2>&1; then
+# Tests get 15 minutes; a test that hangs counts as a failure, so it can never block the cycle.
+run_tests() {
+  if command -v perl >/dev/null 2>&1; then perl -e 'alarm 900; exec @ARGV' /usr/bin/env python3 -m unittest discover -s tests
+  else /usr/bin/env python3 -m unittest discover -s tests; fi
+}
+if run_tests > "$TESTLOG" 2>&1; then
   echo "update: ${OLD:0:7} -> ${NEW:0:7} ($(git log -1 --format=%s "$NEW")); tests passed"
   exit 10
 fi

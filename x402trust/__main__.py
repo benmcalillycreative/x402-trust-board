@@ -28,7 +28,9 @@ Alerts
 """
 
 import argparse
+import os
 import sys
+import time
 
 from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, monthly, notes, payout, paywall, plans, probe, teppi,
                report, score, signups, stats)
@@ -112,6 +114,17 @@ def main(argv=None):
         return manage(args)
 
     conn = db.connect()
+    started = time.monotonic()
+    soft = float(os.environ.get("X402T_CYCLE_SOFT_HOURS", "3")) * 3600
+
+    def late(step):
+        """In a full run past the soft time budget, skip optional steps so scoring and publishing
+        still happen. One slow step can't hold the whole board back."""
+        if args.command != "run" or time.monotonic() - started < soft:
+            return False
+        print(f"Cycle past {soft / 3600:g}h; skipping {step} this time.", file=sys.stderr)
+        return True
+
     crawl_now = args.command == "crawl" or (args.command == "run" and crawl.due(conn))
     if args.command == "run" and not crawl_now:
         print(f"Catalog crawled within the last {config.CRAWL_EVERY_HOURS:g}h; skipping crawl.")
@@ -134,12 +147,13 @@ def main(argv=None):
             except Exception as exc:
                 print(f"Circle marketplace crawl failed: {exc}", file=sys.stderr)
         try:
-            crawl_self.run(conn)
+            if not late("own-manifest crawl"):
+                crawl_self.run(conn)
         except Exception as exc:
             print(f"Own-manifest crawl failed: {exc}", file=sys.stderr)
     if args.command in ("probe", "run"):
         probe.run(conn, limit=args.limit)
-    if args.command in ("paywall", "run"):
+    if args.command in ("paywall", "run") and not late("paywall check"):
         try:
             paywall.run(conn)
         except Exception as exc:  # a side check must never stop the cycle
@@ -151,7 +165,7 @@ def main(argv=None):
             print(payout.describe(conn, h))
         print("Run `score` and `report` (or wait for the next cycle) to update the board.")
         return 0
-    if args.command in ("payout", "run"):
+    if args.command in ("payout", "run") and not late("payout proofs"):
         try:
             payout.run(conn)
         except Exception as exc:  # never let this block scoring
@@ -160,7 +174,7 @@ def main(argv=None):
             teppi.run(conn)
         except Exception as exc:  # an outside list must never block scoring
             print(f"Teppi payout list failed: {exc}", file=sys.stderr)
-    if args.command == "chain" or (args.command == "run" and config.CHAIN_ENABLED):
+    if args.command == "chain" or (args.command == "run" and config.CHAIN_ENABLED and not late("on-chain counts")):
         try:
             chain.run(conn)
         except Exception as exc:  # a slow or failing RPC shouldn't stop the board
@@ -176,7 +190,7 @@ def main(argv=None):
         report.run(conn)
     if args.command == "monthly":
         monthly.run(conn, label=args.args[0] if args.args else None)
-    elif args.command == "run":
+    elif args.command == "run" and not late("monthly report"):
         try:
             monthly.auto(conn)
         except Exception as exc:
