@@ -61,7 +61,7 @@ FLAG_TEXT = {
     "sibling_wallet": "Pays into another wallet this service lists",
     "network_changed": "Now asks for payment on a different network than its listing",
     "price_varies": "Price varies by request (within 2×)",
-    "variable_price": "Variable pricing (up-to scheme)",
+    "variable_price": "Variable pricing: charges after use, up to a ceiling",
     "needs_input": "Wants input before quoting a price",
     "redirects": "Listed URL redirects elsewhere",
     "route_pattern": "Listed as a route pattern (e.g. /:id), partly checkable",
@@ -173,6 +173,12 @@ class Context:
             distinct = len(set(unlisted))
             if distinct >= 3 and (distinct >= 0.8 * len(unlisted) or len(unlisted) == len(quotes)):
                 self.rotating_hosts.add(host)
+
+
+# Schemes whose listed amount is a ceiling, not the charge: x402 "upto", and "batch-settlement"
+# (the buyer funds a deposit and the seller bills the real cost of each call later, as Apify's
+# pay-per-run does). Comparing a live quote against such a listing says nothing about overcharging.
+VARIABLE_SCHEMES = {"upto", "batch-settlement"}
 
 
 def catalog_terms(ep):
@@ -318,7 +324,7 @@ def onchain_flags(healthy, ctx):
 
 def price_flags(ep, healthy):
     _, amounts, schemes = catalog_terms(ep)
-    if "upto" in schemes:
+    if schemes & VARIABLE_SCHEMES:
         return {"variable_price"}
     ratios = []  # one per comparable quote, oldest first
     for p in healthy:
