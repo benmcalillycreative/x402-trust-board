@@ -289,6 +289,12 @@ def fetch_txt(name):
                                                "User-Agent": config.USER_AGENT})
     with urllib.request.urlopen(req, timeout=config.PROBE_TIMEOUT) as resp:
         data = json.loads(resp.read(65536))
+    status = data.get("Status", 0)
+    if status not in (0, 3):  # SERVFAIL, REFUSED...: no evidence either way, never "no record"
+        raise RuntimeError(f"DNS lookup failed (status {status})")
+    if status == 3 and any(a.get("type") == 5 for a in data.get("Answer") or []):
+        # NXDOMAIN through a CNAME: the chain points at a name that doesn't exist (spec 3.1)
+        raise RuntimeError("the _x402-payto CNAME points at a name that doesn't exist")
     out = []
     for ans in data.get("Answer") or []:
         if ans.get("type") == 16:

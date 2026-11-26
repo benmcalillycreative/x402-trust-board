@@ -199,6 +199,17 @@ test("proof cache follows a CNAME at _x402-payto to records the seller keeps els
   assert.equal(n, 2, "cached for the CNAME's shorter TTL, not the TXT record's");
 });
 
+test("a _x402-payto CNAME to a name that doesn't exist is unchecked, not absent (spec 3.1)", async () => {
+  const dangling = async () => new Response(JSON.stringify({ Status: 3, Answer: [
+    { name: "_x402-payto.seller.example.", type: 5, TTL: 120, data: "proofs.typo-zone.example." }] }));
+  const pc = new ProofCache({ fetch: dangling, doh: "https://doh.test/q" });
+  const r = await pc.check("seller.example", GOOD);
+  assert.equal(r.outcome, "unchecked");
+  assert.match(r.error, /doesn't exist/);
+  const plain = new ProofCache({ fetch: async () => new Response(JSON.stringify({ Status: 3 })), doh: "https://doh.test/q" });
+  assert.equal((await plain.check("seller.example", GOOD)).outcome, "absent");
+});
+
 test("proof cache reports the spec's outcomes and the signature status (spec 6.2)", async () => {
   let txt = [];
   const f = async () => new Response(JSON.stringify({ Status: 0, Answer: txt.map((d) => ({ type: 16, TTL: 600, data: `"${d}"` })) }));

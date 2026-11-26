@@ -73,7 +73,10 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
   control and publish the TXT records there. Verifiers MUST follow the chain, up to 3 links, and evaluate
   the TXT records at its end. Recursive resolvers and DNS-over-HTTPS do this already; an implementation
   that checks each answer's owner name must accept records at the chain's end rather than report
-  `malformed`. A chain that ends with no `x402payto1` record is `absent`. Whoever controls the target zone
+  `malformed`. A chain that ends at a name that exists but has no `x402payto1` record is `absent`. A chain
+  whose target doesn't exist (NXDOMAIN reached through the CNAME: a typo, or a deleted zone) is `unchecked`,
+  never `absent`, and verifiers SHOULD report it to the seller, who set up DNS and believes it is
+  protecting them. A DNS answer with any other error status is `unchecked` too. Whoever controls the target zone
   controls the proofs, which is the same trust as the domain owner delegating the label. Nothing else lives
   at `_x402-payto`, so a CNAME there displaces no other record. Cache for the shortest TTL in the chain.
   (Raised by iris while deploying 3.2.)
@@ -179,8 +182,10 @@ A live DNS lookup should not sit in front of every payment. Clients SHOULD:
 1. Cache a domain's proof set for **min(record TTL, 24 hours)**. When no record exists, cache that answer
    for the negative TTL (the SOA minimum), capped the same way. The well-known file has no TTL: cache it
    for at most 24 hours, and record when it was last fetched successfully, meaning a 200 with a body, or
-   a 304 answering a validator (ETag or Last-Modified) the client already holds. A 304 without a matching
-   validator is a failed fetch, not a pass.
+   a 304 answering a strong `ETag` the client already holds (sent as `If-None-Match`). Clients MUST NOT
+   revalidate the file by date (`If-Modified-Since`): a deploy that keeps file times changes the body
+   without changing `Last-Modified`, and the old claim would be kept forever. With no `ETag`, fetch the
+   whole file; it is at most 64 KB. A 304 that doesn't answer a held `ETag` is a failed fetch, not a pass.
 2. When the quoted `payTo` **is** in the cached set, pay. No lookup.
 3. When it **isn't**, look up DNS live (bypassing the cache) before deciding. An address swapped on a
    compromised server fails this re-check, because the attacker can't change the domain's DNS. An address
@@ -253,8 +258,12 @@ Exceptions verifiers should handle:
 
 ## 7. Rotation and revocation
 
-- To rotate: publish the new address (new record or entry), **wait one TTL** so resolvers serve it,
-  switch `payTo`, then remove the old one.
+- To rotate: add the new address **alongside** the old one (a second record, or a second entry in the
+  file), wait until clients have it, switch `payTo`, then remove the old one. For DNS the wait is one TTL.
+  For a seller with only the file, the file is the deciding authority, so the wait is its 24-hour cache
+  cap (6.1). Replacing instead of adding causes a `mismatch` on both sides of the switch: before it, a
+  fresh verifier sees only the new address while the old one is still quoted; after it, a verifier still
+  holding the old set can get the old answer back. (Raised by iris.)
 - **When different people run the DNS and the site**, change DNS first: add the new address there, wait
   one TTL plus however long the DNS change takes to land, then switch `payTo`, then remove the old
   address. Update the file too, but its timing doesn't matter: because DNS decides when it exists

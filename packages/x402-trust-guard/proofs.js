@@ -85,6 +85,11 @@ export class ProofCache {
     if (!res.ok) throw new Error(`DNS-over-HTTPS returned HTTP ${res.status}`);
     const j = await res.json();
     if (j.Status !== 0 && j.Status !== 3) throw new Error(`DNS lookup failed (status ${j.Status})`);
+    // NXDOMAIN reached through a CNAME means the chain points at a name that doesn't exist (a typo or a
+    // deleted zone): the seller set up DNS, so that's unchecked and worth reporting, never absent (spec 3.1).
+    if (j.Status === 3 && (j.Answer || []).some((a) => a.type === 5)) {
+      throw new Error("the _x402-payto CNAME points at a name that doesn't exist");
+    }
     // A CNAME at _x402-payto (spec 3.1) arrives as the chain: CNAME answers, then the TXT records at its end.
     // Keep the TXT records wherever they sit, and cache no longer than the shortest link.
     const answers = (j.Answer || []).filter((a) => a.type === 16);
