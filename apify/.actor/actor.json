@@ -3,7 +3,7 @@
     "actorSpecification": 1,
     "name": "settle-watch",
     "title": "Settle Watch: check x402 payments before your agent pays",
-    "description": "MCP server that checks an x402 or MPP endpoint before an AI agent pays it: is it up, are its payment terms what it listed, is the payout address proven to be the seller's, and is it a look-alike of an established seller.",
+    "description": "MCP server that checks an x402, MPP or L402 endpoint before an AI agent pays it: is it up, are its payment terms what it listed, is the payout address proven to be the seller's, and is it a look-alike of an established seller.",
     "version": "1.0",
     "buildTag": "latest",
     "usesStandbyMode": true,
@@ -13,7 +13,7 @@
     },
     "inputSchema": {
         "title": "Settle Watch",
-        "description": "No input: connect an MCP client to this Actor's Standby URL at /mcp.",
+        "description": "No input: connect an MCP client to the MCP URL on this Actor's Server tab.",
         "type": "object",
         "schemaVersion": 1,
         "properties": {},

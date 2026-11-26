@@ -1,6 +1,6 @@
 # Settle Watch: check x402 payments before your agent pays
 
-An MCP server that tells your AI agent whether a paid x402 or MPP endpoint is safe to pay, **before** the money moves. x402 payments settle in USDC and can't be reversed, and anyone can list a paid endpoint. Settle Watch independently checks every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory several times a day, and this Actor gives your agent that record in one tool call.
+An MCP server that tells your AI agent whether a paid x402, MPP or L402 endpoint is safe to pay, **before** the money moves. x402 payments settle in USDC and can't be reversed, and anyone can list a paid endpoint. Settle Watch independently checks every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402) several times a day, and this Actor gives your agent that record in one tool call.
 
 ## What it checks
 
@@ -14,7 +14,7 @@ An MCP server that tells your AI agent whether a paid x402 or MPP endpoint is sa
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `check_payment` | `url`: the paid URL your agent is about to pay; `payTo` (optional): the address from its 402 | A verdict, the reasons, and the details |
+| `check_payment` | `url`: the paid URL your agent is about to pay; `payTo` (optional): the address (or Lightning node) from its 402 | A verdict, the reasons, and the details |
 | `check_listing` | `url` of your own paid endpoint; `method` (GET or POST) | For sellers: why it is or isn't in Coinbase's Bazaar, with a fix for each problem |
 
 Verdicts:
@@ -26,20 +26,20 @@ Verdicts:
 
 ## Connect
 
-This Actor runs in Standby mode as a remote MCP server (Streamable HTTP). Point any MCP client (Claude, Cursor, VS Code, your own agent) at its Standby URL with `/mcp` at the end, as shown on this Actor's page, and authenticate with your Apify API token:
+This Actor runs as a Server Actor: a remote MCP server (Streamable HTTP). Point any MCP client (Claude, Cursor, VS Code, your own agent) at the MCP URL on this Actor's **Server** tab and authenticate with your Apify API token:
 
 ```json
 {
   "mcpServers": {
     "settle-watch": {
-      "url": "https://<username>--settle-watch.apify.actor/mcp",
+      "url": "https://settle-watch--x402-trust-board.apify.actor/mcp",
       "headers": { "Authorization": "Bearer <YOUR_APIFY_TOKEN>" }
     }
   }
 }
 ```
 
-Then have your agent call `check_payment` before every x402 or MPP payment.
+Then have your agent call `check_payment` before every x402, MPP or L402 payment.
 
 ## Pricing
 
