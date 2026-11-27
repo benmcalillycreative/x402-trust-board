@@ -191,6 +191,10 @@ def main(argv=None):
             teppi.run(conn)
         except Exception as exc:  # an outside list must never block scoring
             print(f"Teppi payout list failed: {exc}", file=sys.stderr)
+        try:
+            teppi.run_index(conn)
+        except Exception as exc:  # nor its index
+            print(f"Teppi index failed: {exc}", file=sys.stderr)
     if args.command == "chain" or (args.command == "run" and config.CHAIN_ENABLED and not late("on-chain counts")):
         try:
             chain.run(conn)

@@ -5,6 +5,8 @@ first. Each seller file is rendered from the same dict as seller/<host>.json, so
 Everything a seller wrote (names, URLs) is data; the files say so, because they are read by agents.
 """
 
+from . import teppi
+
 BOARD = "https://settlewatch.com/"
 API = "https://api.settlewatch.com"
 
@@ -127,13 +129,25 @@ def seller_md(d):
     if kept:
         out.append(f"- **Teppi's delivery record:** paid calls to {len(kept)} of its payout address(es) returned nothing "
                    "usable: " + ", ".join(f"`{k.get('address')}` ({k.get('evidence')})" for k in kept))
+    tp = ((d.get("teppi") or {}).get("seller_pages")) or []
+    if tp:
+        out.append("- Paid-call record on Teppi (Teppi's own results, not part of this grade): "
+                   + ", ".join(f"[`{p.get('address')}`]({p.get('url')})" for p in tp))
+    eps = d.get("endpoints") or []
+    any_t = any(e.get("teppi") for e in eps)
     out += ["", "## Endpoints", "",
-            "| Endpoint | Grade | Uptime (30d) | Price listed | Network | Flags |",
-            "|---|---|---|---|---|---|"]
-    for e in d.get("endpoints") or []:
+            "| Endpoint | Grade | Uptime (30d) | Price listed | Network | Flags |" + (" Teppi (paid calls) |" if any_t else ""),
+            "|---|---|---|---|---|---|" + ("---|" if any_t else "")]
+    for e in eps:
         flags = "; ".join(f["text"] for f in e.get("flags") or []) or "none"
-        out.append(f"| {_cell(e.get('resource'))} | {e.get('grade') or 'n/a'} | {_pct(e.get('uptime_30d'))} | "
-                   f"{_usd(e.get('listed_usd'))} | {_cell(e.get('network'))} | {_cell(flags)} |")
+        row = (f"| {_cell(e.get('resource'))} | {e.get('grade') or 'n/a'} | {_pct(e.get('uptime_30d'))} | "
+               f"{_usd(e.get('listed_usd'))} | {_cell(e.get('network'))} | {_cell(flags)} |")
+        if any_t:
+            t = e.get("teppi")
+            text = teppi.summary(t) if t else "n/a"
+            card = (t or {}).get("scorecard")
+            row += f" {_cell(text)}" + (f" ([scorecard]({card}))" if card else "") + " |"
+        out.append(row)
     out += ["", f"Before paying any of these, check the live terms: `GET {API}/v1/check?url=<endpoint>&payTo=<address>` "
                 f"or the `check_payment` tool on the MCP server at {API}/mcp.",
             f"HTML: {d.get('page') or BOARD + 'seller/' + host + '.html'} · JSON: {BOARD}seller/{host}.json", ""]

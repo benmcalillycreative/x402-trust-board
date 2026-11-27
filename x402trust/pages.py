@@ -170,6 +170,27 @@ def chips(flags):
     return "".join(out)
 
 
+TEPPI_PAGE_CAP = 10
+
+
+def teppi_pages(rows):
+    """Base payout addresses these endpoints ask to be paid, each with a page on Teppi."""
+    seen = []
+    for r in rows:
+        a = r.get("pay_to")
+        if teppi.is_base(a, r.get("network")) and a.lower() not in (x.lower() for x in seen):
+            seen.append(a)
+    return sorted(seen, key=str.lower)[:TEPPI_PAGE_CAP]
+
+
+def teppi_cell(rec):
+    text = teppi.summary(rec)
+    if not text:
+        return '<span class="muted">—</span>'
+    link = rec.get("scorecard")
+    return (f'<a href="{esc(link)}" rel="nofollow noopener">{esc(text)}</a>' if link else esc(text))
+
+
 def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None):
     grade, avg = host_grade(rows)
     level = best_level(levels)
@@ -238,6 +259,15 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                     f'<ul>{items}</ul><p class="muted">This is Teppi\'s finding from calls it paid for, shown next to '
                     f'this page\'s grade and not counted in it. The grade covers what the board measures without paying. '
                     f'<a href="https://teppi.xyz" rel="nofollow noopener">About Teppi ↗</a></p></div>')
+    tp = teppi_pages(rows)
+    if tp:
+        items = "".join(f'<li><code>{esc(a)}</code>: <a href="{esc(teppi.link(a))}" rel="nofollow noopener">'
+                        f'its record on Teppi ↗</a></li>' for a in tp)
+        body.append(f'<div class="card"><h2>Paid-call record on Teppi</h2><p>Teppi pays for calls and records what '
+                    f'comes back. Its page for {"this payout address" if len(tp) == 1 else "each payout address"}:</p>'
+                    f'<ul>{items}</ul><p class="muted">The board checks where the money goes without paying; Teppi '
+                    f'checks what a paid call returns. Teppi\'s results are its own and aren\'t counted in this '
+                    f'page\'s grade. Where Teppi hasn\'t paid an address, its page says nothing was measured.</p></div>')
     if host_notes:
         items = "".join(f'<li>{esc(n.get("note") or "")} <span class="muted">({esc(n.get("added") or "")})</span></li>'
                         for n in host_notes)
@@ -248,6 +278,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                     + (f', {round(100 * onchain["own_share"])}% from the seller\'s own wallets' if onchain["own_share"] else "")
                     + '.</p><p class="muted">All USDC received by the addresses these endpoints ask to be paid to.</p></div>')
     trs = []
+    any_teppi = any(r.get("teppi") for r in rows)
     for r in sorted(rows, key=lambda r: (-(r["score"] or -1), r["resource"])):
         path = r["resource"].split(host, 1)[-1] or "/"
         g = r["grade"] or "—"
@@ -260,10 +291,15 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                    f'<td>{esc("—" if r["uptime"] is None else str(round(100 * r["uptime"])) + "%")}</td>'
                    f'<td{low}>{esc(pct(u30))}</td>'
                    f'<td>{esc("—" if r["listed_usd"] is None else "$" + format(r["listed_usd"], ".4f").rstrip("0").rstrip("."))}</td>'
-                   f'<td>{esc((r.get("protocol") or "x402").upper())}</td></tr>')
+                   f'<td>{esc((r.get("protocol") or "x402").upper())}</td>'
+                   + (f'<td>{teppi_cell(r.get("teppi"))}</td>' if any_teppi else "") + '</tr>')
     body.append('<div class="card"><h2>Endpoints</h2><div class="wrap"><table><thead><tr><th>Endpoint</th><th>Grade</th>'
-                '<th>Answered (7 days)</th><th>30 days</th><th>Listed price</th><th>Protocol</th></tr></thead><tbody>'
-                + "".join(trs) + "</tbody></table></div></div>")
+                '<th>Answered (7 days)</th><th>30 days</th><th>Listed price</th><th>Protocol</th>'
+                + ('<th>Teppi (paid calls)</th>' if any_teppi else "") + '</tr></thead><tbody>'
+                + "".join(trs) + "</tbody></table></div>"
+                + ('<p class="muted">The Teppi column is Teppi\'s result from calls it paid for, read from its daily '
+                   'index; it isn\'t part of the grade. Each links to Teppi\'s signed scorecard.</p>' if any_teppi else "")
+                + "</div>")
     if config.PUBLIC_API:
         body.append(
             f'<div class="card"><h2>Get alerts</h2><p>An email after the next check when an endpoint here stops '
@@ -320,6 +356,9 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             "payee_name": r.get("payee_name"),  # ENS name its 402 declares (payee-name draft), unverified here
             "category": r.get("category"),
             "teppi_kept_payments": bool(r.get("teppi_kept")),  # on Teppi's list; Teppi's finding, not in the grade
+            # Teppi's line in its daily index (calls Teppi paid for). Beside the grade, never in it.
+            "teppi": ({k: r["teppi"].get(k) for k in ("tier", "band", "sample_count", "defects", "scorecard")}
+                      if r.get("teppi") else None),
             "flags": [{"code": f, "severity": severity(f), "text": FLAG_TEXT.get(f, f)} for f in r["flags"]],
         })
     level = best_level({p["level"] for p in proofs})
@@ -349,7 +388,9 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
         "onchain": ({k: onchain.get(k) for k in ("usd", "payments", "payers", "own_share") if k in onchain}
                     if onchain else None),
         # Teppi's record (teppi.xyz): payout addresses whose paid calls returned nothing usable. Beside the grade.
-        "teppi": {"kept_payments": [{"address": a, "evidence": teppi.link(a)} for a in (teppi_kept or [])]},
+        "teppi": {"kept_payments": [{"address": a, "evidence": teppi.link(a)} for a in (teppi_kept or [])],
+                  # Teppi's page for each Base payout address: what its paid calls got back, or that it has none.
+                  "seller_pages": [{"address": a, "url": teppi.link(a)} for a in teppi_pages(rows)]},
         "page": f"{BOARD}seller/{slug(host)}.html",
         "endpoints": eps,
     }
@@ -658,6 +699,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     except Exception:  # an outside list never stops a publish
         kept = {}
     try:
+        tindex = teppi.load_index(conn)
+    except Exception:
+        tindex = {}
+    try:
         looks_all = lookalike.load(conn)
     except Exception:
         looks_all = {}
@@ -667,6 +712,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
             continue
         r["payee_name"] = payee_names.get(r["resource"])
         r["teppi_kept"] = kept.get((r.get("pay_to") or "").lower())
+        r["teppi"] = tindex.get(teppi.norm_url(r["resource"])) if tindex else None
         try:
             r["category"] = categories.categorize(r)
         except Exception:  # grouping is a nicety; never let it stop a publish
