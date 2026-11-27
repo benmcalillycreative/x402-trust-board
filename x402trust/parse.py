@@ -226,7 +226,8 @@ def parse_402(headers, body_bytes):
     challenges, lightning = [], []
     for key, value in pairs:
         k = key.lower()
-        if k == "payment-required" and header is None:
+        # x-payment-required: an older spelling some sellers still send
+        if k in ("payment-required", "x-payment-required") and (header is None or k == "payment-required"):
             header = value
         elif k == "www-authenticate" and "payment" in (value or "").lower():
             challenges.append(value)
