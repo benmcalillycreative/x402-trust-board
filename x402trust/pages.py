@@ -127,7 +127,12 @@ def page(title, body, description="", alternate=None):
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}">'
             f'{share_tags(title, description or "Check an x402 seller before your agent pays it.")}'
-            f'<style>{PAGE_CSS}</style></head><body><main>{body}</main></body></html>')
+            f'<style>{PAGE_CSS}</style></head><body><main>{body}{run_by()}</main></body></html>')
+
+
+def run_by():
+    return (f'<footer class="muted" style="margin-top:2em;font-size:13px">Settle Watch is run by '
+            f'<a href="{esc(config.RUN_BY_URL)}" rel="author">{esc(config.RUN_BY_NAME)}</a>.</footer>')
 
 
 def pct(x):

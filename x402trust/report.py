@@ -507,7 +507,8 @@ Not showing up in the Bazaar? <a href="listing.html">Run the free listing check<
 <a href="sellers.html">browse sellers</a> or <a href="categories.html">the best in each category</a>. What the verdicts mean and what they can't promise:
 <a href="method.html">method and limits</a>.{state_link}</p>
 {contact_html}
-<p class="engine">Built by engine {engine_version()}. <a href="{SOURCE_URL}">Read the code</a> that grades every endpoint.</p>
+<p class="engine">Built by engine {engine_version()}. <a href="{SOURCE_URL}">Read the code</a> that grades every endpoint.
+Settle Watch is run by <a href="{esc(config.RUN_BY_URL)}" rel="author">{esc(config.RUN_BY_NAME)}</a>.</p>
 </section>
 </main>
 <script>

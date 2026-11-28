@@ -131,3 +131,7 @@ SOL_RPC_URLS = [u.strip() for u in os.environ.get(
 SOL_MIN_INTERVAL = float(os.environ.get("X402T_SOLANA_MIN_INTERVAL", "0.25"))
 SOL_MAX_SECONDS = int(os.environ.get("X402T_SOLANA_MAX_SECONDS", "600"))
 SOL_MAX_TX = int(os.environ.get("X402T_SOLANA_MAX_TX", "20000"))  # per token account per 30 days
+
+# Who runs the board: a plain author link in every page footer (no nofollow; it's the author's own site).
+RUN_BY_NAME = "Ben McAlilly"
+RUN_BY_URL = "https://benmcalilly.com"
