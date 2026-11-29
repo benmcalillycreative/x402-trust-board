@@ -13,6 +13,18 @@ TERMS_FLAGS = {"wallet_switched", "burn_address", "overcharge_10x", "overcharge_
 PER_HOST_ROWS = 3
 
 
+def when(ts):
+    """'2026-11-28T01:21:15Z' -> 'Nov 27, 7:21 PM Central (2026-11-28T01:21:15Z)'. The board's readers are
+    people first; the UTC stamp stays for machines and for anyone outside Central time."""
+    try:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        t = datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=ZoneInfo("UTC")).astimezone(ZoneInfo("America/Chicago"))
+        return f"{t.strftime('%b')} {t.day}, {t.strftime('%I:%M %p').lstrip('0')} Central ({ts})"
+    except Exception:
+        return ts
+
+
 def load(conn):
     rows = conn.execute(
         """
@@ -348,7 +360,7 @@ def build_html(rows, crawl, onchain=None):
     crawl_line = ""
     if crawl:
         crawl_line = (
-            f"Last crawl {esc(crawl['ts'])} · {crawl['fetched']:,} seen in it · "
+            f"Last crawl {esc(when(crawl['ts']))} · {crawl['fetched']:,} seen in it · "
             f"{crawl['new_endpoints']:,} new · {crawl['delisted']:,} dropped"
         )
 

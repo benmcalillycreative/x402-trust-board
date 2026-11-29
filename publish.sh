@@ -1,20 +1,31 @@
 #!/bin/bash
-# Publish the latest board to GitHub Pages (the gh-pages branch of X402T_PUBLISH_REPO).
-# Every publish replaces the branch with a single fresh commit, so the repo never bloats.
-# run.sh calls this after each cycle once X402T_PUBLISH_REPO is set in settings.env.
+# Publish the latest board. run.sh calls this after each cycle.
+#   X402T_PUBLISH_TARGET=github      (default) the gh-pages branch of X402T_PUBLISH_REPO; every publish
+#                                    replaces the branch with a single fresh commit, so the repo never bloats.
+#   X402T_PUBLISH_TARGET=cloudflare  Cloudflare Pages project X402T_CF_PROJECT (default settlewatch), with
+#                                    CLOUDFLARE_API_TOKEN (Cloudflare Pages: Edit, nothing else) and
+#                                    CLOUDFLARE_ACCOUNT_ID in settings.env.
+#   X402T_PUBLISH_TARGET="github cloudflare" does both.
 set -e
 cd "$(dirname "$0")"
 [ -f ./settings.env ] && set -a && . ./settings.env && set +a
 
+TARGET="${X402T_PUBLISH_TARGET:-github}"
+want() { case " $TARGET " in *" $1 "*) return 0;; esac; return 1; }
 REPO="${X402T_PUBLISH_REPO:-}"
-if [ -z "$REPO" ]; then
-  echo "Publishing is off (X402T_PUBLISH_REPO is not set in settings.env)."
-  exit 0
-fi
 KEY="${X402T_PUBLISH_KEY:-$HOME/.ssh/x402trust_deploy}"
+if want github && [ -z "$REPO" ]; then
+  want cloudflare || { echo "Publishing is off (X402T_PUBLISH_REPO is not set in settings.env)."; exit 0; }
+  TARGET="cloudflare"
+fi
+if want cloudflare && { [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; }; then
+  echo "Cloudflare publishing needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in settings.env."; exit 1
+fi
 REPORTS="${X402T_DATA_DIR:-$HOME/x402-trust-data}/reports"
 [ -f "$REPORTS/leaderboard.html" ] || { echo "No report yet; run a cycle first."; exit 1; }
-[ -f "$KEY" ] || { echo "Deploy key $KEY not found; run ./setup-publish.sh first."; exit 1; }
+if want github; then
+  [ -f "$KEY" ] || { echo "Deploy key $KEY not found; run ./setup-publish.sh first."; exit 1; }
+fi
 
 SITE="$(mktemp -d)"
 trap 'rm -rf "$SITE"' EXIT
@@ -54,13 +65,29 @@ for f in site/*.png; do if [ -f "$f" ]; then cp "$f" "$SITE/"; fi; done
 DOMAIN="${X402T_PUBLISH_DOMAIN-settlewatch.com}"
 [ -n "$DOMAIN" ] && echo "$DOMAIN" > "$SITE/CNAME"
 
+if want cloudflare; then
+  # Cloudflare Pages refuses files over 25 MiB. scores.json is bigger than that, so it is split into
+  # scores/part-N.json and scores.json becomes a small index naming the parts (same generated_at).
+  CF="$(mktemp -d)"
+  trap 'rm -rf "$SITE" "$CF"' EXIT
+  cp -R "$SITE/." "$CF/"
+  rm -f "$CF/CNAME" "$CF/.nojekyll"
+  python3 ./split_scores.py "$CF" || { echo "Couldn't split scores.json; publishing without it."; rm -f "$CF/scores.json"; }
+  find "$CF" -type f -size +25M -print -delete | sed 's/^/Too big for Cloudflare Pages, left out: /'
+  npx --yes wrangler@4.169.0 pages deploy "$CF" --project-name "${X402T_CF_PROJECT:-settlewatch}" \
+      --branch main --commit-dirty=true >/dev/null \
+    && echo "Published to Cloudflare Pages (${X402T_CF_PROJECT:-settlewatch})" \
+    || { echo "Cloudflare publish failed"; CF_FAILED=1; }
+fi
+want github || exit "${CF_FAILED:-0}"
+
 cd "$SITE"
 git init -q
 git checkout -q -b gh-pages
 git add -A
-git -c user.name="Settle Watch" -c user.email="noreply@users.noreply.github.com" \
+git -c user.name="Settle Watch" -c user.email="board@settlewatch.com" \
     commit -q -m "Board update $(date -u +%Y-%m-%dT%H:%MZ)"
 GIT_SSH_COMMAND="ssh -i $KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
     git push -q -f "${X402T_PUBLISH_REMOTE:-git@github.com:$REPO.git}" gh-pages
-if [ -n "$DOMAIN" ]; then echo "Published to https://$DOMAIN/"; else
+if [ -n "$DOMAIN" ]; then echo "Published to GitHub Pages (https://$DOMAIN/)"; else
 echo "Published to https://$(echo "$REPO" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]').github.io/$(echo "$REPO" | cut -d/ -f2)/"; fi
