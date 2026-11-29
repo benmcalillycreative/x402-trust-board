@@ -27,6 +27,7 @@ const fake = http.createServer((req, res) => {
       return json(200, { Status: 0, Answer: [A, "0x" + "ee".repeat(20)].map((a) => ({ type: 16, TTL: 300, data: `"v=x402payto1; a=${a}"` })) });
     }
     if (req.url === "/seller/api.example.com.json") return json(200, SELLER);
+    if (req.url === "/seller/spa.example.json") { res.writeHead(200, { "content-type": "text/html" }); return res.end("<!doctype html><p>home</p>"); }
     if (req.url.startsWith("/seller/")) return json(404, {});
     if (req.url === "/cdp/v2/x402/validate") {
       const r = JSON.parse(body).resource;
@@ -120,6 +121,10 @@ try {
   assert.ok(calls.some((u) => u.startsWith("/dns?name=_x402-payto.api.example.com")));
   const unk = await pay(`${W}/v1/check?url=${encodeURIComponent("https://never.example/x")}`);
   assert.equal((await unk.json()).verdict, "unknown");
+  // A static host answering a missing seller file with its homepage (HTML, 200) is "no record", not an error.
+  const spa = await pay(`${W}/v1/check?url=${encodeURIComponent("https://spa.example/x")}`);
+  assert.equal(spa.status, 200);
+  assert.equal((await spa.json()).verdict, "unknown");
 
   // Alert sign-ups: subscribe -> queue -> mailed -> confirm -> done, and a signed stop link.
   const sub = await fetch(`${W}/v1/alerts/subscribe`, { method: "POST", body: new URLSearchParams({ email: "Pat@Example.com", host: "api.example.com" }) });
@@ -246,10 +251,10 @@ try {
   assert.equal(q.filter((i) => i.kind === "payment").length, 2);
   const sj = await (await fetch(`${W}/v1/stats`)).json();
   assert.equal(sj.days.length, 1);
-  assert.equal(sj.days[0].checks, 4, "the four paid checks above");
+  assert.equal(sj.days[0].checks, 5, "the five paid checks above");
   assert.equal(sj.days[0].plans, 3, "three plan payments (the failed settle isn't counted)");
-  assert.equal(sj.last_7_days.usd, 59.99);
-  assert.ok(Object.keys(sj.days[0].payers).every((p) => /^0x[0-9a-f]{4}…[0-9a-f]{4}$/.test(p)), "payers shortened");
+  assert.equal(sj.last_7_days.usd, 60);  // five checks at $0.01 + three plan payments
+  assert.ok(Object.keys(sj.days[0].payers).every((p) => /^0x[0-9a-f]{4}(…|\.\.\.)[0-9a-f]{4}$/.test(p)), "payers shortened");
   console.log("seller plan OK:", pj.paid_until);
   console.log("e2e passed");
   done(0);

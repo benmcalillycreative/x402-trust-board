@@ -104,6 +104,8 @@ async function loadSeller(env, host) {
   });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`board returned HTTP ${res.status}`);
+  // A static host can answer a missing file with an HTML page and 200; that means "no record", not an error.
+  if (!(res.headers.get("content-type") || "").includes("json")) return null;
   return res.json();
 }
 
