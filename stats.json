@@ -1,0 +1,122 @@
+{
+ "generated_at": "2026-11-29T23:57:16Z",
+ "api": {
+  "generated_at": "2026-11-29T23:57:17.685Z",
+  "last_7_days": {
+   "checks": 1,
+   "plans": 0,
+   "usd": 0.01,
+   "payers": 1,
+   "free_checks": 24,
+   "free_caller_days": 16,
+   "partner_checks": 1
+  },
+  "last_30_days": {
+   "checks": 2,
+   "plans": 0,
+   "usd": 0.02,
+   "payers": 2,
+   "free_checks": 24,
+   "free_caller_days": 16,
+   "partner_checks": 1
+  },
+  "days": [
+   {
+    "day": "2026-11-29",
+    "checks": 1,
+    "checks_usd": 0.01,
+    "plans": 0,
+    "plans_usd": 0,
+    "payers": {
+     "0xeda6...d776": 1
+    },
+    "free": {
+     "check_payment": 3,
+     "check_listing": 3,
+     "callers": 4
+    },
+    "partners": {}
+   },
+   {
+    "day": "2026-11-28",
+    "checks": 0,
+    "checks_usd": 0,
+    "plans": 0,
+    "plans_usd": 0,
+    "payers": {},
+    "free": {
+     "check_payment": 2,
+     "check_listing": 3,
+     "callers": 3
+    },
+    "partners": {}
+   },
+   {
+    "day": "2026-11-27",
+    "checks": 0,
+    "checks_usd": 0,
+    "plans": 0,
+    "plans_usd": 0,
+    "payers": {},
+    "free": {
+     "check_payment": 1,
+     "check_listing": 1,
+     "callers": 2
+    },
+    "partners": {}
+   },
+   {
+    "day": "2026-11-26",
+    "checks": 0,
+    "checks_usd": 0,
+    "plans": 0,
+    "plans_usd": 0,
+    "payers": {},
+    "free": {
+     "check_payment": 4,
+     "check_listing": 6,
+     "callers": 6
+    },
+    "partners": {
+     "apify": 1
+    }
+   },
+   {
+    "day": "2026-11-25",
+    "checks": 0,
+    "checks_usd": 0,
+    "plans": 0,
+    "plans_usd": 0,
+    "payers": {},
+    "free": {
+     "check_payment": 0,
+     "check_listing": 1,
+     "callers": 1
+    },
+    "partners": {}
+   },
+   {
+    "day": "2026-11-19",
+    "checks": 1,
+    "checks_usd": 0.01,
+    "plans": 0,
+    "plans_usd": 0,
+    "payers": {
+     "0xa1d1...1978": 1
+    },
+    "free": {
+     "check_payment": 0,
+     "check_listing": 0,
+     "callers": 0
+    },
+    "partners": {}
+   }
+  ],
+  "note": "checks, plans, usd and payers count settled payments only (paid checks at /v1/check and seller-plan payments); payers are shortened wallet addresses. free_checks counts free MCP tool calls; free_caller_days counts, per day, the network addresses that made at least one (addresses aren't stored). Counting free calls began 2026-11-25. partner_checks counts checks through marketplace listings (Apify Store), which bill their own users."
+ },
+ "guard_downloads": {
+  "last-week": 152,
+  "last-month": 1456
+ },
+ "seller_plans_active": 0
+}

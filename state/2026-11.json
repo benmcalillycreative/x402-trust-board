@@ -1,0 +1,242 @@
+{
+ "generated_at": "2026-11-25T19:52:04Z",
+ "window": {
+  "from": "2026-10-26T19:52:04Z",
+  "to": "2026-11-25T19:52:04Z",
+  "days": 30
+ },
+ "catalog": {
+  "endpoints": 94172,
+  "by_catalog": {
+   "bazaar": 87606,
+   "self": 1603,
+   "circle": 2454,
+   "mpp": 1327,
+   "l402": 1182
+  },
+  "hosts": 3591,
+  "new_hosts": 1560,
+  "new_host_names": [
+   "03s9tr085tfe5agke0tpqng34o.ingress.quanglong.org",
+   "09892dc38a435f.lhr.life",
+   "0e16d90433b282.lhr.life",
+   "137-184-201-7.sslip.io",
+   "143-198-132-236.sslip.io",
+   "159-65-130-200.sslip.io",
+   "174-138-26-48.sslip.io",
+   "1973cfc1c30d5d.lhr.life",
+   "207-246-77-68.sslip.io",
+   "214a8b0bf9ef17.lhr.life",
+   "2220c2b7bb4fb7.lhr.life",
+   "2captcha.x402.paysponge.com",
+   "2e5a6b7f99d579.lhr.life",
+   "2eff41d1374382.lhr.life",
+   "33303c92a51b77.lhr.life",
+   "34d10ab8afbccf.lhr.life",
+   "3596efda988164.lhr.life",
+   "388094ded81004.lhr.life",
+   "39b2a9cda50b00.lhr.life",
+   "3a27420e9a7166.lhr.life",
+   "3a4494ee8d1ccf.lhr.life",
+   "3c18b2d704b6940881478ee13baabb5a-dev.ctonew.app",
+   "3cf0eed844f9b4.lhr.life",
+   "402index.io",
+   "498cccdf66da6e.lhr.life",
+   "4a57fb7abd33a1.lhr.life",
+   "54f9c5ddd90e1f.lhr.life",
+   "58b110d195f449.lhr.life",
+   "5ca7b917.x402-apis.pages.dev",
+   "6716c23208793c.lhr.life",
+   "6855f8495c11c672-95-237-49-47.serveousercontent.com",
+   "686816a491bb34.lhr.life",
+   "79583c3a896530.lhr.life",
+   "7a20b7366e7a77.lhr.life",
+   "7a42b660c8fdb8.lhr.life",
+   "7ef6285d1dd4a5.lhr.life",
+   "829c2f62b88184.lhr.life",
+   "83b640345c3092.lhr.life",
+   "87825023186d17.lhr.life",
+   "9db6c98331208c.lhr.life",
+   "a1.project-swarm.xyz",
+   "a11y.aiagentpay.cloud",
+   "actuaryai.pro",
+   "advisories.fetchkiosk.com",
+   "aeonport.com",
+   "aeorganizer.com",
+   "aeroacepilot.xyz",
+   "aeroallocator.app",
+   "af65bfdbc1a501.lhr.life",
+   "afraid-celtic-copy.ngrok-free.dev"
+  ],
+  "top_host_share_pct": 49.0,
+  "top_host": "agent-data.centorprat.workers.dev"
+ },
+ "usage_reported": {
+  "calls_30d": 3849497,
+  "top10_share_pct": 88.0,
+  "hosts_with_calls": 3318
+ },
+ "health": {
+  "checks": 1594916,
+  "answered_pct": 92.5,
+  "p50_latency_ms": 305
+ },
+ "grades": {
+  "endpoints_graded": 30522,
+  "endpoint_grades": {
+   "A": 28905,
+   "B": 877,
+   "C": 501,
+   "D": 52,
+   "F": 187
+  },
+  "hosts_graded": 3155,
+  "hosts_a_or_b": 3086
+ },
+ "flags": {
+  "red_endpoints": 9,
+  "red_hosts": 4,
+  "top": [
+   {
+    "flag": "overcharge_2x",
+    "text": "Asks 2\u201310\u00d7 its listed price",
+    "endpoints": 719
+   },
+   {
+    "flag": "flaky",
+    "text": "Unreliable (under 90% uptime)",
+    "endpoints": 537
+   },
+   {
+    "flag": "dead",
+    "text": "Never answered in this window",
+    "endpoints": 446
+   },
+   {
+    "flag": "gone",
+    "text": "Listed URL returns 404",
+    "endpoints": 253
+   },
+   {
+    "flag": "self_paid",
+    "text": "Most payments to its wallet came from the seller's own wallets",
+    "endpoints": 220
+   },
+   {
+    "flag": "free_but_listed",
+    "text": "Listed as paid but answered for free",
+    "endpoints": 193
+   },
+   {
+    "flag": "lookalike",
+    "text": "New seller whose name or domain closely resembles an established one (possible impostor)",
+    "endpoints": 136
+   },
+   {
+    "flag": "broken_terms",
+    "text": "Returns 402 without readable payment terms",
+    "endpoints": 119
+   },
+   {
+    "flag": "overcharge_10x",
+    "text": "Asks over 10\u00d7 its listed price",
+    "endpoints": 106
+   },
+   {
+    "flag": "shared_wallet",
+    "text": "Pays to a wallet a different service lists",
+    "endpoints": 52
+   },
+   {
+    "flag": "slow",
+    "text": "Slow (median over 3 seconds)",
+    "endpoints": 47
+   },
+   {
+    "flag": "unlisted_wallet",
+    "text": "Pays to a wallet not in its listing",
+    "endpoints": 26
+   }
+  ]
+ },
+ "payout_proofs": {
+  "hosts": 1061,
+  "by_level": {
+   "manifest": 1032,
+   "site": 16,
+   "dns_signed": 12,
+   "site_signed": 1
+  },
+  "signed": 13
+ },
+ "onchain": {
+  "hosts_counted": 3367,
+  "services_counted": 1865,
+  "usdc": 436819.71,
+  "payments": 3444512,
+  "self_paid_pct": 0.0,
+  "catalog_calls_for_same_hosts": 3804463,
+  "top": [
+   {
+    "host": "api.bitrefill.com",
+    "usd": 280705.68,
+    "payments": 2623,
+    "payers": 1976
+   },
+   {
+    "host": "ax1-new.vercel.app + console.ax1.vc",
+    "usd": 43106.93,
+    "payments": 2200467,
+    "payers": 5307
+   },
+   {
+    "host": "api.slamai.dev + slamlink-ai-main-50fbb45.d2.zuplo.dev",
+    "usd": 21852.92,
+    "payments": 169,
+    "payers": 17
+   },
+   {
+    "host": "api.gondola-ai.com",
+    "usd": 21579.49,
+    "payments": 107,
+    "payers": 18
+   },
+   {
+    "host": "www.api-xpay.com",
+    "usd": 12845.92,
+    "payments": 665687,
+    "payers": 144
+   },
+   {
+    "host": "www.blockchainiq.co",
+    "usd": 12504.81,
+    "payments": 108,
+    "payers": 41
+   },
+   {
+    "host": "laso.finance + x402endpoint-utiwoa54hq-uc.a.run.app",
+    "usd": 10148.39,
+    "payments": 711,
+    "payers": 69
+   },
+   {
+    "host": "x402.clashofcoins.com",
+    "usd": 4229.63,
+    "payments": 86460,
+    "payers": 770
+   },
+   {
+    "host": "api.vapinetwork.ai",
+    "usd": 4101.59,
+    "payments": 540,
+    "payers": 241
+   },
+   {
+    "host": "degenscan-intel.onrender.com + intel.degenscan.io",
+    "usd": 3493.53,
+    "payments": 166,
+    "payers": 29
+   }
+  ]
+ }
+}
