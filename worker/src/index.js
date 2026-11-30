@@ -45,14 +45,18 @@ function routes(env) {
   return {
     "GET /v1/check": {
       accepts: { scheme: "exact", price: priceOf(env), network: BASE, payTo: env.PAY_TO, maxTimeoutSeconds: 60 },
+      // What the Bazaar indexes and agents search. Lead with the words an agent uses when it wants this
+      // ("check a seller before paying", "is it safe to pay"); the CDP limit is 500 characters.
       description:
-        "Check an x402, MPP or L402 endpoint before paying it: uptime, payment-term red flags (switched or " +
-        "burn wallets, overcharges) and whether the payout address is proven by the seller. Returns " +
-        "ok, caution, avoid or unknown with reasons.",
+        "Seller check before paying any x402, MPP or L402 endpoint: is it safe to pay? Pass the URL and the " +
+        "payTo from its 402. Settle Watch probes 98,000+ listed endpoints several times a day and returns ok, " +
+        "caution, avoid or unknown with reasons: payout wallet switched from the listing, burn address, payTo " +
+        "missing from the seller's DNS payout proof (hijacked server), overcharge, poor uptime. Signed receipt. " +
+        "Never pays the seller. Not charged on bad input.",
       mimeType: "application/json",
-      serviceName: "Settle Watch",
+      serviceName: "Settle Watch seller check",
       iconUrl: "https://api.settlewatch.com/icon.png",
-      tags: ["trust", "security", "x402", "due-diligence", "payments"],
+      tags: ["pre-payment-check", "seller-check", "payee-check", "verify-payout-address", "x402"],
       extensions: declareDiscoveryExtension({
         input: { url: "https://api.example.com/v1/quote", payTo: "0x0000000000000000000000000000000000000001" },
         inputSchema: {
