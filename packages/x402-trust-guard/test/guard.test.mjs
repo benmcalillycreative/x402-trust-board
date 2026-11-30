@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
-import { withTrustGuard, checkFree, limitPayments, reusePaymentOnRetry } from "../index.js";
+import { withTrustGuard, checkFree, limitPayments, reusePaymentOnRetry, blockedBy, PaymentBlocked } from "../index.js";
 import { ProofCache, dnsNames, joinTxt, reconcile } from "../proofs.js";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -96,6 +96,21 @@ test("free mode: pays a good endpoint, refuses a flagged one and a hijacked addr
   await assert.rejects(pay(`https://${HOST}/flagged`), /blocked a payment/);
   await assert.rejects(pay(`https://${HOST}/hijacked`), /isn't in the payout proof/);
   assert.deepEqual(paid, ["/good"]);
+});
+
+test("blockedBy: recovers the guard's result from the error @x402/fetch throws", async () => {
+  const pay = client({ mode: "free" });
+  const err = await pay(`https://${HOST}/hijacked`).then(() => null, (e) => e);
+  assert.ok(err && !(err instanceof PaymentBlocked));   // the x402 client rewrapped it
+  const r = blockedBy(err);
+  assert.equal(r?.verdict, "avoid");
+  assert.equal(r.url, `https://${HOST}/hijacked`);
+  assert.equal(r.pay_to.address.toLowerCase(), BAD);
+  assert.equal(blockedBy(new Error("connection reset")), null);
+  assert.equal(blockedBy(new Error("outer", { cause: err })), r);   // found through a cause chain
+  assert.equal(blockedBy(undefined), null);
+  // A look-alike message the guard never produced doesn't resolve to a result.
+  assert.equal(blockedBy(new Error("x402-trust-guard blocked a payment to https://x.example/: nope")), null);
 });
 
 test("paid mode: one check per endpoint, cached, and the check itself isn't checked", async () => {

@@ -68,6 +68,24 @@ withTrustGuard(client, {
 
 `checkFree(url, payTo?)` checks one URL yourself, for free, and returns the full result.
 
+## When a payment is blocked
+
+The x402 client turns a blocked payment into a plain `Error` (and `@x402/fetch` wraps it again), so
+`instanceof PaymentBlocked` won't match what your code catches. `blockedBy(error)` gives back the guard's
+result, with the verdict and reasons, or `null` if the error was something else:
+
+```js
+import { blockedBy } from "x402-trust-guard";
+
+try {
+  await pay(url);
+} catch (e) {
+  const blocked = blockedBy(e);
+  if (blocked) console.log("not paid:", blocked.reasons.join(" "));
+  else throw e;
+}
+```
+
 ## Two rules your client enforces itself
 
 Both come from Ishween Kaur's talk [6 Attacks on x402 Payments](https://sessionize.com/s/ishween-kaur/your-agent-just-paid-for-nothing-6-attacks-on-x402/188990).

@@ -25,10 +25,40 @@ export const DEFAULT_BOARD = "https://settlewatch.com/";
 
 export class PaymentBlocked extends Error {
   constructor(result) {
-    super(`x402-trust-guard blocked a payment to ${result.url}: ${result.reasons.join(" ")}`);
+    super(`${BLOCK_MARK}${result.url}: ${result.reasons.join(" ")}`);
     this.name = "PaymentBlocked";
     this.result = result;
+    remember(this.message, result);
   }
+}
+
+// The x402 client turns a hook's abort into a plain Error carrying only the message, and @x402/fetch
+// wraps that again, so the PaymentBlocked object never reaches the caller. blockedBy() maps the
+// message back to the guard's result. Recent blocks are kept for a while, newest first.
+const BLOCK_MARK = "x402-trust-guard blocked a payment to ";
+const BLOCKS_KEPT = 200;
+const blocks = new Map();
+function remember(message, result) {
+  blocks.delete(message);
+  blocks.set(message, result);
+  if (blocks.size > BLOCKS_KEPT) blocks.delete(blocks.keys().next().value);
+}
+
+/**
+ * The guard's result if `error` (or anything in its cause chain) is a payment the guard blocked, else null.
+ * Works on the error @x402/fetch throws, the one the x402 client throws, and PaymentBlocked itself.
+ */
+export function blockedBy(error) {
+  for (let e = error, depth = 0; e && depth < 8; e = e.cause, depth++) {
+    if (e instanceof PaymentBlocked) return e.result;
+    const msg = typeof e === "string" ? e : e?.message;
+    if (typeof msg !== "string") continue;
+    const i = msg.indexOf(BLOCK_MARK);
+    if (i < 0) continue;
+    const hit = blocks.get(msg.slice(i));
+    if (hit) return hit;
+  }
+  return null;
 }
 
 /**

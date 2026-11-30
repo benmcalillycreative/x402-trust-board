@@ -44,6 +44,12 @@ export interface GuardOptions {
 export declare const DEFAULT_API: string;
 export declare const DEFAULT_BOARD: string;
 export declare class PaymentBlocked extends Error { result: CheckResult; }
+/**
+ * The guard's result if `error` (or its cause chain) is a payment the guard blocked, else null.
+ * The x402 client rewraps a blocked payment as a plain Error, so `instanceof PaymentBlocked` won't match
+ * what @x402/fetch throws; use this instead.
+ */
+export declare function blockedBy(error: unknown): CheckResult | null;
 export declare function withTrustGuard<T extends { onBeforePaymentCreation: (hook: any) => unknown }>(client: T, opts?: GuardOptions): T;
 export declare function checkFree(url: string, payTo?: string, opts?: { board?: string; fetch?: typeof fetch }): Promise<CheckResult>;
 
