@@ -60,8 +60,19 @@ holds the hash. The nonce is enough to check the chain directly: for EIP-3009 to
 | Scheme | `payer` | `nonce` | `tx` |
 |---|---|---|---|
 | `exact`, EVM (EIP-3009) | authorization `from`, lowercase 0x hex | authorization `nonce`, 0x + 64 lowercase hex | optional, 0x + 64 lowercase hex |
-| `exact`, Solana | the buyer's signing address, base58 | open (section 11): the transaction ID is the fee payer's signature, which the buyer may not have when a facilitator pays the fee | optional |
+| `exact`, Solana | the buyer's signing address, base58 | the buyer's own transaction signature, base58 (see below) | optional |
 | Buyer-settled schemes (the buyer submits the transaction itself) | sending address | the transaction hash | same as `nonce` |
+
+**The Solana nonce.** The transaction ID on Solana is the fee payer's signature, which the buyer may never
+see when a facilitator pays the fee. But a transaction the buyer signed always carries the buyer's own
+signature too, and that signature is a unique 64-byte value both sides already hold: the buyer knows it
+before broadcast, the seller sees it once the transaction lands. So the nonce is the buyer's own signature.
+
+The used-on-chain check is a `getSignaturesForAddress` scan over the buyer's address, not a single lookup:
+transactions that carry the buyer's signature index under the buyer's address, so the scan returns every
+transaction the buyer signed. The seller matches the nonce against the signature list of each scanned
+transaction (fetching them with `getTransaction` when signatures alone aren't returned), and a match proves
+`used`. A miss is not a proof of `unused`, the same way "not found" is never a proof on any rail.
 
 `network` is the CAIP-2 identifier from the payment requirements (`eip155:8453`, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`).
 
@@ -167,6 +178,30 @@ The buyer signs again with that `challenge`. The seller accepts each challenge o
 `redelivery` and `credit` are optional and seller-defined. A seller that also implements the x402 Offer and
 Receipt extension SHOULD include its signed receipt.
 
+**The `credit` object**, when present, has this shape:
+
+```json
+{
+  "kind": "refund_tx" | "balance" | "token",
+  "amount": "10000",
+  "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "tx": "0x…",
+  "status": "pending",
+  "token": "…",
+  "expiresAt": "2026-12-07T03:12:09Z"
+}
+```
+
+- `kind` says how the buyer is made whole: `refund_tx` is a separate transaction back to the payer,
+  `balance` is credit on the seller's books, `token` is a one-time bearer for the same resource.
+- `amount` and `asset` use the same atomic-unit scale as the response `amount`/`asset`.
+- `tx` carries the refund transaction hash and MUST be present when `kind` is `refund_tx`.
+- `token` carries the one-time bearer and MUST be present when `kind` is `token`.
+- `expiresAt` SHOULD be set for `balance` and `token` credits.
+- `status: "pending"` means the credit exists but its detail isn't final yet, for example while the seller
+  is still confirming which transaction settled the payment. A `credited` verdict with a pending credit is
+  a valid answer; the buyer polls again instead of assuming the credit failed.
+
 **The rule that makes `not_found` trustworthy.** Before answering `not_found`, a seller MUST check the chain for
 the nonce (`authorizationState` on EIP-3009 tokens, or the transaction for schemes keyed on it). If the chain
 says the nonce was used but the seller has no record, which is the crashed-after-settle case, the answer is
@@ -207,9 +242,6 @@ These aren't required to serve pulls, but they keep the number of pulls low:
 ## 11. Open questions
 
 - Format of `redelivery` tokens, and whether one should be single-use by default.
-- Whether `credited` should require an on-chain refund, or allow balance credit.
-- The Solana key: whether the buyer's own signature on the transaction (which it always has) can serve as the
-  nonce, given that the transaction ID belongs to the fee payer.
 - Mapping for MPP and L402 (payment hash as the nonce looks natural for L402).
 - Whether the 402's `Link` should be per resource or per origin.
 
