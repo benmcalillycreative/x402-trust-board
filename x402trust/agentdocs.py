@@ -55,6 +55,8 @@ def llms_txt(sellers=None, updated=None):
   `avoid` (the money would go somewhere it shouldn't), `unknown` (never seen). Never pay on `avoid`
   without asking your user.
 - [OpenAPI]({API}/openapi.json) · [x402 discovery]({API}/.well-known/x402) · [API summary]({API}/)
+- [Apify Store](https://apify.com/settle_watch/settle-watch): the same MCP server as an Apify Actor, billed through
+  your Apify account at $0.01 per answered check, for agents that already run on Apify.
 - [x402-trust-guard](https://www.npmjs.com/package/x402-trust-guard): wraps an x402 client so every
   payment is checked first, blocks a hijacked payout address, allows one purchase per turn, and resends
   the same payment on a retry instead of paying twice.

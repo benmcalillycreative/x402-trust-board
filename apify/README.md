@@ -32,7 +32,7 @@ This Actor runs as a Server Actor: a remote MCP server (Streamable HTTP). Point 
 {
   "mcpServers": {
     "settle-watch": {
-      "url": "https://settle-watch--x402-trust-board.apify.actor/mcp",
+      "url": "https://settle-watch--settle-watch.apify.actor/mcp",
       "headers": { "Authorization": "Bearer <YOUR_APIFY_TOKEN>" }
     }
   }
