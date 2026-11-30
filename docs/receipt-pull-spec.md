@@ -2,6 +2,8 @@
 
 **Status:** draft for discussion · **Version:** `x402receipt1` · **Companion to:** [x402 Payout Proofs](payout-proof-spec.md)
 
+**Authors:** Ben McAlilly (Settle Watch), Paul Spread (AgentBadge)
+
 ## 1. Problem
 
 A buyer pays, the seller settles, and then the response never arrives. The `PAYMENT-RESPONSE` header dies in
@@ -68,11 +70,20 @@ see when a facilitator pays the fee. But a transaction the buyer signed always c
 signature too, and that signature is a unique 64-byte value both sides already hold: the buyer knows it
 before broadcast, the seller sees it once the transaction lands. So the nonce is the buyer's own signature.
 
-The used-on-chain check is a `getSignaturesForAddress` scan over the buyer's address, not a single lookup:
-transactions that carry the buyer's signature index under the buyer's address, so the scan returns every
-transaction the buyer signed. The seller matches the nonce against the signature list of each scanned
-transaction (fetching them with `getTransaction` when signatures alone aren't returned), and a match proves
-`used`. A miss is not a proof of `unused`, the same way "not found" is never a proof on any rail.
+The used-on-chain check is a scan of the buyer's address, not a single lookup. Transactions the buyer signed
+index under the buyer's address, but `getSignaturesForAddress` returns only each transaction's first
+signature (its ID, the fee payer's), so the seller fetches each candidate with `getTransaction` and matches the
+nonce against its full signature list. A match proves `used`. The scan SHOULD be bounded by time, from shortly
+before the payment to the blockhash expiry below, so a busy address isn't walked without end.
+
+A miss proves `unused` only once the transaction can no longer land. A Solana transaction is valid only while
+its recent blockhash is (about 150 slots, roughly a minute). Until that blockhash has expired, a seller with no
+match answers `pending`; once it has expired and a scan covering the window finds no match, the nonce can never
+be used and `not_found` is safe. The seller reads the blockhash from the payment payload it verified. If it
+kept no record of the payload, it answers `pending` until at least two minutes after the first pull for that
+nonce: the buyer signed before it pulled, so by then any blockhash it used has expired. A transaction built on
+a durable nonce has no such expiry; it stays valid until the nonce account advances, so the seller answers
+`pending` until it sees that advance.
 
 `network` is the CAIP-2 identifier from the payment requirements (`eip155:8453`, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`).
 
@@ -182,30 +193,33 @@ Receipt extension SHOULD include its signed receipt.
 
 ```json
 {
-  "kind": "refund_tx" | "balance" | "token",
+  "kind": "refund_tx",
   "amount": "10000",
   "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
   "tx": "0x…",
-  "status": "pending",
-  "token": "…",
-  "expiresAt": "2026-12-07T03:12:09Z"
+  "status": "final"
 }
 ```
 
-- `kind` says how the buyer is made whole: `refund_tx` is a separate transaction back to the payer,
-  `balance` is credit on the seller's books, `token` is a one-time bearer for the same resource.
+- `kind` is one of `refund_tx`, `balance` or `token`, and says how the buyer is made whole: `refund_tx` is a
+  separate transaction back to the payer, `balance` is credit on the seller's books, `token` is a one-time
+  bearer for the same resource.
 - `amount` and `asset` use the same atomic-unit scale as the response `amount`/`asset`.
-- `tx` carries the refund transaction hash and MUST be present when `kind` is `refund_tx`.
-- `token` carries the one-time bearer and MUST be present when `kind` is `token`.
+- `status` is `pending` or `final`; absent means `final`. `pending` means the credit exists but its detail
+  isn't final yet, for example while the seller is still confirming which transaction settled the payment or
+  the refund transaction hasn't landed. A `credited` verdict with a pending credit is a valid answer; the
+  buyer polls again instead of assuming the credit failed.
+- `tx` carries the refund transaction hash. It MUST be present when `kind` is `refund_tx` and `status` is
+  `final`; while `pending` it MAY be present (sent, not yet confirmed) or absent (not yet sent).
+- `token` carries the one-time bearer and MUST be present when `kind` is `token` and `status` is `final`.
 - `expiresAt` SHOULD be set for `balance` and `token` credits.
-- `status: "pending"` means the credit exists but its detail isn't final yet, for example while the seller
-  is still confirming which transaction settled the payment. A `credited` verdict with a pending credit is
-  a valid answer; the buyer polls again instead of assuming the credit failed.
 
 **The rule that makes `not_found` trustworthy.** Before answering `not_found`, a seller MUST check the chain for
 the nonce (`authorizationState` on EIP-3009 tokens, or the transaction for schemes keyed on it). If the chain
 says the nonce was used but the seller has no record, which is the crashed-after-settle case, the answer is
 never `not_found`. The seller records the payment and answers `delivered` (if it can still serve) or `credited`.
+Where the chain can't show a nonce is unused yet (on Solana, before the transaction's blockhash expires; see
+section 4.1), the answer is `pending`, never `not_found`.
 
 Errors: `400` for a malformed query, `401` for a missing, expired, replayed or wrong signature (or a required
 challenge), `429` when rate-limited. None of these say whether the payment exists.
@@ -248,4 +262,5 @@ These aren't required to serve pulls, but they keep the number of pulls low:
 ## Acknowledgments
 
 Shaped by a public discussion of production cases with the AgentBadge team, including the four-verdict split,
-the `(payer, nonce)` key, and the freshness requirement.
+the `(payer, nonce)` key, the freshness requirement, the credit object and the Solana nonce. AgentBadge serves
+`/.well-known/x402-receipt` with all four verdicts on Base, the first live implementation of this draft.
