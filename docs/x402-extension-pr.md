@@ -1,4 +1,4 @@
-# PR draft for x402-foundation/x402 (not submitted)
+# PR draft for x402-foundation/x402
 
 **Title:** spec: add `payout-proof` extension (prove `payTo` belongs to the seller's domain)
 
@@ -16,11 +16,13 @@ Clients check it before paying and get one of five outcomes (`verified`, `mismat
 The `PaymentRequired` advertisement is a hint only; no change to `PaymentPayload` or settlement.
 
 **Review so far.** Iterated in public in #4320 and elsewhere: DNS precedence over the file, a caching policy
-that keeps DNS off the hot path, named outcomes with signature status as a separate axis, and a hold on new
-addresses so a registrar takeover is caught while honest rotations pass.
+that keeps DNS off the hot path, named outcomes with signature status as a separate axis, a hold on new
+addresses so a registrar takeover is caught while honest rotations pass, CNAME delegation for sellers whose
+zone someone else runs, and no downgrade for a proof's age. A rollback profile (a signed manifest with a
+sequence floor) is proposed separately in the issue and noted under security considerations.
 
 **Implementations.** x402-trust-guard (client hook), teppi-check 0.6.0+ (independent verifier), Settle Watch
-(monitor and seller tooling). Three seller domains publish DNS proofs today (two signed, one covering ten services), and one more publishes
-the well-known file across nine hosts; the live list is at settlewatch.com/proofs.html.
+(monitor and seller tooling). Four seller domains publish wallet-signed DNS proofs today, covering 13 services, and
+five more publish the well-known file, covering 19 more; the live list is at settlewatch.com/proofs.html.
 
 Happy to rename, trim, or restructure to fit how the maintainers want extensions shaped.

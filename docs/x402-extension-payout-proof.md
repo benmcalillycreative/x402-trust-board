@@ -36,11 +36,18 @@ _x402-payto.example.com.  300  IN  TXT  "v=x402payto1; a=0x1234567890AbcdEF12345
 
 - Fields are separated by `;`; keys are case-insensitive; surrounding whitespace is ignored.
 - Clients MUST join a TXT record's character strings before parsing (a signature exceeds 255 bytes).
+  DNS-over-HTTPS resolvers differ in printing TXT data (quoted strings or bare text); normalize to the joined,
+  unquoted strings before parsing or comparing answers.
 - A domain MAY publish several records, one per address (per network, or old and new during a rotation).
 - A record on `example.com` covers its subdomains. Clients SHOULD look up the resource's host and each parent,
   stopping before the registrable suffix.
 - Clients MUST NOT read records on a shared-hosting parent (the private section of the Public Suffix List, for
   example `workers.dev`, `vercel.app`, `onrender.com`): one tenant's record says nothing about another's.
+- `_x402-payto.<domain>` MAY be a CNAME, for sellers whose zone someone else runs: they point that one label at
+  a zone they control and publish the records there. Clients MUST follow the chain (up to 3 links) and evaluate
+  the TXT records at its end. A chain ending at a name with no `x402payto1` record is `absent`; a chain whose
+  target doesn't exist is `unchecked`, never `absent`, and SHOULD be reported to the seller. Cache for the
+  shortest TTL in the chain.
 
 ### Well-known file (fallback)
 
@@ -145,10 +152,12 @@ Given a `PaymentRequired` with `payTo = P` for a resource on host `H`:
 | `absent` | No proof published | Normal policy. MUST NOT be treated as `mismatch` |
 | `unchecked` | The check didn't run or couldn't finish | Normal policy. MUST NOT be reported as `absent` or `verified` |
 
-3. **Caching.** Clients SHOULD cache a domain's proof set for min(record TTL, 24 h). When `P` is in the cached
-   set, no lookup is needed. When it isn't, clients SHOULD re-check DNS live before deciding, rate-limited per
-   domain (for example once a minute), so a hostile server quoting random addresses can't make them hammer DNS.
-   A failed lookup is `unchecked`, never `mismatch`.
+3. **Caching.** Clients SHOULD cache a domain's proof set for min(record TTL, 24 h). The well-known file has no
+   TTL: cache it for at most 24 h, revalidate only with a strong `ETag` (`If-None-Match`), never by date, and
+   record when it was last fetched successfully. When `P` is in the cached set, no lookup is needed. When it
+   isn't, clients SHOULD re-check DNS live before deciding, rate-limited per domain (for example once a
+   minute), so a hostile server quoting random addresses can't make them hammer DNS. A failed lookup is
+   `unchecked`, never `mismatch`.
 
 4. **Signature status** is reported beside the outcome, not as one: `valid`, `invalid`, `unverifiable` (a
    contract wallet without chain access) or `none`. The outcome is decided on the address list, because the
@@ -158,12 +167,23 @@ Given a `PaymentRequired` with `payTo = P` for a resource on host `H`:
 
 Levels, strongest first: `dns_signed`, `site_signed`, `dns`, `site`.
 
+5. **Age is information, not an outcome.** Sellers are never required to re-sign an unchanged address, and
+   clients MUST NOT downgrade the outcome or level for age alone. A client MAY apply its own maximum age, measured
+   from its last successful fetch (never from `Issued`); past it the proof is treated as `absent`, never as
+   `mismatch`. In the other direction, age MUST NOT soften a `mismatch`: a stale-looking rotation and a hijack
+   look the same, and the hold below is what lets honest rotations pass.
+
 ---
 
 ## Rotation and the hold for new addresses
 
-- To rotate: publish the new address beside the old one, wait out the hold below, switch `payTo`, then remove the
-  old record.
+- To rotate: add the new address **alongside** the old one, wait until clients have it (one TTL for DNS; the
+  24 h cache cap for a file-only seller) and out the hold below, switch `payTo`, then remove the old one.
+  Replacing instead of adding causes a `mismatch` on both sides of the switch.
+- When different people run the DNS and the site, change DNS first. Because DNS decides when it exists, the
+  file never overrides it, so the file's timing doesn't matter; a `payTo` switched before DNS lists the new
+  address is a `mismatch` whatever the file says. Publishing any DNS proof is a commitment: from then on
+  file-only addresses stop counting.
 - TTL: 300 s is the suggested default. It bounds how long a revoked address can still match, and a
   compromise gives no warning to lower it first.
 - Verifiers that keep history (a monitor, or a client with persistent state) SHOULD remember the addresses a
@@ -189,6 +209,11 @@ Levels, strongest first: `dns_signed`, `site_signed`, `dns`, `site`.
 - **Revocation lag:** after a seller removes an address, a client may still match it until its cached copy
   expires (bounded by the TTL and 24 h).
 - **Resolver trust:** clients SHOULD use DNSSEC-validating resolvers or DNS-over-HTTPS to a resolver they trust.
+- **Rollback:** a wallet signature stays valid after the seller retires that address, so anyone who can write the
+  record or the file can restore an old, honestly signed entry, and the most tempting one to restore is an
+  address retired because its key leaked. A client that remembers a domain's addresses catches a restore it has
+  already seen superseded; a client with no prior state can't. A signed manifest with a sequence floor, proposed
+  as a separate profile in #4320, addresses this.
 
 ---
 
