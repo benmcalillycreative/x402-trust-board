@@ -8,6 +8,9 @@
 #   X402T_PUBLISH_TARGET="github cloudflare" does both.
 set -e
 cd "$(dirname "$0")"
+# ssh and launchd start without the login shell's PATH; find Node (for Cloudflare's wrangler) the usual places.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.volta/bin:$PATH"
+if ! command -v npx >/dev/null 2>&1 && [ -s "$HOME/.nvm/nvm.sh" ]; then . "$HOME/.nvm/nvm.sh" >/dev/null 2>&1 || true; fi
 [ -f ./settings.env ] && set -a && . ./settings.env && set +a
 
 TARGET="${X402T_PUBLISH_TARGET:-github}"
@@ -65,6 +68,10 @@ for f in site/*.png site/*.svg; do if [ -f "$f" ]; then cp "$f" "$SITE/"; fi; do
 DOMAIN="${X402T_PUBLISH_DOMAIN-settlewatch.com}"
 [ -n "$DOMAIN" ] && echo "$DOMAIN" > "$SITE/CNAME"
 
+if want cloudflare && ! command -v npx >/dev/null 2>&1; then
+  echo "Cloudflare publishing needs Node (npx), which isn't on this machine's PATH. Install it with: brew install node"
+  CF_FAILED=1; TARGET="${TARGET/cloudflare/}"
+fi
 if want cloudflare; then
   # Cloudflare Pages refuses files over 25 MiB. scores.json is bigger than that, so it is split into
   # scores/part-N.json and scores.json becomes a small index naming the parts (same generated_at).
