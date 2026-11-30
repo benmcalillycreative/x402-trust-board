@@ -64,23 +64,44 @@ export function partnerOf(env, header) {
   return null;
 }
 
-async function allowed(env, ip, tool, partner = null) {
+// The free tier is counted per MCP session when the client keeps one (Claude.ai, ChatGPT and other
+// connectors call from shared addresses, so a per-IP count would make all their users share 100 a day),
+// and per IP otherwise. Sessions are self-issued and unverified, so an address that opens many of them
+// still stops at FREE_PER_IP_SESSIONS a day in total.
+export const FREE_PER_IP_SESSIONS = 2000;
+export const SESSION_RE = /^sw_[0-9a-f]{32}$/;
+
+export function newSessionId() {
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return "sw_" + [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function bump(env, key) {
+  const n = parseInt((await env.SIGNUPS.get(key)) || "0", 10) + 1;
+  await env.SIGNUPS.put(key, String(n), { expirationTtl: 86400 });
+  return n;
+}
+
+async function allowed(env, ip, tool, partner = null, session = null) {
   if (!env.SIGNUPS) return true;
   if (partner) {
     await countFree(env, tool, false, partner).catch(() => {});
     return true;
   }
-  const key = `rl:mcp:${ip}:${Math.floor(Date.now() / 86400e3)}`;
-  const n = parseInt((await env.SIGNUPS.get(key)) || "0", 10) + 1;
-  await env.SIGNUPS.put(key, String(n), { expirationTtl: 86400 });
-  if (n <= FREE_PER_DAY) await countFree(env, tool, n === 1).catch(() => {});
-  return n <= FREE_PER_DAY;
+  const day = Math.floor(Date.now() / 86400e3);
+  const ipCap = session ? parseInt(env.MCP_FREE_PER_IP_SESSIONS || FREE_PER_IP_SESSIONS, 10) : FREE_PER_DAY;
+  const nIp = await bump(env, `rl:mcp:${ip}:${day}`);
+  const nSession = session ? await bump(env, `rl:mcps:${session}:${day}`) : nIp;
+  const ok = nIp <= ipCap && nSession <= FREE_PER_DAY;
+  if (ok) await countFree(env, tool, nSession === 1).catch(() => {});
+  return ok;
 }
 
-async function callListing(env, args, ip, runListing, partner) {
+async function callListing(env, args, ip, runListing, partner, session) {
   const parsed = parseListingInput(args?.url, args?.method);
   if (parsed.error) return { isError: true, content: [{ type: "text", text: parsed.error }] };
-  if (!(await allowed(env, ip, "check_listing", partner))) {
+  if (!(await allowed(env, ip, "check_listing", partner, session))) {
     return { isError: true, content: [{ type: "text", text: `Free limit reached (${FREE_PER_DAY} checks a day). Try again tomorrow.` }] };
   }
   const out = await runListing(env, parsed.target, parsed.method);
@@ -88,10 +109,10 @@ async function callListing(env, args, ip, runListing, partner) {
   return { content: [{ type: "text", text: `${out.summary}\n\n${lines.join("\n")}` }], structuredContent: out };
 }
 
-async function callTool(env, args, ip, loadSeller, partner) {
+async function callTool(env, args, ip, loadSeller, partner, session) {
   const target = parseTarget(args?.url);
   if (!target) return { isError: true, content: [{ type: "text", text: "Pass the full https:// URL you're about to pay as `url`." }] };
-  if (!(await allowed(env, ip, "check_payment", partner))) {
+  if (!(await allowed(env, ip, "check_payment", partner, session))) {
     return { isError: true, content: [{ type: "text", text:
       `Free limit reached (${FREE_PER_DAY} checks a day). Unlimited checks: GET /v1/check?url=... paid per call with x402.` }] };
   }
@@ -102,7 +123,7 @@ async function callTool(env, args, ip, loadSeller, partner) {
   return { content: [{ type: "text", text: `${line}\n\n${JSON.stringify(out, null, 2)}` }], structuredContent: out };
 }
 
-async function handle(env, msg, ip, loadSeller, runListing, partner) {
+async function handle(env, msg, ip, loadSeller, runListing, partner, session) {
   const { id, method, params } = msg || {};
   if (id === undefined || id === null) return null; // a notification: nothing to send back
   if (method === "initialize") {
@@ -121,8 +142,8 @@ async function handle(env, msg, ip, loadSeller, runListing, partner) {
     const isListing = runListing && params?.name === LISTING_TOOL.name;
     if (params?.name !== TOOL.name && !isListing) return rpcErr(id, -32602, `Unknown tool: ${params?.name}`);
     try {
-      if (isListing) return rpc(id, await callListing(env, params.arguments || {}, ip, runListing, partner));
-      return rpc(id, await callTool(env, params.arguments || {}, ip, loadSeller, partner));
+      if (isListing) return rpc(id, await callListing(env, params.arguments || {}, ip, runListing, partner, session));
+      return rpc(id, await callTool(env, params.arguments || {}, ip, loadSeller, partner, session));
     } catch (e) {
       return rpc(id, { isError: true, content: [{ type: "text", text: "Couldn't read the board just now. Try again shortly." }] });
     }
@@ -141,7 +162,12 @@ export async function mcp(c, loadSeller, runListing) {
   const ip = c.req.header("cf-connecting-ip") || "unknown";
   const msgs = Array.isArray(body) ? body : [body];
   const partner = partnerOf(c.env, c.req.header("authorization"));
-  const out = (await Promise.all(msgs.map((m) => handle(c.env, m, ip, loadSeller, runListing, partner)))).filter(Boolean);
-  if (!out.length) return c.body(null, 202);
-  return c.json(Array.isArray(body) ? out : out[0]);
+  // Streamable HTTP sessions: hand one out on initialize; clients that keep it send it back as Mcp-Session-Id.
+  const sent = c.req.header("mcp-session-id");
+  const initializing = msgs.some((m) => m?.method === "initialize");
+  const session = SESSION_RE.test(sent || "") ? sent : initializing ? newSessionId() : null;
+  const out = (await Promise.all(msgs.map((m) => handle(c.env, m, ip, loadSeller, runListing, partner, session)))).filter(Boolean);
+  const headers = initializing && session ? { "Mcp-Session-Id": session } : {};
+  if (!out.length) return c.body(null, 202, headers);
+  return c.json(Array.isArray(body) ? out : out[0], 200, headers);
 }

@@ -69,7 +69,7 @@ Base URL: `https://api.settlewatch.com`
 
 ### Free check (hosted MCP, JSON-RPC over HTTP)
 
-`POST /mcp` with `Content-Type: application/json`. Stateless, so no `initialize` is required. Free, up to 100 checks a day per IP address.
+`POST /mcp` with `Content-Type: application/json`. Stateless, so no `initialize` is required. Free, up to 100 checks a day per MCP session (clients that call `initialize` get one in `Mcp-Session-Id`), or per IP address for a bare POST.
 
 ```json
 {
