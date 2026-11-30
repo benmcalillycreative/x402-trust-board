@@ -32,7 +32,7 @@ def load(conn):
                e.pay_to, e.l30_payers, e.l30_calls, e.curated, e.first_seen, e.delisted, e.protocol,
                e.source, e.circle_seen,
                s.probes, s.uptime, s.p50_latency_ms, s.score, s.grade, s.flags, s.computed_at,
-               s.uptime_30d, s.probes_30d, s.history_days, e.last_seen, e.tags
+               s.uptime_30d, s.probes_30d, s.history_days, e.last_seen, e.tags, s.answers
         FROM scores s JOIN endpoints e USING (resource)
         ORDER BY s.score DESC, e.l30_payers DESC
         """
@@ -41,6 +41,10 @@ def load(conn):
     for r in rows:
         d = dict(r)
         d["flags"] = json.loads(d["flags"] or "[]")
+        # "protocol" is what the live 402 asks for; "listed_protocol" is how the directory files it.
+        d["listed_protocol"] = d["protocol"] or "x402"
+        if d.get("answers"):
+            d["protocol"] = d["answers"]
         out.append(d)
     return out
 
@@ -73,9 +77,10 @@ def export_json(rows, path):
 
 def listed_on(r):
     """Which catalogs list this endpoint: bazaar, circle, mpp, or self (only the seller's own manifest)."""
-    if (r.get("protocol") or "x402") == "mpp":
+    listed = r.get("listed_protocol") or r.get("protocol") or "x402"
+    if listed == "mpp":
         return ["mpp"]
-    if r.get("protocol") == "l402":
+    if listed == "l402":
         return ["l402"]
     if r.get("source") == "self":
         out = ["self"]
@@ -255,8 +260,8 @@ def build_html(rows, crawl, onchain=None):
     graded = [r for r in rows if r["grade"] != "—"]
     grades = Counter(r["grade"] for r in graded)
     red = [r for r in rows if set(r["flags"]) & RED_FLAGS]
-    n_mpp = sum(1 for r in rows if r["protocol"] == "mpp")
-    n_l402 = sum(1 for r in rows if r["protocol"] == "l402")
+    n_mpp = sum(1 for r in rows if r.get("listed_protocol", r["protocol"]) == "mpp")
+    n_l402 = sum(1 for r in rows if r.get("listed_protocol", r["protocol"]) == "l402")
     l402_stat = (f'<div class="stat"><b>{n_l402:,}</b><span>L402 (Lightning), from 402 Index</span></div>'
                  if n_l402 else "")
     state_link = (' Monthly: <a href="state/index.html">State of agent payments</a>.'

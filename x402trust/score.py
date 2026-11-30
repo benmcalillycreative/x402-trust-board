@@ -354,6 +354,20 @@ def price_flags(ep, healthy):
     return {"overcharge_10x"}
 
 
+ANSWER_PROTOCOL = {"v1": "x402", "v2": "x402", "mpp": "mpp", "l402": "l402"}
+
+
+def answers(probes):
+    """The protocol the endpoint's live 402 actually uses, from its latest healthy check, or None.
+
+    A directory can list an endpoint under one protocol while it answers in another (the 402 Index
+    lists some x402 routes as L402), and pages should describe what a buyer will actually be asked."""
+    for p in reversed(probes):
+        if p["outcome"] == "healthy" and p["protocol"] in ANSWER_PROTOCOL:
+            return ANSWER_PROTOCOL[p["protocol"]]
+    return None
+
+
 def score_endpoint(ep, probes, ctx):
     flags = set()
     outcomes = [outcome_of(p) for p in probes]
@@ -534,10 +548,10 @@ def run(conn=None, log=print):
         a_up, a_n, a_days = avail.get(ep["resource"], (0, 0, None))
         conn.execute(
             "INSERT OR REPLACE INTO scores (resource, computed_at, probes, uptime, p50_latency_ms, score, grade, flags, "
-            "uptime_30d, probes_30d, history_days) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "uptime_30d, probes_30d, history_days, answers) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (ep["resource"], ts, s["probes"], s["uptime"], s["p50_latency_ms"],
              s["score"], s["grade"], json.dumps(s["flags"]),
-             round(a_up / a_n, 4) if a_n else None, a_n or None, a_days),
+             round(a_up / a_n, 4) if a_n else None, a_n or None, a_days, answers(probes)),
         )
         graded += 1
     conn.commit()

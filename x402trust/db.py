@@ -69,7 +69,8 @@ CREATE TABLE IF NOT EXISTS scores (
     flags               TEXT,               -- JSON list
     uptime_30d          REAL,               -- share of counted checks that answered, last AVAILABILITY_DAYS
     probes_30d          INTEGER,
-    history_days        INTEGER             -- days of check history inside that window
+    history_days        INTEGER,            -- days of check history inside that window
+    answers             TEXT                -- the protocol its live 402 actually uses: x402 | mpp | l402
 );
 """
 
@@ -104,6 +105,10 @@ def _migrate(conn):
         conn.execute("ALTER TABLE scores ADD COLUMN uptime_30d REAL")
         conn.execute("ALTER TABLE scores ADD COLUMN probes_30d INTEGER")
         conn.execute("ALTER TABLE scores ADD COLUMN history_days INTEGER")
+        conn.commit()
+    scols = {r[1] for r in conn.execute("PRAGMA table_info(scores)")}
+    if scols and "answers" not in scols:  # a directory can list an endpoint under one protocol while it answers in another
+        conn.execute("ALTER TABLE scores ADD COLUMN answers TEXT")
         conn.commit()
     pcols = {r[1] for r in conn.execute("PRAGMA table_info(probes)")}
     if "quoted_example" not in pcols:  # v0.9.4: the seller marked the quoted offer as an example
