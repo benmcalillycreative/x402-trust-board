@@ -15,7 +15,7 @@ import {
   limitPayments,
   reusePaymentOnRetry,
   checkFree,
-  type CheckResult,
+  blockedBy,
 } from "x402-trust-guard";
 
 config();
@@ -56,14 +56,10 @@ async function pay(): Promise<void> {
 
   // Before signing, ask Settle Watch about the seller and the address it wants paid.
   // "avoid" (switched or burn wallet, an address the seller's own proof doesn't list) throws.
-  let blocked: CheckResult | undefined;
   withTrustGuard(client, {
     mode: "free", // "paid" asks the check API instead: $0.01, at most once a day per endpoint
     onCaution: "allow",
-    onResult: r => {
-      console.log(`check: ${r.verdict} ${r.url}`);
-      if (r.verdict === "avoid") blocked = r as CheckResult;
-    },
+    onResult: r => console.log(`check: ${r.verdict} ${r.url}`),
   });
   reusePaymentOnRetry(client); // a timed-out retry resends the same payment, never a second one
   const limit = limitPayments(client, { perTurn: 1 }); // one purchase per agent turn
@@ -73,6 +69,7 @@ async function pay(): Promise<void> {
     const res = await limit.turn(() => payFetch(url));
     console.log(res.status, (await res.text()).slice(0, 500));
   } catch (e) {
+    const blocked = blockedBy(e); // the guard's result, if it was the guard that refused
     if (blocked) {
       console.error(`Not paid: ${blocked.reasons.join(" ")}`);
       process.exit(2);
