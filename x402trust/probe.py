@@ -5,6 +5,7 @@ payment terms. We log that answer, how fast it came, and whether the terms
 match what the catalog claims. No wallet is involved; nothing is ever paid.
 """
 
+import json
 import random
 import re
 import ssl
@@ -54,6 +55,35 @@ def _host_result(host, reachable):
         _host_fails[host] = 0 if reachable else _host_fails[host] + 1
 
 
+EXAMPLE_BODY_MAX = 16_384
+# The listing's own example request (Bazaar extensions.bazaar.info.input.body), pulled out in SQL so the
+# probe batch doesn't carry whole catalog entries.
+# Only body-carrying methods need it, so GET rows don't drag whole catalog entries through the batch.
+EXAMPLE_BODY_SQL = ("CASE WHEN UPPER(e.method) IN ('POST', 'PUT', 'PATCH') "
+                    "THEN e.catalog_json END AS listing_json")
+
+
+def example_body(row):
+    """The listing's example request body as JSON bytes, or None.
+
+    Sellers that price by input (per review, per image, per model) list the price of their own example
+    request. Probing with an empty body gets a different quote (often a maximum or a default bundle), which
+    then reads as an overcharge. Sending the seller's published example keeps the comparison like for like.
+    Still unpaid: the seller answers 402 and does no work."""
+    listing = row.get("listing_json") if hasattr(row, "get") else None
+    if not isinstance(listing, str) or not listing:
+        return None
+    try:
+        body = ((((json.loads(listing).get("extensions") or {}).get("bazaar") or {})
+                 .get("info") or {}).get("input") or {}).get("body")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(body, (dict, list)) or not body:
+        return None
+    data = json.dumps(body, separators=(",", ":")).encode()
+    return data if len(data) <= EXAMPLE_BODY_MAX else None
+
+
 def probe_one(row):
     """Probe a single endpoint row. Returns a dict ready for the probes table."""
     resource, method = row["resource"], (row["method"] or "GET").upper()
@@ -66,7 +96,7 @@ def probe_one(row):
 
     data, headers = None, {"User-Agent": config.USER_AGENT, "Accept": "application/json"}
     if method in ("POST", "PUT", "PATCH"):
-        data, headers["Content-Type"] = b"{}", "application/json"
+        data, headers["Content-Type"] = example_body(row) or b"{}", "application/json"
     req = urllib.request.Request(resource, data=data, headers=headers, method=method)
 
     with _host_sem(host):
@@ -198,18 +228,18 @@ def run(conn=None, limit=None, log=print):
         """
         WITH last AS (SELECT resource, MAX(ts) AS last_ts FROM probes GROUP BY resource),
         ranked AS (
-            SELECT e.resource, e.method, e.pay_to, e.listed_amount, l.last_ts,
+            SELECT e.resource, e.method, e.pay_to, e.listed_amount, l.last_ts, {example},
                    ROW_NUMBER() OVER (
                        PARTITION BY e.host
                        ORDER BY l.last_ts IS NOT NULL, l.last_ts, RANDOM()) AS rn
             FROM endpoints e LEFT JOIN last l USING (resource)
             WHERE e.delisted = 0
         )
-        SELECT resource, method, pay_to, listed_amount FROM ranked
+        SELECT resource, method, pay_to, listed_amount, listing_json FROM ranked
         WHERE rn <= ?
         ORDER BY last_ts IS NOT NULL, last_ts, RANDOM()
         LIMIT ?
-        """,
+        """.replace("{example}", EXAMPLE_BODY_SQL),
         (config.HOST_CAP_PER_CYCLE, batch),
     ).fetchall()
     rows = [dict(r) for r in rows]
@@ -218,8 +248,8 @@ def run(conn=None, limit=None, log=print):
     picked = {r["resource"] for r in rows}
     watched = [w for w in alerts.watched_resources(conn) if w not in picked]
     for res in watched:
-        row = conn.execute("SELECT resource, method, pay_to, listed_amount FROM endpoints "
-                           "WHERE resource=? AND delisted=0", (res,)).fetchone()
+        row = conn.execute(f"SELECT e.resource, e.method, e.pay_to, e.listed_amount, {EXAMPLE_BODY_SQL} "
+                           "FROM endpoints e WHERE e.resource=? AND e.delisted=0", (res,)).fetchone()
         if row:
             rows.append(dict(row))
     random.shuffle(rows)  # spread load across hosts
