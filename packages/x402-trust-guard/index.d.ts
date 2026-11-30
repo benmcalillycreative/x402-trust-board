@@ -50,6 +50,12 @@ export declare class PaymentBlocked extends Error { result: CheckResult; }
  * what @x402/fetch throws; use this instead.
  */
 export declare function blockedBy(error: unknown): CheckResult | null;
+/**
+ * The check as a bare before-payment hook, for clients you can't reach (AgentKit's x402 action provider
+ * takes it as `beforePayment`). Free mode by default; pass `client` (a separate x402Client) for paid mode.
+ */
+export declare function trustGuardHook(opts?: GuardOptions & { client?: { onBeforePaymentCreation: (hook: any) => unknown } }):
+  (context: { paymentRequired: any; selectedRequirements: any }) => Promise<void | { abort: true; reason: string }>;
 export declare function withTrustGuard<T extends { onBeforePaymentCreation: (hook: any) => unknown }>(client: T, opts?: GuardOptions): T;
 export declare function checkFree(url: string, payTo?: string, opts?: { board?: string; fetch?: typeof fetch }): Promise<CheckResult>;
 

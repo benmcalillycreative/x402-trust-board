@@ -86,12 +86,29 @@ export function blockedBy(error) {
  * @param {string} [opts.board]
  */
 export function withTrustGuard(client, opts = {}) {
+  client[GUARD_API] = opts.api || DEFAULT_API; // so limitPayments never counts the check's own cent as a purchase
+  client.onBeforePaymentCreation(trustGuardHook({ mode: "paid", ...opts, client }));
+  return client;
+}
+
+/**
+ * The same check as a bare before-payment hook, for code that builds its x402 client where you can't reach
+ * it (AgentKit's x402 action provider takes one as `beforePayment`). Returns a function for
+ * `onBeforePaymentCreation`: `{ abort: true, reason }` blocks the payment before it's signed.
+ *
+ * Free mode is the default here. For paid mode pass `client`, a separate x402Client that pays a cent per
+ * check (keep it apart from the agent's own client, so the check never counts against the agent's limits).
+ *
+ * @param {object} [opts]  the options withTrustGuard takes, plus `client` for paid mode
+ */
+export function trustGuardHook(opts = {}) {
   const o = {
-    mode: "paid", onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
+    mode: opts.client ? "paid" : "free", onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
     dnsProofs: true, onProofMismatch: "block", onNewPayout: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
   };
-  client[GUARD_API] = o.api; // so limitPayments never counts the check's own cent as a purchase
+  const client = o.client;
+  if (o.mode === "paid" && !client) throw new Error("trustGuardHook: paid mode needs `client`, an x402Client that pays for checks");
   const cache = new Map();
   const proofs = new ProofCache({ fetch: o.fetch, doh: o.doh, verify: verifySig });
   let paidFetch = null;
@@ -137,7 +154,7 @@ export function withTrustGuard(client, opts = {}) {
     return result;
   }
 
-  client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements }) => {
+  return async ({ paymentRequired, selectedRequirements }) => {
     const url = paymentRequired?.resource?.url;
     if (!url || url.startsWith(o.api)) return; // never check the checker
     const payTo = selectedRequirements?.payTo;
@@ -165,8 +182,7 @@ export function withTrustGuard(client, opts = {}) {
       (result.verdict === "caution" && o.onCaution === "block") ||
       (result.verdict === "unknown" && o.onUnknown === "block");
     if (block) return { abort: true, reason: new PaymentBlocked(result).message };
-  });
-  return client;
+  };
 }
 
 // Signature check for DNS proofs, when viem is installed (it comes with @x402/evm). A smart-contract

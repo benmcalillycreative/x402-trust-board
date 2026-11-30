@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
-import { withTrustGuard, checkFree, limitPayments, reusePaymentOnRetry, blockedBy, PaymentBlocked } from "../index.js";
+import { withTrustGuard, trustGuardHook, checkFree, limitPayments, reusePaymentOnRetry, blockedBy, PaymentBlocked } from "../index.js";
 import { ProofCache, dnsNames, joinTxt, reconcile } from "../proofs.js";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -111,6 +111,19 @@ test("blockedBy: recovers the guard's result from the error @x402/fetch throws",
   assert.equal(blockedBy(undefined), null);
   // A look-alike message the guard never produced doesn't resolve to a result.
   assert.equal(blockedBy(new Error("x402-trust-guard blocked a payment to https://x.example/: nope")), null);
+});
+
+test("trustGuardHook: the bare hook (AgentKit's beforePayment) blocks the same payments", async () => {
+  paid = [];
+  // What AgentKit's x402 action provider does with a beforePayment option: register it on a client it built.
+  const c = new x402Client().register("eip155:*", new ExactEvmScheme(privateKeyToAccount(generatePrivateKey())));
+  c.onBeforePaymentCreation(trustGuardHook({ board: `${base}/board/`, doh: `${base}/dns`, fetch: shim }));
+  const pay = wrapFetchWithPayment(shim, c);
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  const err = await pay(`https://${HOST}/hijacked`).then(() => null, (e) => e);
+  assert.equal(blockedBy(err)?.verdict, "avoid");
+  assert.deepEqual(paid, ["/good"]);
+  assert.throws(() => trustGuardHook({ mode: "paid" }), /needs `client`/);
 });
 
 test("paid mode: one check per endpoint, cached, and the check itself isn't checked", async () => {

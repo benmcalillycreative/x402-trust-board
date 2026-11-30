@@ -68,6 +68,22 @@ withTrustGuard(client, {
 
 `checkFree(url, payTo?)` checks one URL yourself, for free, and returns the full result.
 
+## When you can't reach the client (AgentKit)
+
+Some frameworks build the x402 client inside their own code. AgentKit's x402 action provider is one, and it's
+gaining a `beforePayment` option for exactly this ([coinbase/agentkit#1577](https://github.com/coinbase/agentkit/pull/1577)).
+`trustGuardHook()` is the same check as a bare hook you can hand to it:
+
+```js
+import { trustGuardHook } from "x402-trust-guard";
+
+x402ActionProvider({ beforePayment: trustGuardHook() });          // once #1577 is merged
+someX402Client.onBeforePaymentCreation(trustGuardHook());         // or any client you can reach
+```
+
+It runs in free mode by default. For paid mode, with a signed receipt per check, pass `client`: a separate
+x402Client that pays the cent, so the check never counts against the agent's own limits.
+
 ## When a payment is blocked
 
 The x402 client turns a blocked payment into a plain `Error` (and `@x402/fetch` wraps it again), so
