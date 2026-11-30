@@ -1,7 +1,8 @@
 """One page per seller (host) plus an embeddable badge.
 
 seller/<host>.html   the host's grade, every listed endpoint, payout proofs, owner notes
-badge/<host>.svg     a small badge sellers can put on their own site, linking to that page
+badge/<host>.svg     a small badge sellers can put on their own site, linking to that page: "payout verified"
+                     (green) once the seller has a signed proof, its grade otherwise, "red flag" while one stands
 sellers.html         an index of every seller page
 
 Static files, written next to the board and published with it.
@@ -61,18 +62,34 @@ def best_level(levels):
     return None
 
 
-def badge_svg(grade, verified):
-    left = "x402 Trust"
-    right = (grade or "—") + (" · verified" if verified else "")
-    color = GRADE_COLOR.get(grade, "#8a8a85")
-    lw, rw = 72, 18 + 7 * len(right)
+BADGE_GREEN, BADGE_RED, BADGE_GREY = "#1f6b45", "#b3261e", "#8a8a85"
+
+
+def badge_state(grade, verified, red=0):
+    """What a seller's badge says. A red flag always wins, so a badge never vouches for a payout that went wrong."""
+    if red:
+        return "red flag", BADGE_RED
+    if verified:
+        return "payout verified \u2713" + (f" \u00b7 {grade}" if grade else ""), BADGE_GREEN
+    return (f"grade {grade}" if grade else "not graded"), GRADE_COLOR.get(grade, BADGE_GREY)
+
+
+def _text_w(t):
+    # Verdana 11px: about 6.6px a character, a little more for capitals and the check mark.
+    return int(sum(7.5 if (c.isupper() or c in "\u2713\u00b7mw") else 6.1 for c in t)) + 1
+
+
+def badge_svg(grade, verified, red=0):
+    left = "Settle Watch"
+    right, color = badge_state(grade, verified, red)
+    lw, rw = _text_w(left) + 14, _text_w(right) + 14
     w = lw + rw
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="20" role="img" '
             f'aria-label="{esc(left)}: {esc(right)}"><title>{esc(left)}: {esc(right)}</title>'
-            f'<rect width="{lw}" height="20" fill="#1b1b18" rx="3"/>'
-            f'<rect x="{lw - 3}" width="{rw + 3}" height="20" fill="{color}" rx="3"/>'
+            f'<clipPath id="r"><rect width="{w}" height="20" rx="3"/></clipPath><g clip-path="url(#r)">'
+            f'<rect width="{lw}" height="20" fill="#1b1b18"/><rect x="{lw}" width="{rw}" height="20" fill="{color}"/></g>'
             f'<g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11">'
-            f'<text x="8" y="14">{esc(left)}</text><text x="{lw + 8}" y="14">{esc(right)}</text></g></svg>')
+            f'<text x="7" y="14">{esc(left)}</text><text x="{lw + 7}" y="14">{esc(right)}</text></g></svg>')
 
 
 PAGE_CSS = """
@@ -317,20 +334,32 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
             f'<button type="submit">Watch {esc(host)}</button></form>'
             f'<p class="muted">You\'ll get a confirmation link first. Unsubscribe in one click from any alert.</p></div>')
     url = f"{BOARD}seller/{host}.html"
-    snippet = (f'<a href="{url}"><img src="{BOARD}badge/{host}.svg" '
-               f'alt="Settle Watch: {grade or "not graded"}{", payout verified" if verified else ""}"></a>')
+    label, _ = badge_state(grade, verified, red)
+    snippet = (f'<a href="{url}"><img src="{BOARD}badge/{host}.svg" alt="Settle Watch: {label}"></a>')
+    md_snippet = f'[![Settle Watch: {label}]({BOARD}badge/{host}.svg)]({url})'
     body.append('<p class="muted">Run this service? <a href="../pro.html">See what sellers get</a>, '
                 'including checks on every endpoint.</p>')
-    body.append(f'<div class="card"><h2>Badge for your site</h2><p><img src="../badge/{esc(host)}.svg" alt=""></p>'
-                f'<p class="muted">It updates with every board refresh. Paste this where you want it:</p>'
-                f'<textarea rows="3" readonly onclick="this.select()">{esc(snippet)}</textarea></div>')
+    if verified and not red:
+        intro = ('Your payout address is proven. Show buyers and their agents: the badge links here, where anyone can '
+                 'see the proof, and it updates every time the board refreshes.')
+    elif red:
+        intro = 'The badge shows the red flag above until it is fixed. It updates every time the board refreshes.'
+    else:
+        intro = ('Publish a <a href="../verify.html">payout proof</a> (free, about five minutes) and this badge turns '
+                 'green and says <b>payout verified</b>. It updates every time the board refreshes.')
+    body.append(f'<div class="card"><h2>Badge for your site</h2><p><img src="../badge/{esc(host)}.svg" '
+                f'alt="Settle Watch: {esc(label)}"></p><p>{intro}</p>'
+                f'<p class="muted">HTML, for your site:</p>'
+                f'<textarea rows="3" readonly onclick="this.select()">{esc(snippet)}</textarea>'
+                f'<p class="muted">Markdown, for a README or docs:</p>'
+                f'<textarea rows="2" readonly onclick="this.select()">{esc(md_snippet)}</textarea></div>')
     body.append(f'<p class="muted">Updated {esc(db.now())}. Data: <a href="../scores.json">scores.json</a> · '
                 f'<a href="../payouts.json">payouts.json</a> · <a href="../method.html">Method and limits</a>. '
                 f'Questions or corrections: reply to any board email.</p>')
     desc = f"{name} ({host}) on Settle Watch: grade {grade or 'not graded'}, {len(rows)} endpoints" + \
            (", payout address verified" if verified else "")
     return (page(f"{name}: Settle Watch", "".join(body), desc, alternate=f"{slug(host)}.md"),
-            badge_svg(grade, verified), grade, verified, name)
+            badge_svg(grade, verified, red), grade, verified, name)
 
 
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
