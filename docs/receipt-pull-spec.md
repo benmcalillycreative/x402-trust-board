@@ -263,4 +263,4 @@ These aren't required to serve pulls, but they keep the number of pulls low:
 
 Shaped by a public discussion of production cases with the AgentBadge team, including the four-verdict split,
 the `(payer, nonce)` key, the freshness requirement, the credit object and the Solana nonce. AgentBadge serves
-`/.well-known/x402-receipt` with all four verdicts on Base, the first live implementation of this draft.
+`/.well-known/x402-receipt` with all four verdicts on Arc mainnet (`eip155:5042`, USDC), the first live implementation of this draft.
