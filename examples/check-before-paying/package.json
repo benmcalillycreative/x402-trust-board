@@ -1,0 +1,22 @@
+{
+  "name": "check-before-paying",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsx index.ts check",
+    "pay": "tsx index.ts pay",
+    "test": "bash test/run.sh"
+  },
+  "dependencies": {
+    "@x402/evm": "^2",
+    "@x402/fetch": "^2",
+    "dotenv": "^16.4.7",
+    "viem": "^2",
+    "x402-trust-guard": "^0.5.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.21.0",
+    "typescript": "^5.7.3",
+    "@types/node": "^22.13.4"
+  }
+}

@@ -7,3 +7,4 @@ worker/.wrangler/
 worker/.dev.vars
 worker/.test-wallet
 packages/*/node_modules/
+examples/*/node_modules/
