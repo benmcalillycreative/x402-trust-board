@@ -13,7 +13,7 @@ deployment, proxy or catalog listing can quote an attacker's address, and the pa
 `_x402-payto` DNS TXT record (or a well-known file for shared hosting), optionally signed by the payout wallet.
 Clients check it before paying and get one of five outcomes (`verified`, `mismatch`, `malformed`, `absent`,
 `unchecked`); only `mismatch` should stop a payment, and an absent proof is never a verdict against a seller.
-The `PaymentRequired` advertisement is a hint only; no change to `PaymentPayload` or settlement.
+It adds no wire fields: clients work from the resource URL and DNS alone, with no change to payloads or settlement.
 
 **Review so far.** Iterated in public in #4320 and elsewhere: DNS precedence over the file, a caching policy
 that keeps DNS off the hot path, named outcomes with signature status as a separate axis, a hold on new
