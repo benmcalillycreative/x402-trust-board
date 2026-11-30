@@ -1,0 +1,219 @@
+# x402 Receipt Pull (draft)
+
+**Status:** draft for discussion · **Version:** `x402receipt1` · **Companion to:** [x402 Payout Proofs](payout-proof-spec.md)
+
+## 1. Problem
+
+A buyer pays, the seller settles, and then the response never arrives. The `PAYMENT-RESPONSE` header dies in
+transit, the connection drops, or the seller's process crashes between settlement and writing anything. The
+buyer's money has moved and its authorization nonce is spent, but it holds nothing that proves the payment or
+gets it what it paid for.
+
+The obvious recovery is the wrong one. Re-sending the paid request, with the old payment or a new one, is
+exactly what can trigger a second delivery or a second charge. The buyer may not even have the settlement
+transaction hash, because on facilitator-settled schemes the facilitator submitted it.
+
+Sellers who hit this build their own recovery route (`/api/v1/payments/:id/receipt`, a support inbox, manual
+reconciliation against the chain), and no two match. This draft defines one: a side-effect-free lookup that a
+buyer can call any time after paying, keyed on what the buyer always has, and safe against replay.
+
+It needs no change to x402 itself and no new transaction.
+
+## 2. Terms
+
+- **Payer**: the address that signed the payment authorization.
+- **Authorization nonce**: the nonce the payer signed. For the `exact` scheme on EVM chains this is the
+  EIP-3009 `nonce` (32 bytes).
+- **Settlement transaction**: the on-chain transaction that moved the funds. The payer may or may not know it.
+- **Pull**: a request to the seller's receipt endpoint for one payment.
+- **Receipt**: the seller's record of one payment and what it delivered for it.
+
+The key words MUST, SHOULD and MAY are used as in RFC 2119.
+
+## 3. Discovery
+
+A seller that supports receipt pulls MUST serve them at `/.well-known/x402-receipt` on the origin of the paid
+resource, and SHOULD advertise it on every `402` and every paid response:
+
+```
+Link: </.well-known/x402-receipt>; rel="x402-receipt"
+```
+
+A seller MAY point the `Link` at another path on the same origin. A buyer MUST NOT follow a receipt link to a
+different origin than the resource it paid.
+
+**Why a well-known endpoint and not a header-level pull.** Retrying the original request with a "just send my
+receipt" header looks simpler, but a retry-shaped request is exactly what can cause a second delivery, and it
+needs the buyer's original request context, which may be gone. A plain `GET` to a separate endpoint has no
+side effects and works any time, from any process.
+
+## 4. The lookup key
+
+A pull identifies one payment by **(network, payer, nonce)**, with the settlement transaction hash optional.
+
+The buyer always has its own address and the nonce it signed, even when the response died and the facilitator
+holds the hash. The nonce is enough to check the chain directly: for EIP-3009 tokens (USDC among them),
+`authorizationState(payer, nonce)` says whether that authorization was used.
+
+### 4.1 Normalization per scheme
+
+| Scheme | `payer` | `nonce` | `tx` |
+|---|---|---|---|
+| `exact`, EVM (EIP-3009) | authorization `from`, lowercase 0x hex | authorization `nonce`, 0x + 64 lowercase hex | optional, 0x + 64 lowercase hex |
+| `exact`, Solana | the buyer's signing address, base58 | open (section 11): the transaction ID is the fee payer's signature, which the buyer may not have when a facilitator pays the fee | optional |
+| Buyer-settled schemes (the buyer submits the transaction itself) | sending address | the transaction hash | same as `nonce` |
+
+`network` is the CAIP-2 identifier from the payment requirements (`eip155:8453`, `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`).
+
+Sellers SHOULD key their own payment records the same way, with the settlement transaction as the deduplication
+anchor: two payments can share a request ID, never a transaction. The same transaction under two usage records
+is a replay and SHOULD be flagged.
+
+## 5. Request
+
+```
+GET /.well-known/x402-receipt?network=eip155:8453&payer=0x…&nonce=0x…[&tx=0x…]
+X402-Receipt-Auth: <base64url JSON>
+```
+
+`X402-Receipt-Auth` carries the payer's signature over the query plus a freshness window (section 6):
+
+```json
+{ "issuedAt": 1764480000, "expiresAt": 1764480300, "challenge": null, "signature": "0x…" }
+```
+
+Receipts can reveal what a payer bought, so a seller MUST NOT answer a pull without a valid signature from the
+payer named in it. A seller MAY answer `401` with a hint, but MUST NOT confirm or deny that a payment exists.
+
+## 6. Signature and freshness
+
+A signature proves who is asking, not when. Without a freshness bound, anyone who sees one signed pull (in a log, a
+proxy, a shared trace) can replay it forever. So the signed message binds the full query to a short time window.
+
+### 6.1 Signed message (EIP-712)
+
+```
+domain: { name: "x402 receipt pull", version: "1", chainId: <chain id of network> }
+
+ReceiptPull(
+  string  origin,      // "https://api.example.com"
+  string  network,     // CAIP-2
+  address payer,
+  bytes32 nonce,
+  bytes32 tx,          // 0x00…00 when absent
+  uint64  issuedAt,    // unix seconds
+  uint64  expiresAt,   // unix seconds
+  bytes32 challenge    // 0x00…00 unless the seller issued one (6.3)
+)
+```
+
+EIP-712 is preferred so a wallet can show the user each field before signing. A seller MAY also accept EIP-191
+`personal_sign` over the canonical JSON of the same fields (keys sorted, no whitespace) for signers without
+typed-data support.
+
+### 6.2 Seller checks
+
+The seller MUST reject a pull when any of these fail:
+
+1. `origin` is its own origin, and `network`, `payer`, `nonce` and `tx` match the query exactly.
+2. `expiresAt - issuedAt` is at most 300 seconds, `expiresAt` has not passed, and `issuedAt` is no more than 60
+   seconds in the future (clock skew).
+3. The signature is from `payer`: recovered for an EOA, **ERC-1271** `isValidSignature` for a deployed contract
+   wallet, and **ERC-6492** for a smart wallet that isn't deployed yet. Many agent wallets are smart contract
+   accounts, so a verifier that only recovers EOA signatures will wrongly refuse them.
+4. The signature has not been seen before. The seller keeps a cache of signature hashes until their
+   `expiresAt`, so a captured pull can't be replayed even inside its window.
+
+### 6.3 Strict one-time pulls (optional)
+
+A seller that wants each pull to be single-use answers an unsigned (or challenge-less) pull with:
+
+```
+401 Unauthorized
+X402-Receipt-Challenge: 0x<32 random bytes>; max-age=60
+```
+
+The buyer signs again with that `challenge`. The seller accepts each challenge once.
+
+## 7. Response
+
+`200` with JSON. Every answer carries one of four verdicts:
+
+| `verdict` | Meaning | What the buyer does |
+|---|---|---|
+| `delivered` | Settled, and the seller has a record of delivering. | Keep the receipt. Fetch the content again through `redelivery` if offered. |
+| `pending` | Verified but not yet settled, the window in a two-phase settle. | Wait for `Retry-After` and pull again. **Don't pay again.** |
+| `credited` | Settled, but no delivery was recorded (the process died, or settlement succeeded after the handler failed). The seller makes the buyer whole. | Use the `credit`: a refund transaction, or a balance or one-time token for the same resource. |
+| `not_found` | No record, and the chain shows the nonce **unused**. Nothing was settled. | It's safe to retry the purchase, ideally re-sending the same signed authorization so it can settle at most once. |
+
+```json
+{
+  "version": "x402receipt1",
+  "verdict": "delivered",
+  "network": "eip155:8453",
+  "payer": "0x…",
+  "nonce": "0x…",
+  "tx": "0x…",
+  "resource": "https://api.example.com/v1/report",
+  "amount": "10000",
+  "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "settledAt": "2026-11-30T03:12:09Z",
+  "paymentResponse": "<the original PAYMENT-RESPONSE value, if kept>",
+  "redelivery": { "url": "https://api.example.com/v1/report", "token": "…", "expiresAt": "…" },
+  "credit": null
+}
+```
+
+`redelivery` and `credit` are optional and seller-defined. A seller that also implements the x402 Offer and
+Receipt extension SHOULD include its signed receipt.
+
+**The rule that makes `not_found` trustworthy.** Before answering `not_found`, a seller MUST check the chain for
+the nonce (`authorizationState` on EIP-3009 tokens, or the transaction for schemes keyed on it). If the chain
+says the nonce was used but the seller has no record, which is the crashed-after-settle case, the answer is
+never `not_found`. The seller records the payment and answers `delivered` (if it can still serve) or `credited`.
+
+Errors: `400` for a malformed query, `401` for a missing, expired, replayed or wrong signature (or a required
+challenge), `429` when rate-limited. None of these say whether the payment exists.
+
+## 8. Seller behavior around settlement
+
+These aren't required to serve pulls, but they keep the number of pulls low:
+
+- Write the payment record (payer, nonce, and the transaction once known) before or atomically with
+  settlement, and stamp `PAYMENT-RESPONSE` before the resource handler runs, so a crash downstream can't
+  lose it.
+- After settlement, always serve the resource. If accounting fails, log a reconciliation record instead of
+  failing the delivery.
+- If settlement fails after a valid verify, answer `503` (retry), never `402` (pay again). The pull is the
+  retry path.
+
+## 9. Buyer behavior after a lost response
+
+1. Don't re-send the paid request with a **new** payment.
+2. Pull the receipt. On `pending`, wait and pull again. On `delivered` or `credited`, you're done.
+3. Only on `not_found`, retry the purchase, re-sending the **same** signed authorization if the client kept it
+   (it can settle at most once). The `x402-trust-guard` npm package does this with `reusePaymentOnRetry`.
+
+## 10. Security considerations
+
+- **Replay:** handled by the time window, the seen-signature cache, and optional challenges (section 6).
+- **Enumeration and privacy:** pulls require the payer's signature and never reveal whether a payment exists
+  to anyone else. Sellers SHOULD rate-limit per payer and per source.
+- **Cross-origin:** the signature binds `origin`, and buyers don't follow receipt links off-origin, so a pull
+  signed for one seller can't be used at another.
+- **A hijacked seller server** can answer pulls falsely. It can't change the chain, so a buyer that doubts a
+  `not_found` can check the nonce itself.
+
+## 11. Open questions
+
+- Format of `redelivery` tokens, and whether one should be single-use by default.
+- Whether `credited` should require an on-chain refund, or allow balance credit.
+- The Solana key: whether the buyer's own signature on the transaction (which it always has) can serve as the
+  nonce, given that the transaction ID belongs to the fee payer.
+- Mapping for MPP and L402 (payment hash as the nonce looks natural for L402).
+- Whether the 402's `Link` should be per resource or per origin.
+
+## Acknowledgments
+
+Shaped by a public discussion of production cases with the AgentBadge team, including the four-verdict split,
+the `(payer, nonce)` key, and the freshness requirement.
