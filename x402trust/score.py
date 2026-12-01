@@ -137,6 +137,8 @@ class Context:
                 accepts = []
             d = domain_of(row["resource"])
             for a in accepts:
+                if not isinstance(a, dict):  # malformed catalog entries (strings) carry nothing to check
+                    continue
                 if a.get("payTo"):
                     self.wallet_domains[norm_addr(a["payTo"])].add(d)
         self.farm_hosts = {
@@ -188,6 +190,8 @@ def catalog_terms(ep):
         accepts = []
     wallets, amounts, schemes = set(), defaultdict(list), set()
     for a in accepts:
+        if not isinstance(a, dict):
+            continue
         if a.get("payTo"):
             wallets.add(norm_addr(a["payTo"]))
         amt = a.get("amount", a.get("maxAmountRequired"))

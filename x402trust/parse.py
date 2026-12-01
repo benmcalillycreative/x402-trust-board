@@ -85,7 +85,15 @@ def to_usd(amount, asset):
 
 
 def pick_requirement(accepts):
-    """Choose the payment option we compare against: prefer mainnet USDC 'exact'."""
+    """Choose the payment option we compare against: prefer mainnet USDC 'exact'.
+
+    Sellers' JSON can be malformed (accepts as a single object, or a list of strings), so only
+    objects count as options. None when there is no usable one."""
+    if isinstance(accepts, dict):
+        accepts = [accepts]
+    if not isinstance(accepts, list):
+        return None
+    accepts = [a for a in accepts if isinstance(a, dict)]
     if not accepts:
         return None
     def rank(req):

@@ -134,7 +134,11 @@ def probe_one(row):
         protocol, terms = parse_402(resp_headers, body)
         if not terms:
             return {**result, "outcome": "broken_402", "error": "402 without readable terms"}
-        quoted = requirement_fields(pick_requirement(terms.get("accepts")))
+        picked = pick_requirement(terms.get("accepts"))
+        if not picked:  # accepts holds no payment objects (e.g. a list of strings)
+            return {**result, "outcome": "broken_402",
+                    "error": "402 without readable payment options"}
+        quoted = requirement_fields(picked)
         result.update(
             outcome="healthy",
             protocol=protocol,
@@ -265,9 +269,13 @@ def run(conn=None, limit=None, log=print):
     counts = defaultdict(int)
     done = 0
     with ThreadPoolExecutor(max_workers=config.PROBE_WORKERS) as pool:
-        futures = [pool.submit(probe_one, r) for r in rows]
+        futures = {pool.submit(probe_one, r): r for r in rows}
         for fut in as_completed(futures):
-            res = fut.result()
+            try:
+                res = fut.result()
+            except Exception as exc:  # one odd answer must never stop the whole cycle
+                res = {"resource": futures[fut]["resource"], "ts": db.now(), "protocol": "none",
+                       "outcome": "inconclusive", "error": f"probe error: {type(exc).__name__}: {exc}"[:300]}
             counts[res["outcome"]] += 1
             conn.execute(
                 f"INSERT INTO probes ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",

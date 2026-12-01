@@ -106,7 +106,7 @@ def sellers(conn):
             s["wallets"].add(r["pay_to"].lower())
         try:
             for a in json.loads(r["catalog_json"] or "{}").get("accepts") or []:
-                if a.get("payTo"):
+                if isinstance(a, dict) and a.get("payTo"):
                     s["wallets"].add(str(a["payTo"]).lower())
         except (ValueError, AttributeError):
             pass
