@@ -30,6 +30,12 @@ class Seller(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/paused":  # Vercel's page for a switched-off deployment
+            self.send_response(402)
+            self.send_header("x-vercel-error", "DEPLOYMENT_PAUSED")
+            self.end_headers()
+            self.wfile.write(b"This deployment is temporarily paused")
+            return
         accepts = {"/strings": ["exact", "base"], "/mixed": ["exact", GOOD], "/one": GOOD}[self.path]
         terms = {"x402Version": 2, "resource": {"url": "x"}, "accepts": accepts}
         self.send_response(402)
@@ -63,6 +69,10 @@ class MalformedAccepts(unittest.TestCase):
         mixed = probe.probe_one(self.row("/mixed"))
         self.assertEqual((mixed["outcome"], mixed["quoted_amount"]), ("healthy", "1000"))
         self.assertEqual(probe.probe_one(self.row("/one"))["outcome"], "healthy")
+        paused = probe.probe_one(self.row("/paused"))
+        self.assertEqual(paused["outcome"], "unreachable", "a paused deployment is down, not broken terms")
+        self.assertTrue(probe.hosting_paused([], b"<h1>This deployment is temporarily paused</h1>"))
+        self.assertFalse(probe.hosting_paused([], b'{"error":"payment_required"}'))
 
     def test_catalog_with_string_accepts(self):
         ep = {"catalog_json": json.dumps({"accepts": ["exact", GOOD]})}

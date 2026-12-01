@@ -133,6 +133,10 @@ def probe_one(row):
     if status == 402:
         protocol, terms = parse_402(resp_headers, body)
         if not terms:
+            if hosting_paused(resp_headers, body):
+                # Vercel answers 402 for a paused deployment: the seller's site is offline, not
+                # its payment terms broken.
+                return {**result, "outcome": "unreachable", "error": "hosting paused (Vercel DEPLOYMENT_PAUSED)"}
             return {**result, "outcome": "broken_402", "error": "402 without readable terms"}
         picked = pick_requirement(terms.get("accepts"))
         if not picked:  # accepts holds no payment objects (e.g. a list of strings)
@@ -159,6 +163,18 @@ def probe_one(row):
         # Listed as paid, but served for free. Not dangerous, but the listing is wrong.
         return {**result, "outcome": "free"}
     return {**result, "outcome": classify_status(status, resource), "error": f"HTTP {status}"}
+
+
+def hosting_paused(headers, body):
+    """True for the 402 a host sends when the whole deployment is switched off (Vercel's
+    DEPLOYMENT_PAUSED page), which looks like a payment request but carries no terms."""
+    for k, v in headers or ():
+        if k.lower() == "x-vercel-error" and "DEPLOYMENT_PAUSED" in (v or "").upper():
+            return True
+    text = (body or b"")[:4096]
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    return "deployment is temporarily paused" in text.lower() or "DEPLOYMENT_PAUSED" in text
 
 
 # Endpoints whose 402 declares an ENS payee-name (Identity WG draft); the check API verifies it.
