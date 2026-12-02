@@ -10,7 +10,7 @@ This skill is for people who sell an API that agents pay per call. It uses the S
 ## Why isn't my endpoint in the Bazaar?
 
 1. Ask for the full `https://` URL of the paid endpoint and its HTTP method (GET or POST) if you don't have them.
-2. Call `check_listing` with `url` and `method`. It runs Coinbase's public validator (the indexer's own checks), looks the payout address up in Coinbase's merchant list, and compares Settle Watch's 30-day availability for the endpoint with Coinbase's 99% bar for featured listings.
+2. Call `check_listing` with `url` and `route_method`. It runs Coinbase's public validator (the indexer's own checks), looks the payout address up in Coinbase's merchant list, and compares Settle Watch's 30-day availability for the endpoint with Coinbase's 99% bar for featured listings.
 3. Report the findings in order of importance. Each finding has a status, a title, the detail and, where there is one, a fix. Lead with anything that blocks listing, give the fix in the seller's terms (what to change in their 402 response or their server), and skip findings that passed unless the user asks for everything.
 
 If a finding mentions availability, explain that the figure is Settle Watch's own measurement over 30 days, so a recent fix takes time to show.

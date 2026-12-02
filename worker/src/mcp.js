@@ -27,7 +27,7 @@ const TOOL = {
     },
     required: ["url"],
   },
-  annotations: { readOnlyHint: true, openWorldHint: true },
+  annotations: { title: "Check before paying an x402 / MPP / L402 endpoint", readOnlyHint: true, openWorldHint: true },
 };
 
 const LISTING_TOOL = {
@@ -36,16 +36,17 @@ const LISTING_TOOL = {
   description:
     "For sellers: check whether an x402 endpoint is listed in Coinbase's Bazaar and, if not, why. Runs Coinbase's public " +
     "validator (the indexer's own checks), looks the payout address up in Coinbase's merchant list, and adds the " +
-    "Settle Watch's 30-day availability against Coinbase's 99% bar for featured listings. Returns findings with a fix for each.",
+    "Settle Watch's 30-day availability against Coinbase's 99% bar for featured listings. Returns findings with a fix for each. " +
+    "Read-only: it never calls the endpoint with a payment or changes anything.",
   inputSchema: {
     type: "object",
     properties: {
       url: { type: "string", description: "The full https:// URL of your paid endpoint" },
-      method: { type: "string", enum: ["GET", "POST"], description: "HTTP method of the route (default GET)" },
+      route_method: { type: "string", enum: ["GET", "POST"], description: "Which HTTP method your paid route is listed under (default GET). Used only to look the route up." },
     },
     required: ["url"],
   },
-  annotations: { readOnlyHint: true, openWorldHint: true },
+  annotations: { title: "Why isn't my x402 endpoint in the Bazaar?", readOnlyHint: true, openWorldHint: true },
 };
 
 const rpc = (id, result) => ({ jsonrpc: "2.0", id, result });
@@ -99,7 +100,7 @@ async function allowed(env, ip, tool, partner = null, session = null) {
 }
 
 async function callListing(env, args, ip, runListing, partner, session) {
-  const parsed = parseListingInput(args?.url, args?.method);
+  const parsed = parseListingInput(args?.url, args?.route_method ?? args?.method); // `method` was the old name
   if (parsed.error) return { isError: true, content: [{ type: "text", text: parsed.error }] };
   if (!(await allowed(env, ip, "check_listing", partner, session))) {
     return { isError: true, content: [{ type: "text", text: `Free limit reached (${FREE_PER_DAY} checks a day). Try again tomorrow.` }] };
