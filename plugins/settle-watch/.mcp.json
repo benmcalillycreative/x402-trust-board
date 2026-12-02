@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "settle-watch": {
+      "type": "http",
+      "url": "https://api.settlewatch.com/mcp"
+    }
+  }
+}

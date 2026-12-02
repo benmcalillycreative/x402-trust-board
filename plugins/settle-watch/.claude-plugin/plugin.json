@@ -1,0 +1,11 @@
+{
+  "name": "settle-watch",
+  "displayName": "Settle Watch",
+  "version": "1.0.0",
+  "description": "Check an x402, MPP or L402 seller before an agent pays it: does it answer reliably, do its payment terms match its listing, and is the address it asks you to pay one the seller has proven is theirs.",
+  "author": { "name": "Settle Watch", "email": "ben@settlewatch.com", "url": "https://settlewatch.com" },
+  "homepage": "https://settlewatch.com",
+  "repository": "https://github.com/benmcalillycreative/x402-trust-board",
+  "license": "MIT",
+  "keywords": ["x402", "mpp", "l402", "agent-payments", "payments", "security", "stablecoins"]
+}

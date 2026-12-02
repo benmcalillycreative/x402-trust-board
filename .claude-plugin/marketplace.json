@@ -1,0 +1,13 @@
+{
+  "name": "settle-watch",
+  "owner": { "name": "Settle Watch", "email": "ben@settlewatch.com" },
+  "metadata": { "description": "Settle Watch plugins: check an x402, MPP or L402 seller before an agent pays it." },
+  "plugins": [
+    {
+      "name": "settle-watch",
+      "source": "./plugins/settle-watch",
+      "description": "Check an x402, MPP or L402 seller before an agent pays it, through Settle Watch's free hosted MCP.",
+      "category": "security"
+    }
+  ]
+}

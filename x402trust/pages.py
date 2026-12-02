@@ -149,7 +149,8 @@ def page(title, body, description="", alternate=None):
 
 def run_by():
     return (f'<footer class="muted" style="margin-top:2em;font-size:13px">Settle Watch is run by '
-            f'<a href="{esc(config.RUN_BY_URL)}" rel="author">{esc(config.RUN_BY_NAME)}</a>.</footer>')
+            f'<a href="{esc(config.RUN_BY_URL)}" rel="author">{esc(config.RUN_BY_NAME)}</a>. '
+            f'<a href="{BOARD}privacy.html">Privacy</a>.</footer>')
 
 
 def pct(x):
@@ -482,6 +483,48 @@ never how it is graded. A seller who thinks a finding is wrong can reply to any 
                 "How Settle Watch checks agent-payable APIs, what its verdicts mean, and what they can't promise.")
 
 
+PRIVACY_CONTACT = "ben@settlewatch.com"
+
+
+def privacy_page():
+    """What the check API, the MCP connector and the alert sign-ups receive and keep, and for how long."""
+    mail = esc(PRIVACY_CONTACT)
+    body = f"""<p class="muted"><a href="index.html">Settle Watch</a> / Privacy</p>
+<h1>Privacy</h1>
+<p class="sub">What Settle Watch receives when you use it, what it keeps, and for how long.</p>
+<div class="card"><h2>The board</h2>
+<p>The board's pages are static files. Settle Watch adds no cookies, analytics or trackers to them. The data on them
+comes from public sources: marketplace listings, sellers' own unpaid 402 answers, public blockchains and the payout
+proofs sellers publish.</p></div>
+<div class="card"><h2>Checks (MCP connector and check API)</h2>
+<p>A check sends Settle Watch the URL you are about to pay and, if you pass it, the payment address from its 402 answer.
+A listing check sends an endpoint URL and its HTTP method. Nothing is needed to identify you: there are no accounts and
+no keys for the free checks.</p><ul>
+<li><b>Per seller, not per person.</b> Settle Watch keeps a daily count of checks for each seller domain, without the
+path, the payment address or anything about who asked. These counts are kept for 120 days.</li>
+<li><b>Usage totals.</b> Daily totals of free and paid checks are kept for 400 days. For paid checks they include the
+paying wallet address, which is already public on the blockchain the payment settles on.</li>
+<li><b>Free limit.</b> To enforce the free daily limit, calls are counted per network address and per MCP session.
+Those counters expire after one day.</li>
+<li><b>Listing checks.</b> To answer, Settle Watch passes the endpoint URL and method to Coinbase's public x402
+validator, and looks its payout address up in Coinbase's merchant list. A REST listing result is cached for ten minutes.</li>
+<li><b>Payout proofs.</b> Settle Watch may read a seller's <code>_x402-payto</code> DNS record through a public
+DNS-over-HTTPS resolver (Cloudflare).</li></ul>
+<p>The service runs on Cloudflare, which processes requests (including network addresses) to deliver them, under
+<a href="https://www.cloudflare.com/privacypolicy/">its own privacy policy</a>.</p></div>
+<div class="card"><h2>Email alerts and the seller plan</h2>
+<p>If you sign up for alerts, Settle Watch keeps your email address and the seller you want to hear about. Unconfirmed
+sign-ups are deleted after 7 to 30 days. Confirmed ones are kept until you unsubscribe, which every alert email
+lets you do in one click. Seller-plan payments are recorded with the paying wallet and the period paid for.</p></div>
+<div class="card"><h2>What isn't done</h2>
+<p>Settle Watch doesn't sell or share what it receives, doesn't use it for advertising, and doesn't build profiles of
+the people or agents that use it. Only aggregate figures are ever published.</p></div>
+<div class="card"><h2>Contact</h2>
+<p>Questions, or a request to delete something: <a href="mailto:{mail}">{mail}</a>.</p></div>"""
+    return page("Privacy: Settle Watch", body,
+                "What Settle Watch receives when you use its checks, MCP connector and alerts, what it keeps, and for how long.")
+
+
 def pro_page():
     """The seller plan: what sellers get, and the form that leads to an x402 USDC payment (worker/src/plan.js)."""
     api = esc(config.PUBLIC_API)
@@ -810,6 +853,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     (outdir / "categories.html").write_text(categories_page(index, exclude=not_ranked))
     (outdir / "pro.html").write_text(pro_page())
     (outdir / "method.html").write_text(method_page())
+    (outdir / "privacy.html").write_text(privacy_page())
     (outdir / "listing.html").write_text(listing_page())
     names = {s: n for n, s, *_ in index}
     proven, manifest_only, outside = [], 0, []

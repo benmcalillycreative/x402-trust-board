@@ -173,7 +173,7 @@ def sitemap_xml(slugs, updated=None):
     """Every public page: the board's own pages and each seller's HTML and Markdown."""
     day = (updated or "")[:10]
     lastmod = f"<lastmod>{day}</lastmod>" if day else ""
-    pages = ["", "sellers.html", "categories.html", "proofs.html", "method.html", "verify.html", "listing.html",
+    pages = ["", "sellers.html", "categories.html", "proofs.html", "method.html", "privacy.html", "verify.html", "listing.html",
              "pro.html", "llms.txt", "sellers.md"]
     urls = [BOARD + p for p in pages]
     for s in sorted(slugs):
