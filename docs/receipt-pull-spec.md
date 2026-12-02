@@ -243,6 +243,62 @@ These aren't required to serve pulls, but they keep the number of pulls low:
 3. Only on `not_found`, retry the purchase, re-sending the **same** signed authorization if the client kept it
    (it can settle at most once). The `x402-trust-guard` npm package does this with `reusePaymentOnRetry`.
 
+Steps 1 to 3 assume the buyer still knows the nonce it signed. Section 9.1 is for the harder case: the buyer's
+process died after signing, and the signed authorization and its nonce went with it.
+
+### 9.1 Recovery after the buyer itself crashes (EIP-3009)
+
+A buyer that picks its nonce at random can lose it. If the process dies between signing and recording the
+payment, the journal knows what it meant to buy but not which nonce it signed, so it can't ask the chain or the
+seller whether the payment happened. Guessing wrong is expensive: assuming "not paid" and buying again with a
+fresh nonce is the double charge this draft exists to prevent.
+
+A buyer that wants to recover from its own crashes SHOULD derive the nonce from the purchase instead, so it can
+compute the same nonce again from its journal.
+
+**The purchase id.** Before signing, the buyer gives the purchase a canonical **purchase id** and records it
+durably. One purchase id names one intended purchase: every attempt at that purchase, including retries after a
+crash, uses the same id. A new purchase of the same resource, even an identical one, gets a new id. This is what
+keeps repeat purchases from colliding: two real purchases never share an id, so they never share a nonce, and
+the second can't be mistaken for a retry of the first.
+
+**The derivation.** The nonce is a keyed SHA-256 (HMAC-SHA256) over the purchase. The full 32-byte output is
+the EIP-3009 nonce.
+
+```
+nonce = HMAC-SHA256(K, "x402receipt1:eip3009-nonce\n" || JCS([chainId, token, payer, payTo, value, purchaseId]))
+```
+
+- `chainId` is the decimal chain id, `token` the EIP-3009 contract (`verifyingContract`), `payer` and `payTo`
+  lowercase 0x hex, `value` the authorized amount in atomic units as a decimal string, all as JSON strings.
+  JCS is RFC 8785. The domain string keeps this derivation from colliding with any other use of the key.
+- `K` is a secret held only by the buyer, at least 32 bytes, stable for the life of the journal it recovers. A
+  buyer SHOULD derive it from its own secret material with a labelled KDF (for example HKDF with the info
+  `"x402receipt1 nonce key"`), and MUST NOT use a wallet's private key directly. A buyer with several payer
+  addresses MAY use one key for all of them, since `payer` is an input.
+
+**Why keyed.** Nonces are public once settled. An unkeyed hash of the purchase would let anyone who can guess a
+purchase's details (a common price to a known seller, a plausible purchase id) test the guess against the chain,
+so the nonce would become a fingerprint of what was bought. Keyed with a secret only the buyer holds, the nonce
+is indistinguishable from random to everyone else. A derivation whose key is published, such as a fixed string
+in a library, gives none of this protection and SHOULD NOT be used.
+
+**Recovering.** After a crash, for each journal entry that was signed or about to be signed and has no recorded
+outcome:
+
+1. Recompute the nonce from the purchase id and ask the token contract `authorizationState(payer, nonce)`.
+2. **Used:** the payment happened. Pull the receipt (section 5) with that nonce. Never pay again for this
+   purchase id.
+3. **Unused:** the payment hasn't settled, and it may still be in flight: an authorization signed before the
+   crash can land until its `validBefore`. Either re-send the same signed authorization if it survived, or wait
+   until the latest `validBefore` the buyer could have signed has passed. To try again, sign a new authorization
+   for the same purchase id, which gives the **same nonce**, so at most one of the two can ever settle.
+   **Never rotate to a fresh nonce** to work around an unused one: that is the one move that makes a double
+   charge possible.
+
+A buyer that can't recompute the nonce (it lost `K`, or never recorded the purchase id) is back to the random
+case: it can only pull with a transaction hash it learned some other way, or ask the seller out of band.
+
 ## 10. Security considerations
 
 - **Replay:** handled by the time window, the seen-signature cache, and optional challenges (section 6).
@@ -262,5 +318,7 @@ These aren't required to serve pulls, but they keep the number of pulls low:
 ## Acknowledgments
 
 Shaped by a public discussion of production cases with the AgentBadge team, including the four-verdict split,
-the `(payer, nonce)` key, the freshness requirement, the credit object and the Solana nonce. AgentBadge serves
+the `(payer, nonce)` key, the freshness requirement, the credit object, the Solana nonce, and the two
+constraints on buyer-side nonce derivation in section 9.1 (a canonical purchase id, and a keyed derivation so the
+nonce isn't a purchase fingerprint). AgentBadge serves
 `/.well-known/x402-receipt` with all four verdicts on Arc mainnet (`eip155:5042`, USDC), the first live implementation of this draft.
