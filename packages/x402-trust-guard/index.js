@@ -13,12 +13,17 @@
 // docs/payout-proof-spec.md), so a payTo swapped on a compromised server is caught even between the
 // board's refreshes. That lookup is cached by the record's TTL (at most 24 hours) and only repeated
 // live when the quoted address isn't in the cached set: no DNS round trip on the normal path.
+//
+// With `manifests: true` it also reads the seller's signed payout manifest (x402-foundation/x402#4564),
+// which adds a sequence floor so an old, retired address can't be restored. See manifest.js.
 import { parseTarget, verdict } from "./verdict.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
+import { ManifestCache, manifestRequest } from "./manifest.js";
 
 export { limitPayments, reusePaymentOnRetry } from "./limits.js";
 export { verifyReceipt } from "./receipt.js";
+export { verifyManifest, checkManifest, manifestRequest, ManifestCache } from "./manifest.js";
 
 export const DEFAULT_API = "https://api.settlewatch.com";
 export const DEFAULT_BOARD = "https://settlewatch.com/";
@@ -77,6 +82,13 @@ export function blockedBy(error) {
  *        (use "allow" only for sellers that quote a fresh address for every payment)
  * @param {"block"|"allow"} [opts.onNewPayout="block"]  the address is in the seller's proof but new, inside the
  *        72-hour hold (spec section 7). "allow" treats it as "caution" instead, so onCaution decides
+ * @param {boolean} [opts.manifests=false]  also check the seller's signed payout manifest (rollback profile,
+ *        x402-foundation/x402#4564). Off by default while the profile is a proposal
+ * @param {"block"|"allow"} [opts.onManifestRefusal="block"]  the manifest refuses this payTo: an old manifest
+ *        restored below a floor (refused-rollback), or a complete manifest that doesn't list it (excluded)
+ * @param {Record<string, number>} [opts.pinnedFloors]  origin -> minimum manifest sequence learned out of band
+ * @param {Map<string, {highest_seen: number}>} [opts.manifestState]  keep this Map to carry the highest
+ *        sequence seen per origin across restarts (in memory by default, so a new process starts cold)
  * @param {string} [opts.doh]  DNS-over-HTTPS JSON endpoint (default Cloudflare)
  * @param {(result: object) => void} [opts.onResult]  called with every verdict (for logging)
  * @param {(receipt: object, answer: object) => void} [opts.onReceipt]  paid mode: called with the signed
@@ -104,13 +116,16 @@ export function withTrustGuard(client, opts = {}) {
 export function trustGuardHook(opts = {}) {
   const o = {
     mode: opts.client ? "paid" : "free", onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
-    dnsProofs: true, onProofMismatch: "block", onNewPayout: "block",
+    dnsProofs: true, onProofMismatch: "block", onNewPayout: "block", manifests: false, onManifestRefusal: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
   };
   const client = o.client;
   if (o.mode === "paid" && !client) throw new Error("trustGuardHook: paid mode needs `client`, an x402Client that pays for checks");
   const cache = new Map();
   const proofs = new ProofCache({ fetch: o.fetch, doh: o.doh, verify: verifySig });
+  const manifests = o.manifests
+    ? new ManifestCache({ fetch: o.fetch, doh: o.doh, pinnedFloors: o.pinnedFloors, state: o.manifestState })
+    : null;
   let paidFetch = null;
 
   async function lookup(target, payTo) {
@@ -161,6 +176,24 @@ export function trustGuardHook(opts = {}) {
     const target = parseTarget(url);
     // The seller's own DNS proof, read live (cached by TTL). A mismatch blocks without asking anyone else.
     const live = o.dnsProofs && target ? await proofs.check(target.host, payTo) : null;
+    // The signed manifest, when asked for. Only a refusal (rollback below a floor, or a complete manifest
+    // that leaves payTo out) stops a payment; anything it couldn't check falls back to the rest of the guard.
+    let manifest = null;
+    if (manifests && target) {
+      try {
+        manifest = await manifests.check(manifestRequest(url, selectedRequirements));
+      } catch (e) {
+        manifest = { outcome: "not-checked", reason: `error: ${e.message || e}`, binding: "unchecked", rollback: "not-checked" };
+      }
+      if (manifest.outcome === "refused-rollback" || manifest.outcome === "excluded") {
+        const why = manifest.outcome === "excluded"
+          ? "The seller's signed payout manifest doesn't list this address."
+          : `The seller's payout manifest is older than one already seen (sequence ${manifest.sequence}, ${manifest.reason}): a possible rollback.`;
+        const result = { url, host: target.host, verdict: "avoid", reasons: [why], pay_to: { address: payTo }, manifest };
+        o.onResult?.(result);
+        if (o.onManifestRefusal === "block") return { abort: true, reason: new PaymentBlocked(result).message };
+      }
+    }
     if (live?.status === "mismatch") {
       const result = reconcile({ url, host: target.host, verdict: "avoid", reasons: [], pay_to: { address: payTo } }, live);
       o.onResult?.(result);
@@ -175,6 +208,7 @@ export function trustGuardHook(opts = {}) {
     }
     if (!result) return;
     if (live && live.status !== "mismatch") result = reconcile(result, live);
+    if (manifest) result = { ...result, manifest };
     if (result.pay_to?.on_hold && result.verdict === "avoid" && o.onNewPayout === "allow") result = { ...result, verdict: "caution" };
     o.onResult?.(result);
     const block =

@@ -19,6 +19,36 @@ export interface CheckResult {
   /** Paid mode: the ENS payee-name the endpoint declares (Identity WG draft) and whether it binds this payTo. */
   payee_name?: { name: string; verdict: true | false | "inconclusive"; reason: string;
                  expires_at: string | null; parent_can_control: boolean | "unknown" | null };
+  /** With `manifests: true`: the signed payout manifest check (x402-foundation/x402#4564). */
+  manifest?: ManifestResult;
+}
+export type ManifestOutcome = "verified" | "not-checked-cold-floor" | "refused-rollback" | "excluded" | "not-listed"
+  | "refused-signature" | "refused-origin" | "refused-malformed" | "not-checked" | "absent";
+/** Two fields that must not be flattened: `binding` in #4524's words, and whether the sequence floor was checked. */
+export interface ManifestResult {
+  outcome: ManifestOutcome;
+  reason: string | null;
+  freshness: "warm" | "pinned" | "dns-only" | null;
+  binding: "verified" | "mismatch" | "malformed" | "absent" | "unchecked";
+  rollback: "checked" | "not-checked-cold-floor" | "refused" | "not-checked";
+  rollback_reason: string | null;
+  sequence: number | null;
+  client: ManifestClient;
+}
+export interface ManifestClient { highest_seen: number | null; pinned_floor: number | null }
+export interface ManifestRequest { resource: string; network: string; payTo: string; asset?: string }
+export type SignatureVerifier = (sig: Uint8Array, msg: Uint8Array, pub: Uint8Array) => boolean | Promise<boolean>;
+export declare function verifyManifest(
+  p: { request: ManifestRequest; manifestText: string | null; txt: (name: string) => string[] | Promise<string[]>; client?: Partial<ManifestClient> },
+  opts?: { verifiers?: Record<string, SignatureVerifier | null> },
+): Promise<ManifestResult>;
+export declare function checkManifest(request: ManifestRequest,
+  opts?: { client?: Partial<ManifestClient>; fetch?: typeof fetch; doh?: string; verifiers?: Record<string, SignatureVerifier | null> }): Promise<ManifestResult>;
+export declare function manifestRequest(resource: string, requirement: { network?: string; payTo?: string; asset?: string }): ManifestRequest;
+export declare class ManifestCache {
+  constructor(opts?: { fetch?: typeof fetch; doh?: string; pinnedFloors?: Record<string, number>;
+    state?: Map<string, { highest_seen: number | null }>; cacheSeconds?: number; verifiers?: Record<string, SignatureVerifier | null> });
+  check(request: ManifestRequest): Promise<ManifestResult>;
 }
 export interface GuardOptions {
   mode?: "paid" | "free";
@@ -34,6 +64,14 @@ export interface GuardOptions {
   onProofMismatch?: "block" | "allow";
   /** A new address inside the 72-hour hold (it is in the seller's proof, but recently). Default "block"; "allow" makes it "caution". */
   onNewPayout?: "block" | "allow";
+  /** Also check the seller's signed payout manifest (rollback profile, x402-foundation/x402#4564). Default false. */
+  manifests?: boolean;
+  /** A manifest refusal: restored below a floor (refused-rollback), or a complete manifest without this payTo (excluded). Default "block". */
+  onManifestRefusal?: "block" | "allow";
+  /** Origin -> minimum manifest sequence learned out of band (a pinned floor). */
+  pinnedFloors?: Record<string, number>;
+  /** Keep this Map to carry the highest sequence seen per origin across restarts. */
+  manifestState?: Map<string, { highest_seen: number | null }>;
   /** DNS-over-HTTPS JSON endpoint. Default Cloudflare. */
   doh?: string;
   onResult?: (result: CheckResult | { url: string; verdict: "error"; reasons: string[] }) => void;

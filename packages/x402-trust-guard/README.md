@@ -62,6 +62,7 @@ withTrustGuard(client, {
   cacheSeconds: 86400,
   dnsProofs: true,       // read the seller's DNS payout proof live (cached by its TTL)
   onProofMismatch: "block", // "allow" only for sellers that quote a fresh address for every payment
+  manifests: false,      // also check the seller's signed payout manifest (see below)
   onResult: (r) => console.log(r.verdict, r.url, r.reasons),
 });
 ```
@@ -128,6 +129,27 @@ await limit.turn(() => runAgentStep());   // or wrap one step
   (a receipt or a fresh 402), the next purchase is signed fresh.
 
 For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
+
+## Signed payout manifests (rollback protection)
+
+A DNS payout proof stays valid after a seller retires an address, so someone who can write the record can
+put an old one back. The signed manifest profile ([x402-foundation/x402#4564](https://github.com/x402-foundation/x402/issues/4564))
+closes that gap with a sequence number: a manifest older than one the client has already seen is refused.
+
+```js
+withTrustGuard(client, { manifests: true });
+```
+
+The guard reads `/.well-known/x402-payto-manifest.json` and the key record at its `kid`, and blocks only two
+results: `refused-rollback` (older than a floor) and `excluded` (a complete manifest that doesn't list the
+address). Everything it can't check falls back to the rest of the guard. Each result reports two fields,
+`binding` and `rollback`, and a first-time ("cold") client whose only floor is DNS gets
+`not-checked-cold-floor`, never `verified`. The highest sequence seen is kept in memory; pass `manifestState`
+(a Map you keep) to carry it across restarts, or `pinnedFloors` for origins whose sequence you know already.
+
+Ed25519 manifests work out of the box. ML-DSA-65 needs `@noble/post-quantum` installed; without it they read
+`not-checked`, never refused. `verifyManifest` is exported for checking a manifest you already have. It passes
+all 38 shared vectors ([johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors) v1.1.0).
 
 ## Signed receipts (paid mode)
 
