@@ -518,7 +518,8 @@ sign-ups are deleted after 7 to 30 days. Confirmed ones are kept until you unsub
 lets you do in one click. Seller-plan payments are recorded with the paying wallet and the period paid for.</p></div>
 <div class="card"><h2>What isn't done</h2>
 <p>Settle Watch doesn't sell or share what it receives, doesn't use it for advertising, and doesn't build profiles of
-the people or agents that use it. Only aggregate figures are ever published.</p></div>
+the people or agents that use it. What it publishes is aggregate: daily counts of checks, and for paid checks the
+paying wallets in shortened form (the full addresses are already public on-chain).</p></div>
 <div class="card"><h2>Contact</h2>
 <p>Questions, or a request to delete something: <a href="mailto:{mail}">{mail}</a>.</p></div>"""
     return page("Privacy: Settle Watch", body,
