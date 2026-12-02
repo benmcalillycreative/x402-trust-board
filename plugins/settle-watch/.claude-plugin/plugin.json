@@ -20,5 +20,7 @@
     "security",
     "stablecoins"
   ],
-  "privacyPolicyUrl": "https://settlewatch.com/privacy.html"
+  "privacyPolicyUrl": "https://settlewatch.com/privacy.html",
+  "documentationUrl": "https://settlewatch.com/method.html",
+  "supportUrl": "mailto:ben@settlewatch.com"
 }
