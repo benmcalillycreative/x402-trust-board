@@ -1,0 +1,102 @@
+// Negative self-test for the manifest vectors (x402-foundation/x402#4564): break the verifier in each of the
+// three ways the profile names, run the 39 shared vectors against the broken copy, and check that exactly the
+// expected cases fail. The patches are applied to a temporary copy inside the package, removed afterwards; manifest.js itself is never changed, and
+// nothing here ships in the npm package.
+//
+//   node test/sabotage.mjs
+//
+// The expected failures match the reference verifiers' (vectors v1.2.0 changelog and verificador/resultados.txt,
+// four cases each).
+import { readFileSync, writeFileSync, mkdtempSync, copyFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL, fileURLToPath } from "node:url";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const pkg = join(here, "..");
+const doc = JSON.parse(readFileSync(join(here, "fixtures/manifest-vectors.json"), "utf8"));
+const FIELDS = ["outcome", "reason", "freshness", "binding", "rollback", "rollback_reason"];
+
+const NO_KEY = `    return done(result("not-checked", { reason: "no-key-record", rollback: "not-checked", rollbackReason: "no-key-record" }));`;
+
+const SABOTAGE = {
+  // A cold, DNS-only floor reported as a checked rollback and a plain "verified".
+  "collapse-rollback": {
+    patches: [
+      ['const rollback = cold ? "not-checked-cold-floor" : "checked";', 'const rollback = "checked";'],
+      ['const outcome = listed ? (cold ? "not-checked-cold-floor" : "verified")', 'const outcome = listed ? "verified"'],
+    ],
+    expect: ["valid-v7-cold-dns-floor", "rollback-v5-cold-min-lowered", "complete-absent-excluded-cold", "rollback-cold-then-warm"],
+  },
+  // A missing key record treated as min=0: the signature is skipped and the unauthenticated sequence is used.
+  "missing-key-as-min0": {
+    patches: [
+      ["  if (records.length !== 1) {\n" + NO_KEY, "  if (records.length > 1) {\n" + NO_KEY],
+      ["  const rec = records[0];", "  const rec = records[0] || { alg: m.alg, min: 0, missing: true };"],
+      ['  if (rec.alg !== m.alg) return sigFail("alg-mismatch");', '  if (!rec.missing) {\n  if (rec.alg !== m.alg) return sigFail("alg-mismatch");'],
+      ['  if (!(await verify(fromB64u(sig), signed, pub))) return sigFail("bad-signature");',
+        '  if (!(await verify(fromB64u(sig), signed, pub))) return sigFail("bad-signature");\n  }'],
+      ["  let pub;", "  var pub;"],
+      ["  const { sig, ...unsigned } = m;", "  var { sig, ...unsigned } = m;"],
+      ["  const signed = enc.encode", "  var signed = enc.encode"],
+    ],
+    expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof"],
+  },
+  // An unverifiable key record treated as a refusal (open question 1, resolved the other way).
+  "unverified-record-accuses": {
+    patches: [[NO_KEY, NO_KEY.replace('result("not-checked"', 'result("refused-rollback"').replace('rollback: "not-checked"', 'rollback: "refused"')]],
+    expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof"],
+  },
+};
+
+const pick = (r) => JSON.stringify(FIELDS.map((k) => r[k] ?? null));
+
+async function failures(verifyManifest) {
+  const failed = [];
+  for (const v of doc.vectors) {
+    const run = (step, client) => verifyManifest({ request: step.request, manifestText: step.manifest_text,
+      txt: (name) => (step.dns || {})[name] || [], client, payoutProof4524: step.payout_proof_4524 });
+    let ok = true;
+    try {
+      if (v.input.steps) {
+        let client = { ...v.input.client };
+        for (const [i, step] of v.input.steps.entries()) {
+          const r = await run(step, client);
+          const want = v.expected.steps[i];
+          if (pick(r) !== pick(want) || JSON.stringify(r.client) !== JSON.stringify(want.client_after)) ok = false;
+          client = r.client;
+        }
+      } else if (pick(await run(v.input, v.input.client)) !== pick(v.expected)) ok = false;
+    } catch {
+      ok = false;
+    }
+    if (!ok) failed.push(v.id);
+  }
+  return failed;
+}
+
+let bad = 0;
+const clean = await failures((await import(pathToFileURL(join(pkg, "manifest.js")).href)).verifyManifest);
+console.log(`unmodified: ${doc.vectors.length - clean.length}/${doc.vectors.length} pass`);
+if (clean.length) bad++;
+
+const src = readFileSync(join(pkg, "manifest.js"), "utf8");
+for (const [mode, { patches, expect }] of Object.entries(SABOTAGE)) {
+  // Inside the package, so the copy resolves the same optional dependencies (@noble/post-quantum for ML-DSA).
+  const dir = mkdtempSync(join(pkg, `.sabotage-${mode}-`));
+  try {
+    let s = src;
+    for (const [from, to] of patches) {
+      if (s.split(from).length !== 2) throw new Error(`${mode}: patch target not found exactly once: ${from.slice(0, 60)}`);
+      s = s.replace(from, to);
+    }
+    writeFileSync(join(dir, "manifest.js"), s);
+    copyFileSync(join(pkg, "receipt.js"), join(dir, "receipt.js"));
+    const failed = await failures((await import(pathToFileURL(join(dir, "manifest.js")).href)).verifyManifest);
+    const match = JSON.stringify([...failed].sort()) === JSON.stringify([...expect].sort());
+    console.log(`${mode}: fails ${failed.length} (${failed.join(", ")}) ${match ? "as expected" : `EXPECTED ${expect.join(", ")}`}`);
+    if (!match) bad++;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+process.exit(bad ? 1 : 0);
