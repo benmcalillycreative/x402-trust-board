@@ -142,14 +142,16 @@ withTrustGuard(client, { manifests: true });
 
 The guard reads `/.well-known/x402-payto-manifest.json` and the key record at its `kid`, and blocks only two
 results: `refused-rollback` (older than a floor) and `excluded` (a complete manifest that doesn't list the
-address). Everything it can't check falls back to the rest of the guard. Each result reports two fields,
+address). Everything it can't check falls back to the rest of the guard, and a key record it can't verify never counts
+against the address: the result is `not-checked`, with `binding` taken from the seller's plain DNS payout proof.
+Each result reports two fields,
 `binding` and `rollback`, and a first-time ("cold") client whose only floor is DNS gets
 `not-checked-cold-floor`, never `verified`. The highest sequence seen is kept in memory; pass `manifestState`
 (a Map you keep) to carry it across restarts, or `pinnedFloors` for origins whose sequence you know already.
 
 Ed25519 manifests work out of the box. ML-DSA-65 needs `@noble/post-quantum` installed; without it they read
 `not-checked`, never refused. `verifyManifest` is exported for checking a manifest you already have. It passes
-all 38 shared vectors ([johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors) v1.1.0).
+all 39 shared vectors ([johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors) v1.2.0).
 
 ## Signed receipts (paid mode)
 

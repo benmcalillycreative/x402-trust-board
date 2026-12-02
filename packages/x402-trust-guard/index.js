@@ -181,9 +181,9 @@ export function trustGuardHook(opts = {}) {
     let manifest = null;
     if (manifests && target) {
       try {
-        manifest = await manifests.check(manifestRequest(url, selectedRequirements));
+        manifest = await manifests.check(manifestRequest(url, selectedRequirements), { payoutProof4524: live?.outcome });
       } catch (e) {
-        manifest = { outcome: "not-checked", reason: `error: ${e.message || e}`, binding: "unchecked", rollback: "not-checked" };
+        manifest = { outcome: "not-checked", reason: `error: ${e.message || e}`, binding: live?.outcome || "unchecked", rollback: "not-checked" };
       }
       if (manifest.outcome === "refused-rollback" || manifest.outcome === "excluded") {
         const why = manifest.outcome === "excluded"

@@ -1,10 +1,10 @@
-// The shared vectors for the signed payout manifest (x402-foundation/x402#4564), v1.1.0, 38 cases, from
+// The shared vectors for the signed payout manifest (x402-foundation/x402#4564), v1.2.0, 39 cases, from
 // https://github.com/johnInarti/x402-payto-manifest-vectors (Apache-2.0). Every case asserts both fields,
 // binding and rollback, so a verifier that flattens one into the other fails here.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { verifyManifest, parseStrict, parseKeyRecord } from "../manifest.js";
+import { verifyManifest, parseStrict, parseKeyRecord, ManifestCache } from "../manifest.js";
 
 const doc = JSON.parse(readFileSync(new URL("./fixtures/manifest-vectors.json", import.meta.url), "utf8"));
 const FIELDS = ["outcome", "reason", "freshness", "binding", "rollback", "rollback_reason"];
@@ -17,12 +17,13 @@ async function run(step, client) {
     manifestText: step.manifest_text,
     txt: (name) => dns[name] || [],
     client,
+    payoutProof4524: step.payout_proof_4524,
   });
 }
 
 test("vector file is the version this package was checked against", () => {
-  assert.equal(doc.release, "1.1.0");
-  assert.equal(doc.vectors.length, 38);
+  assert.equal(doc.release, "1.2.0");
+  assert.equal(doc.vectors.length, 39);
 });
 
 for (const v of doc.vectors) {
@@ -102,4 +103,22 @@ test("the payment hook blocks a restored manifest and lets the current one throu
   assert.equal(ok, undefined);
   assert.equal(seen.at(-1).manifest.outcome, "verified");
   assert.equal(state.get("https://api.example.com").highest_seen, 7);
+});
+
+test("the hook's cache reports the live #4524 result as binding when the manifest can't be checked", async () => {
+  // A manifest whose key record is gone (case 39's shape), served by a fake origin and DNS.
+  const v = doc.vectors.find((x) => x.id === "stripped-record-with-valid-4524-proof");
+  const fetch = async (u) => {
+    const url = String(u);
+    if (url.endsWith("/.well-known/x402-payto-manifest.json")) return new Response(v.input.manifest_text, { status: 200 });
+    return Response.json({ Status: 3 });
+  };
+  const cache = new ManifestCache({ fetch });
+  const a = await cache.check(v.input.request, { payoutProof4524: "verified" });
+  assert.deepEqual([a.outcome, a.binding, a.rollback], ["not-checked", "verified", "not-checked"]);
+  const b = await cache.check(v.input.request); // same cached manifest, no #4524 result this time
+  assert.deepEqual([b.outcome, b.binding], ["not-checked", "unchecked"]);
+  const c = await cache.check(v.input.request, { payoutProof4524: "mismatch" });
+  assert.equal(c.binding, "mismatch"); // the #4524 result, never "refused": the record itself accuses nothing
+  assert.notEqual(c.rollback, "refused");
 });

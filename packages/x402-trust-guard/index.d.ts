@@ -39,16 +39,18 @@ export interface ManifestClient { highest_seen: number | null; pinned_floor: num
 export interface ManifestRequest { resource: string; network: string; payTo: string; asset?: string }
 export type SignatureVerifier = (sig: Uint8Array, msg: Uint8Array, pub: Uint8Array) => boolean | Promise<boolean>;
 export declare function verifyManifest(
-  p: { request: ManifestRequest; manifestText: string | null; txt: (name: string) => string[] | Promise<string[]>; client?: Partial<ManifestClient> },
+  p: { request: ManifestRequest; manifestText: string | null; txt: (name: string) => string[] | Promise<string[]>; client?: Partial<ManifestClient>;
+    /** The #4524 result for the plain payout proof; becomes `binding` when the manifest is not-checked. */
+    payoutProof4524?: "verified" | "mismatch" | "malformed" | "absent" | "unchecked" },
   opts?: { verifiers?: Record<string, SignatureVerifier | null> },
 ): Promise<ManifestResult>;
 export declare function checkManifest(request: ManifestRequest,
-  opts?: { client?: Partial<ManifestClient>; fetch?: typeof fetch; doh?: string; verifiers?: Record<string, SignatureVerifier | null> }): Promise<ManifestResult>;
+  opts?: { client?: Partial<ManifestClient>; fetch?: typeof fetch; doh?: string; payoutProof4524?: string; verifiers?: Record<string, SignatureVerifier | null> }): Promise<ManifestResult>;
 export declare function manifestRequest(resource: string, requirement: { network?: string; payTo?: string; asset?: string }): ManifestRequest;
 export declare class ManifestCache {
   constructor(opts?: { fetch?: typeof fetch; doh?: string; pinnedFloors?: Record<string, number>;
     state?: Map<string, { highest_seen: number | null }>; cacheSeconds?: number; verifiers?: Record<string, SignatureVerifier | null> });
-  check(request: ManifestRequest): Promise<ManifestResult>;
+  check(request: ManifestRequest, opts?: { payoutProof4524?: string }): Promise<ManifestResult>;
 }
 export interface GuardOptions {
   mode?: "paid" | "free";

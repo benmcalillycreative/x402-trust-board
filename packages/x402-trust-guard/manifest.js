@@ -7,7 +7,7 @@
 // never verified.
 //
 // Every result carries two fields that must not be flattened: `binding` (the #4524 outcome, in #4524's
-// words) and `rollback` (whether the floor was checked), each with its own reason. The 38 shared vectors
+// words) and `rollback` (whether the floor was checked), each with its own reason. The 39 shared vectors
 // in test/fixtures/manifest-vectors.json pin the behavior.
 
 import { canonical } from "./receipt.js";
@@ -262,6 +262,18 @@ const BINDING = {
   absent: "absent",
 };
 
+const PROOF_4524 = new Set(["verified", "mismatch", "malformed", "absent", "unchecked"]);
+
+/**
+ * A key record the client couldn't verify never counts against the payTo (#4564, "Unverifiable key records",
+ * vectors v1.2.0): when the manifest outcome is not-checked, `binding` is the #4524 result the client got for
+ * the plain payout proof, or "unchecked" without one. Every other outcome keeps its own binding.
+ */
+export function withPayoutProof(r, payoutProof4524) {
+  if (r.outcome !== "not-checked") return r;
+  return { ...r, binding: PROOF_4524.has(payoutProof4524) ? payoutProof4524 : "unchecked" };
+}
+
 function result(outcome, { reason = null, freshness = null, rollback, rollbackReason = null, sequence = null } = {}) {
   return { outcome, reason, freshness, binding: BINDING[outcome], rollback, rollback_reason: rollbackReason, sequence };
 }
@@ -284,13 +296,15 @@ const sameAddress = (network, a, b) =>
  * @param {string|null} p.manifestText  the body at /.well-known/x402-payto-manifest.json, or null (none)
  * @param {(name: string) => string[] | Promise<string[]>} p.txt  TXT records at a name, each joined
  * @param {{highest_seen?: number|null, pinned_floor?: number|null}} [p.client]
+ * @param {string} [p.payoutProof4524]  the #4524 outcome the client got for the plain payout proof
+ *   (verified | mismatch | malformed | absent | unchecked); it becomes `binding` when the manifest can't be checked
  * @param {{verifiers?: object}} [opts]
  * @returns {Promise<{outcome, reason, freshness, binding, rollback, rollback_reason, sequence, client}>}
  *   `client` is the client state to keep: highest_seen moves up only after steps 1 to 8 pass.
  */
-export async function verifyManifest({ request, manifestText, txt, client = {} }, opts = {}) {
+export async function verifyManifest({ request, manifestText, txt, client = {}, payoutProof4524 }, opts = {}) {
   const state = { highest_seen: client.highest_seen ?? null, pinned_floor: client.pinned_floor ?? null };
-  const done = (r) => ({ ...r, client: state });
+  const done = (r) => ({ ...withPayoutProof(r, payoutProof4524), client: state });
 
   // 1. No manifest.
   if (manifestText === null || manifestText === undefined) {
@@ -398,17 +412,18 @@ export class ManifestCache {
     Object.assign(this, { f, doh, pinnedFloors, state, cacheSeconds, verifiers, results: new Map() });
   }
 
-  async check(request) {
+  /** @param {{payoutProof4524?: string}} [o]  the #4524 result for this payTo, used as binding when not-checked */
+  async check(request, { payoutProof4524 } = {}) {
     const origin = new URL(request.resource).origin;
     const key = [origin, request.network, String(request.payTo).toLowerCase(), request.asset].join("|");
     const hit = this.results.get(key);
-    if (hit && hit.until > Date.now()) return hit.result;
+    if (hit && hit.until > Date.now()) return withPayoutProof(hit.result, payoutProof4524);
     const client = { highest_seen: null, ...this.state.get(origin), pinned_floor: this.pinnedFloors[origin] ?? null };
     const result = await checkManifest(request, { client, fetch: this.f, doh: this.doh, verifiers: this.verifiers });
     this.state.set(origin, { highest_seen: result.client.highest_seen });
     this.results.set(key, { result, until: Date.now() + this.cacheSeconds * 1000 });
     if (this.results.size > 1000) this.results.delete(this.results.keys().next().value);
-    return result;
+    return withPayoutProof(result, payoutProof4524);
   }
 }
 
@@ -419,7 +434,7 @@ export class ManifestCache {
  * default). The caller keeps `client` state per origin between calls; a cold client becomes warm
  * after its first successful check.
  */
-export async function checkManifest(request, { client = {}, fetch: f = globalThis.fetch, doh = "https://cloudflare-dns.com/dns-query", ...opts } = {}) {
+export async function checkManifest(request, { client = {}, fetch: f = globalThis.fetch, doh = "https://cloudflare-dns.com/dns-query", payoutProof4524, ...opts } = {}) {
   const url = new URL(request.resource);
   let manifestText = null;
   const res = await f(url.origin + MANIFEST_PATH, { redirect: "manual", headers: { accept: "application/json" } });
@@ -428,7 +443,7 @@ export async function checkManifest(request, { client = {}, fetch: f = globalThi
     if (buf.byteLength > MAX_MANIFEST_BYTES) manifestText = "x".repeat(MAX_MANIFEST_BYTES + 1); // refused as malformed
     else manifestText = new TextDecoder("utf-8", { fatal: false }).decode(buf);
   } else if (res.status !== 404 && res.status !== 410) {
-    return { ...result("not-checked", { reason: `manifest-http-${res.status}`, rollback: "not-checked", rollbackReason: "no-manifest" }), client };
+    return { ...withPayoutProof(result("not-checked", { reason: `manifest-http-${res.status}`, rollback: "not-checked", rollbackReason: "no-manifest" }), payoutProof4524), client };
   }
   const txt = async (name) => {
     const r = await f(`${doh}?name=${encodeURIComponent(name)}&type=TXT`, { headers: { accept: "application/dns-json" } });
@@ -439,5 +454,5 @@ export async function checkManifest(request, { client = {}, fetch: f = globalThi
       return parts.length ? parts.join("") : String(a.data);
     });
   };
-  return verifyManifest({ request, manifestText, txt, client }, opts);
+  return verifyManifest({ request, manifestText, txt, client, payoutProof4524 }, opts);
 }
