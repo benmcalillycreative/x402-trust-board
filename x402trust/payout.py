@@ -303,8 +303,13 @@ def fetch_txt(name):
 
 
 def check_host(host):
-    """Look for both kinds of proof for one host. Returns (proofs, summary)."""
-    proofs, notes = [], []
+    """Look for both kinds of proof for one host. Returns (proofs, summary).
+
+    proofs is None when a DNS lookup failed (SERVFAIL, REFUSED, a timeout, an unreadable answer, a dangling
+    CNAME): that's no evidence either way, not "no DNS proof", so the file must not stand in for DNS on this
+    pass and the host keeps what was recorded before (spec 6, step 1). Only a clean NOERROR or NXDOMAIN at
+    every name lets the file count."""
+    proofs, notes, dns_failed = [], [], False
     text, problem = fetch_file(host)
     if text is not None:
         entries, problem = parse_file(text, host)
@@ -321,6 +326,7 @@ def check_host(host):
             records = fetch_txt(DNS_LABEL + name)
         except Exception as exc:
             notes.append(f"dns {name}: lookup failed ({str(exc)[:60]})")
+            dns_failed = True
             continue
         entries = parse_txt(records, name)
         if entries:
@@ -331,6 +337,9 @@ def check_host(host):
         signer, detail = check_signature(domain, address, issued, signature)
         checked.append({"source": source, "domain": domain, "address": norm_addr(address),
                         "issued": issued, "signer": signer, "detail": detail})
+    if dns_failed:
+        notes.append("DNS unchecked: kept the previous result")
+        return None, "; ".join(notes)
     return checked, "; ".join(notes)
 
 
@@ -402,6 +411,10 @@ def run(conn=None, hosts=None, log=print):
     found = 0
     with ThreadPoolExecutor(max_workers=8) as pool:
         for host, (proofs, summary) in zip(hosts, pool.map(check_host, hosts)):
+            if proofs is None:  # DNS couldn't be read: record the attempt, keep the proofs we had
+                conn.execute("INSERT OR REPLACE INTO payout_checks VALUES (?,?,?)", (host, db.now(), summary))
+                found += bool(conn.execute("SELECT 1 FROM payout_proofs WHERE host=? LIMIT 1", (host,)).fetchone())
+                continue
             save(conn, host, proofs, summary)
             found += bool(proofs)
     conn.commit()

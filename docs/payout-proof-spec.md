@@ -63,7 +63,10 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
 - A domain MAY have several records, one per address (e.g. one per network, or old and new during a
   rotation).
 - A record on `example.com` covers `example.com` and all its subdomains. Verifiers SHOULD look up the
-  resource's host and each parent up to, but not including, the registrable suffix.
+  resource's host and each parent up to, but not including, the registrable suffix, computed from the full
+  Public Suffix List (ICANN and private sections). A short hand-maintained list fails open: it misses suffixes
+  such as `co.za` or a hosting platform's domain, and the verifier then reads records on a parent the seller
+  doesn't control. (Raised by GentechLabs while implementing against a live seller.)
 - Verifiers MUST NOT accept a record on a shared-hosting parent (anything in the private section of
   the Public Suffix List, e.g. `onrender.com`, `workers.dev`, `vercel.app`), because one customer's
   record there says nothing about another's subdomain. Sellers on shared hosting use 3.2.
@@ -166,9 +169,14 @@ Given a 402 response with `payTo = P` for a resource on host `H`:
    if the domain publishes any DNS proof, only addresses in DNS count, and a well-known file entry for any
    other address is ignored. Whoever takes over the web server can rewrite that file and sign it with a
    wallet of their own; they can't change the DNS. The file is for sellers who can't publish DNS (shared
-   hosting), and verifiers should label it as the weaker level.
+   hosting), and verifiers should label it as the weaker level. "No DNS proof" means every name looked up
+   gave a clean answer with no `x402payto1` record (NOERROR with no matching record, or NXDOMAIN). Any
+   inconclusive lookup (SERVFAIL, REFUSED, a timeout, an answer that can't be parsed, a dangling CNAME) makes
+   the check `unchecked`, and MUST NOT let the file stand in for DNS: otherwise a resolver failure routes the
+   payer back to the surface DNS exists to replace. (Raised by GentechLabs, with a measurement.)
 2. If no proofs exist: proceed under the client's normal policy. Absence proves nothing.
-3. If `P` is in the proofs: proceed. Clients MAY show the level.
+3. If `P` is in the proofs: proceed. Clients MAY show the level. Compare `0x` addresses case-insensitively
+   (all 40 hex digits); compare other addresses as exact strings.
 4. If proofs exist and `P` is **not** among them: this is a **payout mismatch**. Clients SHOULD NOT pay
    without explicit confirmation. Catalogs and monitors SHOULD flag the listing.
 
@@ -210,8 +218,8 @@ there.
 
 | Outcome | When | What the client does |
 |---|---|---|
-| `verified` | A proof exists for the domain and lists `P` (level per section 5) | Pay. May show the level and the proof's `Issued` date |
-| `mismatch` | Proofs exist and `P` isn't in any of them, after the live re-check (6.1, step 3) | Don't pay without confirmation (step 4) |
+| `verified` | A proof exists for the domain and lists `P` (level per section 5), and, for a verifier that keeps history, `P` is past the hold (section 7) | Pay. May show the level and the proof's `Issued` date |
+| `mismatch` | Proofs exist and `P` isn't in any of them, after the live re-check (6.1, step 3); or, for a verifier that keeps history only, `P` is listed but still inside the hold, reported with `held` | Don't pay without confirmation (step 4) |
 | `malformed` | A `_x402-payto` record or file exists but can't be parsed or names another domain | Report it to the seller; decide as if `absent`. It never blocks on its own |
 | `absent` | No proof published | Normal policy. Not a verdict on the seller |
 | `unchecked` | The check didn't run or couldn't finish (offline, policy, DNS timeout) | Normal policy. Never reported as `absent` or `mismatch` |
@@ -281,7 +289,10 @@ Exceptions verifiers should handle:
 - Verifiers that keep history SHOULD remember the addresses a domain has proven (trust on first use, like
   SSH host keys) and hold a newly listed address for a while before it counts (Settle Watch: 72 hours),
   trusting the earlier ones meanwhile and alerting anyone watching the seller. This applies to DNS and the
-  file alike. A planned rotation passes untouched: list the new address next to the old one, wait out the
+  file alike. A quote of a held address is reported as `mismatch` with `held` (section 6.2). A client with no
+  history can't apply the hold and reports `verified` for the same address; the two answers differ because
+  one verifier knows more, not because the rules conflict, and a stateless client gets the hold by checking
+  against a monitor that keeps history. A planned rotation passes untouched: list the new address next to the old one, wait out the
   hold, switch `payTo`, then remove the old one.
 - A domain's first proof has no earlier proof to compare against, but a monitor may still have the
   addresses the endpoint quoted before it. If the first proof names an address the endpoint wasn't already

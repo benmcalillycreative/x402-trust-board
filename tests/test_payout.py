@@ -217,6 +217,29 @@ class DnsDecides(unittest.TestCase):
         flags = wallet_flags(ep, [{"quoted_pay_to": OTHER, "quoted_network": "eip155:8453"}], c)
         self.assertEqual(flags, {"payout_mismatch"}, "the attacker's self-signed file entry doesn't clear the check")
 
+    def test_failed_dns_lookup_never_lets_the_file_stand_in(self):
+        """SERVFAIL, REFUSED or a timeout is no evidence either way, not "no DNS proof": a hijacked server's file
+        must not count because the resolver had a bad day (spec 6, step 1; raised on x402#4524)."""
+        import sqlite3
+        from unittest import mock
+        conn = sqlite3.connect(":memory:")
+        conn.executescript(payout.SCHEMA)
+        conn.execute("INSERT INTO payout_proofs (host, source, domain, address, issued, signer, detail) "
+                     "VALUES ('api.example.com','dns','example.com',?, '2026-11-04','wallet','')", (ADDR,))
+        attacker_file = json.dumps({"version": 1, "domain": "api.example.com", "payTo": [{"address": OTHER}]})
+        with mock.patch.object(payout, "fetch_file", side_effect=lambda h, path=payout.WELL_KNOWN:
+                               (attacker_file, "") if path == payout.WELL_KNOWN else (None, "HTTP 404")), \
+                mock.patch.object(payout, "fetch_txt", side_effect=RuntimeError("DNS lookup failed (status 2)")):
+            proofs, summary = payout.check_host("api.example.com")
+            self.assertIsNone(proofs)
+            self.assertIn("DNS unchecked", summary)
+            payout.run(conn, hosts=["api.example.com"], log=lambda *_: None)
+        self.assertEqual(payout.load(conn)["api.example.com"], {ADDR: "dns_signed"}, "yesterday's DNS proof stands")
+        with mock.patch.object(payout, "fetch_file", return_value=(attacker_file, "")), \
+                mock.patch.object(payout, "fetch_txt", return_value=[]):  # a clean "no record" does let the file count
+            proofs, _ = payout.check_host("api.example.com")
+        self.assertEqual([p["address"] for p in proofs], [OTHER])
+
 
 from x402trust.db import SCHEMA as SCHEMA_DB  # noqa: E402
 
