@@ -224,6 +224,12 @@ there.
 | `absent` | No proof published | Normal policy. Not a verdict on the seller |
 | `unchecked` | The check didn't run or couldn't finish (offline, policy, DNS timeout) | Normal policy. Never reported as `absent` or `mismatch` |
 
+Every result also reports `history`, the verifier's mode: `none` when it had no record of the domain's
+earlier addresses to consult, `local` when it kept its own, `monitor` when it consulted a monitor's. `held` can
+only appear with `local` or `monitor`. Two verifiers may then return different outcomes for the same address
+during a hold, and a consumer comparing them can tell "the address is in a hold" from "this verifier had no
+history to consult". (Raised by septagos.)
+
 `absent` must never be treated as `mismatch`: proofs are opt-in, and blocking the sellers who haven't
 published one would stop anyone from adopting them. `unchecked` must never be reported as `verified`.
 

@@ -1,12 +1,12 @@
 // Negative self-test for the manifest vectors (x402-foundation/x402#4564): break the verifier in each of the
-// three ways the profile names, run the 39 shared vectors against the broken copy, and check that exactly the
+// four ways the reference verifiers do, run the 41 shared vectors against the broken copy, and check that exactly the
 // expected cases fail. The patches are applied to a temporary copy inside the package, removed afterwards; manifest.js itself is never changed, and
 // nothing here ships in the npm package.
 //
 //   node test/sabotage.mjs
 //
-// The expected failures match the reference verifiers' (vectors v1.2.0 changelog and verificador/resultados.txt,
-// four cases each).
+// The expected failures match the reference verifiers' (vectors v1.3.0 changelog and verificador/resultados.txt:
+// four cases each for the first three modes, two for unsupported-accuses).
 import { readFileSync, writeFileSync, mkdtempSync, copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -45,6 +45,17 @@ const SABOTAGE = {
   "unverified-record-accuses": {
     patches: [[NO_KEY, NO_KEY.replace('result("not-checked"', 'result("refused-rollback"').replace('rollback: "not-checked"', 'rollback: "refused"')]],
     expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof"],
+  },
+  // An unsupported v or alg treated as a refusal, but only when the client has a #4524 result to override, so the
+  // plain unknown-alg and unknown-version vectors can't catch it (vectors v1.3.0, AMBIGUEDADES.md C3).
+  "unsupported-accuses": {
+    patches: [
+      ['return done(result("not-checked", { reason: "unsupported-version", rollback: "not-checked", rollbackReason: "unsupported-version" }));',
+        'return done(payoutProof4524 != null ? result("refused-rollback", { reason: "unsupported-version", rollback: "refused", rollbackReason: "unsupported-version" }) : result("not-checked", { reason: "unsupported-version", rollback: "not-checked", rollbackReason: "unsupported-version" }));'],
+      ['return done(result("not-checked", { reason: "unsupported-alg", rollback: "not-checked", rollbackReason: "unsupported-alg" }));',
+        'return done(payoutProof4524 != null ? result("refused-rollback", { reason: "unsupported-alg", rollback: "refused", rollbackReason: "unsupported-alg" }) : result("not-checked", { reason: "unsupported-alg", rollback: "not-checked", rollbackReason: "unsupported-alg" }));'],
+    ],
+    expect: ["unknown-alg-with-valid-4524-proof", "unknown-version-with-valid-4524-proof"],
   },
 };
 
