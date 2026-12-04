@@ -7,8 +7,8 @@
 // never verified.
 //
 // Every result carries two fields that must not be flattened: `binding` (the #4524 outcome, in #4524's
-// words) and `rollback` (whether the floor was checked), each with its own reason. The 39 shared vectors
-// in test/fixtures/manifest-vectors.json pin the behavior.
+// words) and `rollback` (whether the floor was checked), each with its own reason. The shared vectors in
+// test/fixtures/manifest-vectors.json pin the behavior.
 
 import { canonical } from "./receipt.js";
 
@@ -20,6 +20,14 @@ const enc = new TextEncoder();
 
 // ---------------------------------------------------------------- strict JSON
 
+/** A number the format doesn't allow (fraction, exponent, negative, unsafe). Parsing keeps going, so a
+ *  document with an unsupported `v` still reads as not-checked; the v1 schema then refuses it. */
+class BadNumber {
+  constructor(lexeme) {
+    this.lexeme = lexeme;
+  }
+}
+
 class Refused extends Error {
   constructor(reason) {
     super(reason);
@@ -28,9 +36,9 @@ class Refused extends Error {
 }
 
 /**
- * RFC 8259 + I-JSON, stricter than JSON.parse: duplicate member names, lone surrogates and any number
- * with a fraction or exponent are refused, so two conforming verifiers can't read one document two ways.
- * Throws Refused("invalid-json" | "duplicate-key" | "schema").
+ * RFC 8259 + I-JSON, stricter than JSON.parse: duplicate member names and lone surrogates are refused, so
+ * two conforming verifiers can't read one document two ways. A number that isn't an integer in 0..2^53-1
+ * comes back as a BadNumber, which the v1 schema refuses. Throws Refused("invalid-json" | "duplicate-key").
  */
 export function parseStrict(text) {
   let i = 0;
@@ -82,10 +90,9 @@ export function parseStrict(text) {
     const m = /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/.exec(text.slice(i));
     if (!m) fail();
     i += m[0].length;
-    if (m[2] || m[3]) fail("schema"); // well-formed JSON, but the format allows integer tokens only
-    const v = Number(m[0]);
-    if (!Number.isSafeInteger(v)) fail("schema");
-    return v;
+    // Well-formed JSON, but the format allows only integer tokens in 0..2^53-1.
+    if (!/^(0|[1-9][0-9]*)$/.test(m[0]) || !Number.isSafeInteger(Number(m[0]))) return new BadNumber(m[0]);
+    return Number(m[0]);
   }
 
   function value() {
@@ -143,63 +150,87 @@ export function parseStrict(text) {
 
 // ---------------------------------------------------------------- schema
 
-const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-const isStr = (v) => typeof v === "string" && v.length > 0;
-const RFC3339_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
-const B64URL = /^[A-Za-z0-9_-]+$/;
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v) && !(v instanceof BadNumber);
+const isStr = (v) => typeof v === "string";
+const isInt = (v) => Number.isSafeInteger(v) && v >= 0 && v <= MAX_SEQUENCE;
+const CAIP2 = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/;
+// RFC 3339 UTC: an optional 1-9 digit fraction, ASCII digits, a real calendar date, second 00-60.
+const RFC3339_UTC = /^([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]{1,9})?Z$/;
+
+function isRfc3339Utc(s) {
+  const m = RFC3339_UTC.exec(s);
+  if (!m) return false;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= days && h <= 23 && mi <= 59 && se <= 60;
+}
+
+/** Every number anywhere in the document is an integer in 0..2^53-1 (unknown members included). */
+const allNumbersInt = (v) =>
+  v instanceof BadNumber ? false
+    : Array.isArray(v) ? v.every(allNumbersInt)
+      : isObj(v) ? Object.values(v).every(allNumbersInt)
+        : true;
 
 function checkSchema(m) {
   const ok =
-    isObj(m) &&
-    Number.isSafeInteger(m.v) &&
+    isObj(m) && allNumbersInt(m) &&
+    isInt(m.v) &&
     isStr(m.origin) &&
-    Number.isSafeInteger(m.sequence) && m.sequence >= 0 && m.sequence <= MAX_SEQUENCE &&
-    typeof m.issued_at === "string" && RFC3339_UTC.test(m.issued_at) &&
+    isInt(m.sequence) &&
+    isStr(m.issued_at) && isRfc3339Utc(m.issued_at) &&
     typeof m.complete === "boolean" &&
     Array.isArray(m.entries) && m.entries.length >= 1 && m.entries.length <= 256 &&
-    m.entries.every((e) => isObj(e) && isStr(e.network) && isStr(e.address) &&
+    m.entries.every((e) => isObj(e) && isStr(e.network) && CAIP2.test(e.network) &&
+      isStr(e.address) && e.address.length >= 1 && e.address.length <= 128 &&
       (e.asset === undefined || isStr(e.asset)) && (e.wallet_sig === undefined || isStr(e.wallet_sig))) &&
     isStr(m.alg) &&
     isStr(m.kid) &&
-    (m.pub === undefined || (isStr(m.pub) && B64URL.test(m.pub))) &&
-    isStr(m.sig) && B64URL.test(m.sig);
+    (m.pub === undefined || isStr(m.pub)) &&
+    isStr(m.sig);
   if (!ok) throw new Refused("schema");
 }
 
 // ---------------------------------------------------------------- key record
 
-/** One TXT record at `kid` -> { alg, k?, h?, min? }, or null when it isn't a usable x402key1 record. */
+// tag-spec = *WSP tag-name *WSP "=" *WSP tag-value *WSP; tags separated by ";", one optional trailing ";".
+const TAG_SPEC = /^[ \t]*([A-Za-z][A-Za-z0-9_]*)[ \t]*=[ \t]*((?:[\x21-\x3a\x3c-\x7e]+(?:[ \t]+[\x21-\x3a\x3c-\x7e]+)*)?)[ \t]*$/;
+
+/**
+ * One TXT record at `kid` -> { alg, k?, h?, min? }, or null when it isn't a valid x402key1 record (the ABNF in
+ * #4564, "Key discovery"). Tag names are case-insensitive, a repeated tag invalidates the record, and `v=` may
+ * appear anywhere. `k=` and `h=` are not decoded here: a key that doesn't decode is refused at step 7.
+ */
 export function parseKeyRecord(text) {
-  const f = {};
-  for (const part of String(text).split(";")) {
-    const at = part.indexOf("=");
-    if (at <= 0) continue;
-    const key = part.slice(0, at).trim().toLowerCase();
-    if (key in f) return null;
-    f[key] = part.slice(at + 1).trim();
+  const parts = String(text).split(";");
+  if (parts.length > 1 && /^[ \t]*$/.test(parts[parts.length - 1])) parts.pop();
+  const f = Object.create(null);
+  for (const part of parts) {
+    const t = TAG_SPEC.exec(part);
+    if (!t) return null;
+    const name = t[1].toLowerCase();
+    if (name in f) return null;
+    f[name] = t[2];
   }
-  if (f.v !== "x402key1" || !f.alg) return null;
-  if (f.use !== undefined && !f.use.split(",").map((s) => s.trim().toLowerCase()).includes("payto")) return null;
+  if (f.v !== "x402key1" || !f.alg || (f.k === undefined) === (f.h === undefined)) return null;
+  if (f.use !== undefined && !f.use.split(",").map((s) => s.replace(/^[ \t]+|[ \t]+$/g, "")).includes("payto")) return null;
+  if (f.min !== undefined && !(/^(0|[1-9][0-9]*)$/.test(f.min) && Number.isSafeInteger(Number(f.min)))) return null;
   const rec = { alg: f.alg };
-  if (f.k !== undefined && f.h !== undefined) return null;
-  if (f.k !== undefined) {
-    if (!B64URL.test(f.k)) return null;
-    rec.k = f.k;
-  } else if (f.h !== undefined) {
-    const m = /^sha256:([0-9a-fA-F]{64})$/.exec(f.h);
-    if (!m) return null;
-    rec.h = m[1].toLowerCase();
-  } else return null;
-  if (f.min !== undefined) {
-    if (!/^(0|[1-9][0-9]*)$/.test(f.min) || !Number.isSafeInteger(Number(f.min))) return null;
-    rec.min = Number(f.min);
-  }
+  if (f.k !== undefined) rec.k = f.k;
+  else rec.h = f.h;
+  if (f.min !== undefined) rec.min = Number(f.min);
   return rec;
 }
 
 // ---------------------------------------------------------------- signatures
 
-const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+/** base64url without padding -> bytes, or null when the text isn't in that alphabet. */
+const fromB64u = (s) => {
+  if (typeof s !== "string" || !/^[A-Za-z0-9_-]*$/.test(s) || s.length % 4 === 1) return null;
+  return Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+};
+const KEY_BYTES = { Ed25519: 32, "ML-DSA-65": 1952 };
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 let mldsa; // undefined: not looked for yet; null: not installed
@@ -251,6 +282,7 @@ async function verifierFor(alg, opts) {
 
 const BINDING = {
   verified: "verified",
+  "binding-mismatch": "mismatch",
   "not-checked-cold-floor": "verified",
   "refused-rollback": "mismatch",
   excluded: "mismatch",
@@ -265,13 +297,25 @@ const BINDING = {
 const PROOF_4524 = new Set(["verified", "mismatch", "malformed", "absent", "unchecked"]);
 
 /**
- * A key record the client couldn't verify never counts against the payTo (#4564, "Unverifiable key records",
- * vectors v1.2.0): when the manifest outcome is not-checked, `binding` is the #4524 result the client got for
- * the plain payout proof, or "unchecked" without one. Every other outcome keeps its own binding.
+ * Combining with #4524 (#4564 "Combining with #4524", vectors v1.4.0), given the #4524 result the client got for
+ * the plain payout proof:
+ *   1. a #4524 mismatch is never lifted; over a manifest that verified, the outcome becomes binding-mismatch;
+ *   2. only refused-rollback and excluded add a mismatch;
+ *   3. verified and not-checked-cold-floor give verified;
+ *   4. everything else passes the #4524 result through.
+ * Without a #4524 result, each outcome keeps the table's binding. A key record the client couldn't verify
+ * therefore never counts against the payTo, and a refused manifest never lifts a #4524 mismatch.
  */
 export function withPayoutProof(r, payoutProof4524) {
-  if (r.outcome !== "not-checked") return r;
-  return { ...r, binding: PROOF_4524.has(payoutProof4524) ? payoutProof4524 : "unchecked" };
+  if (!PROOF_4524.has(payoutProof4524)) return r;
+  const signedOk = r.outcome === "verified" || r.outcome === "not-checked-cold-floor";
+  if (payoutProof4524 === "mismatch") {
+    return { ...r, outcome: signedOk ? "binding-mismatch" : r.outcome, binding: "mismatch" };
+  }
+  if (r.outcome === "refused-rollback" || r.outcome === "excluded" || r.outcome === "binding-mismatch") {
+    return { ...r, binding: "mismatch" };
+  }
+  return { ...r, binding: signedOk ? "verified" : payoutProof4524 };
 }
 
 function result(outcome, { reason = null, freshness = null, rollback, rollbackReason = null, sequence = null } = {}) {
@@ -297,7 +341,7 @@ const sameAddress = (network, a, b) =>
  * @param {(name: string) => string[] | Promise<string[]>} p.txt  TXT records at a name, each joined
  * @param {{highest_seen?: number|null, pinned_floor?: number|null}} [p.client]
  * @param {string} [p.payoutProof4524]  the #4524 outcome the client got for the plain payout proof
- *   (verified | mismatch | malformed | absent | unchecked); it becomes `binding` when the manifest can't be checked
+ *   (verified | mismatch | malformed | absent | unchecked), combined into `binding` (see withPayoutProof)
  * @param {{verifiers?: object}} [opts]
  * @returns {Promise<{outcome, reason, freshness, binding, rollback, rollback_reason, sequence, client}>}
  *   `client` is the client state to keep: highest_seen moves up only after steps 1 to 8 pass.
@@ -310,17 +354,18 @@ export async function verifyManifest({ request, manifestText, txt, client = {}, 
   if (manifestText === null || manifestText === undefined) {
     return done(result("absent", { rollback: "not-checked", rollbackReason: "no-manifest" }));
   }
-  // 2. Strict parse and schema.
+  // 2. Size (before parsing), strict JSON, an object with an integer v. 3. Version. Then the v1 schema, so a
+  //    future version that renames v1 fields reads not-checked, like a 404, never refused-malformed.
   let m;
   try {
-    if (enc.encode(manifestText).length > MAX_MANIFEST_BYTES) throw new Refused("schema");
+    if (enc.encode(manifestText).length > MAX_MANIFEST_BYTES) throw new Refused("too-large");
     m = parseStrict(manifestText);
-    checkSchema(m);
+    if (!isObj(m) || !isInt(m.v)) throw new Refused("schema");
+    if (m.v === 1) checkSchema(m);
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
     return done(result("refused-malformed", { reason: e.reason, rollback: "not-checked", rollbackReason: "malformed" }));
   }
-  // 3. Version.
   if (m.v !== 1) {
     return done(result("not-checked", { reason: "unsupported-version", rollback: "not-checked", rollbackReason: "unsupported-version" }));
   }
@@ -334,10 +379,11 @@ export async function verifyManifest({ request, manifestText, txt, client = {}, 
   if (m.origin !== url.origin) {
     return done(result("refused-origin", { reason: "origin-mismatch", rollback: "not-checked", rollbackReason: "origin-not-verified" }));
   }
+  // The selector is one label of [a-z0-9_-]{1,63} after ASCII lowercasing (never Unicode lowercasing), matched
+  // as a whole string; no trailing dot on kid.
   const suffix = `._x402key.${url.hostname.toLowerCase()}`;
-  const kid = m.kid.toLowerCase().replace(/\.$/, "");
-  const selector = kid.endsWith(suffix) ? kid.slice(0, -suffix.length) : "";
-  if (!selector || selector.includes(".")) {
+  const kid = m.kid.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  if (!kid.endsWith(suffix) || !/^[a-z0-9_-]{1,63}$/.test(kid.slice(0, -suffix.length))) {
     return done(result("refused-origin", { reason: "kid-outside-origin", rollback: "not-checked", rollbackReason: "origin-not-verified" }));
   }
   // 5. Algorithm.
@@ -354,19 +400,21 @@ export async function verifyManifest({ request, manifestText, txt, client = {}, 
   const rec = records[0];
   const sigFail = (reason) =>
     done(result("refused-signature", { reason, rollback: "not-checked", rollbackReason: "signature-not-verified" }));
-  // 7. Key and signature.
+  // 7. In order: alg, then the key (key-hash-mismatch / bad-key), then the signature.
   if (rec.alg !== m.alg) return sigFail("alg-mismatch");
   let pub;
-  if (rec.k) {
+  if (rec.k !== undefined) {
     pub = fromB64u(rec.k);
   } else {
-    if (!m.pub) return sigFail("key-hash-mismatch");
+    if (!rec.h.startsWith("sha256:") || m.pub === undefined) return sigFail("key-hash-mismatch");
     pub = fromB64u(m.pub);
-    if (hex(await crypto.subtle.digest("SHA-256", pub)) !== rec.h) return sigFail("key-hash-mismatch");
+    if (!pub || hex(await crypto.subtle.digest("SHA-256", pub)) !== rec.h.slice(7).toLowerCase()) return sigFail("key-hash-mismatch");
   }
+  if (!pub || (Object.hasOwn(KEY_BYTES, m.alg) && pub.length !== KEY_BYTES[m.alg])) return sigFail("bad-key");
   const { sig, ...unsigned } = m;
   const signed = enc.encode(SIGNING_PREFIX + canonical(unsigned));
-  if (!(await verify(fromB64u(sig), signed, pub))) return sigFail("bad-signature");
+  const sigBytes = fromB64u(sig);
+  if (!sigBytes || !(await verify(sigBytes, signed, pub))) return sigFail("bad-signature");
   // 8. Rollback, in this order.
   const refuse = (why) =>
     done(result("refused-rollback", { reason: why, rollback: "refused", rollbackReason: why, sequence: m.sequence }));

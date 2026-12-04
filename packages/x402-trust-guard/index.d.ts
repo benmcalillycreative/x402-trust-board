@@ -22,7 +22,7 @@ export interface CheckResult {
   /** With `manifests: true`: the signed payout manifest check (x402-foundation/x402#4564). */
   manifest?: ManifestResult;
 }
-export type ManifestOutcome = "verified" | "not-checked-cold-floor" | "refused-rollback" | "excluded" | "not-listed"
+export type ManifestOutcome = "verified" | "binding-mismatch" | "not-checked-cold-floor" | "refused-rollback" | "excluded" | "not-listed"
   | "refused-signature" | "refused-origin" | "refused-malformed" | "not-checked" | "absent";
 /** Two fields that must not be flattened: `binding` in #4524's words, and whether the sequence floor was checked. */
 export interface ManifestResult {
@@ -40,7 +40,7 @@ export interface ManifestRequest { resource: string; network: string; payTo: str
 export type SignatureVerifier = (sig: Uint8Array, msg: Uint8Array, pub: Uint8Array) => boolean | Promise<boolean>;
 export declare function verifyManifest(
   p: { request: ManifestRequest; manifestText: string | null; txt: (name: string) => string[] | Promise<string[]>; client?: Partial<ManifestClient>;
-    /** The #4524 result for the plain payout proof; becomes `binding` when the manifest is not-checked. */
+    /** The #4524 result for the plain payout proof, combined into `binding` (a #4524 mismatch is never lifted). */
     payoutProof4524?: "verified" | "mismatch" | "malformed" | "absent" | "unchecked" },
   opts?: { verifiers?: Record<string, SignatureVerifier | null> },
 ): Promise<ManifestResult>;

@@ -46,8 +46,9 @@ for (const v of doc.vectors) {
 
 test("strict parser refuses what JSON.parse lets through", () => {
   assert.throws(() => parseStrict('{"a":1,"a":2}'), { reason: "duplicate-key" });
-  assert.throws(() => parseStrict('{"a":7.0}'), { reason: "schema" });
-  assert.throws(() => parseStrict('{"a":7e0}'), { reason: "schema" });
+  // Well-formed JSON numbers the format doesn't allow parse to a non-number, which the v1 schema refuses
+  // (a document with an unsupported v still reads as not-checked, vectors v1.4.0 C1).
+  for (const n of ["7.0", "7e0", "-1", "-0", "9007199254740992"]) assert.notEqual(typeof parseStrict(`{"a":${n}}`).a, "number");
   assert.throws(() => parseStrict('{"a":"\\ud800"}'), { reason: "invalid-json" });
   assert.throws(() => parseStrict('{"a":1} x'), { reason: "invalid-json" });
   assert.deepEqual(parseStrict(' {"__proto__":{"x":1},"b":[true,null,"\\u00e9"]} ').__proto__, { x: 1 });

@@ -143,15 +143,20 @@ withTrustGuard(client, { manifests: true });
 The guard reads `/.well-known/x402-payto-manifest.json` and the key record at its `kid`, and blocks only two
 results: `refused-rollback` (older than a floor) and `excluded` (a complete manifest that doesn't list the
 address). Everything it can't check falls back to the rest of the guard, and a key record it can't verify never counts
-against the address: the result is `not-checked`, with `binding` taken from the seller's plain DNS payout proof.
+against the address. `binding` combines the manifest with the seller's plain DNS payout proof: a DNS mismatch is never
+lifted (over a manifest that verified, the outcome is `binding-mismatch`), only a refusal or an exclusion adds one,
+and anything the manifest can't settle passes the DNS result through.
 Each result reports two fields,
 `binding` and `rollback`, and a first-time ("cold") client whose only floor is DNS gets
-`not-checked-cold-floor`, never `verified`. The highest sequence seen is kept in memory; pass `manifestState`
-(a Map you keep) to carry it across restarts, or `pinnedFloors` for origins whose sequence you know already.
+`not-checked-cold-floor`, never `verified`. The highest sequence seen is keyed by the origin of the fetched URL
+and kept in memory, so a restarted process is a cold client. Pass `manifestState` (a Map-like store you persist,
+scoped to the account that signs payments and shared by every replica that signs for it) to keep the floor across
+restarts, or `pinnedFloors` for origins whose sequence you know already. Nothing lowers or clears it.
 
 Ed25519 manifests work out of the box. ML-DSA-65 needs `@noble/post-quantum` installed; without it they read
 `not-checked`, never refused. `verifyManifest` is exported for checking a manifest you already have. It passes
-all 39 shared vectors ([johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors) v1.2.0).
+all 41 shared vectors of [johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors)
+v1.3.0, and all 79 of the proposed v1.4.0.
 
 ## Signed receipts (paid mode)
 
