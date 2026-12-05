@@ -32,11 +32,11 @@ import os
 import sys
 import time
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, failures, crawl_l402, monthly, notes, payout, paywall, plans, probe, teppi,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, facilitators, failures, crawl_l402, monthly, notes, payout, paywall, plans, probe, teppi,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
-MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures"]
+MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures", "facilitators"]
 
 
 def status(conn):
@@ -93,6 +93,11 @@ def manage(args):
     elif args.command == "watchers":
         for w in alerts.load_watchers():
             print(f"{w['added']}  {w['email']:<32} {w['match']}  {w.get('name', '')}")
+    elif args.command == "facilitators":  # private: facilitator settlement wallets, never published
+        conn = db.connect()
+        if a and a[0] == "scan":
+            facilitators.run(conn, force=True)
+        print(facilitators.summary(conn, days=args.days))
     elif args.command == "test-email":
         if not a:
             print("Usage: test-email EMAIL")
@@ -205,6 +210,11 @@ def main(argv=None):
                 chain_sol.run(conn)
             except Exception as exc:
                 print(f"Solana payment check failed: {exc}", file=sys.stderr)
+    if args.command == "run" and config.FACILITATORS_ENABLED and not late("facilitator wallets"):
+        try:
+            facilitators.run(conn)  # once a day; collected for later, read by nothing on the board
+        except Exception as exc:
+            print(f"Facilitator snapshot failed: {exc}", file=sys.stderr)
     if args.command in ("score", "run"):
         score.run(conn)
     if args.command in ("report", "run"):

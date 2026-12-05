@@ -1,0 +1,243 @@
+{
+ "source": "Merit-Systems/x402scan packages/external/facilitators @ 306ec17, Base addresses not marked deprecated",
+ "read": "2026-12-04",
+ "facilitators": {
+  "402104": {
+   "name": "402104",
+   "base": [
+    "0x73b2b8df52fbe7c40fe78db52e3dffdd5db5ad07"
+   ]
+  },
+  "anyspend": {
+   "name": "AnySpend",
+   "base": [
+    "0x179761d9eed0f0d1599330cc94b0926e68ae87f1"
+   ]
+  },
+  "aurracloud": {
+   "name": "AurraCloud",
+   "base": [
+    "0x222c4367a2950f3b53af260e111fc3060b0983ff",
+    "0xb70c4fe126de09bd292fe3d1e40c6d264ca6a52a",
+    "0xd348e724e0ef36291a28dfeccf692399b0e179f8"
+   ]
+  },
+  "bitrefill": {
+   "name": "Bitrefill",
+   "base": [
+    "0x15e2e2da7539ef1f652aa3c1d6142a535aa3d7ea"
+   ]
+  },
+  "brave": {
+   "name": "Brave",
+   "base": [
+    "0x82732c476121d9bd71b638dc0153397ad822e5a1"
+   ]
+  },
+  "cascade": {
+   "name": "Cascade",
+   "base": [
+    "0x2bb201f1bb056eb738718bd7a3ad1bef24b883bb"
+   ]
+  },
+  "codenut": {
+   "name": "CodeNut",
+   "base": [
+    "0x8d8fa42584a727488eeb0e29405ad794a105bb9b",
+    "0x87af99356d774312b73018b3b6562e1ae0e018c9",
+    "0x65058cf664d0d07f68b663b0d4b4f12a5e331a38",
+    "0x88e13d4c764a6c840ce722a0a3765f55a85b327e"
+   ]
+  },
+  "coinbase": {
+   "name": "Coinbase",
+   "base": [
+    "0x8f5cb67b49555e614892b7233cfddebfb746e531",
+    "0x67b9ce703d9ce658d7c4ac3c289cea112fe662af",
+    "0x68a96f41ff1e9f2e7b591a931a4ad224e7c07863",
+    "0x97acce27d5069544480bde0f04d9f47d7422a016",
+    "0xa32ccda98ba7529705a059bd2d213da8de10d101",
+    "0x2a89407a98a0732b7fd578c4e156b7166540eb5a",
+    "0xe72f0af4cf41356d433723547f1412ca27fbb1b8",
+    "0xca5e87f82b3fa093800e6ad67d621a427d79c70d",
+    "0x4c934c63c786157fefd990945b25ea60a0fb0205",
+    "0x64cc42b1ce598e3abcfbb64df4688521ddbf1f0a",
+    "0xe74817f4cdc15844314812b2271276e64e890fae",
+    "0x625d8a65134079f8faaac39a7947c73d93c6ac39",
+    "0x14fda13953fc30428938e6bf950d036e77214e52",
+    "0x68efafe862d89ce66dd3d7b07d5a3747a0871164",
+    "0x59b7ebc67a3d627fabaf06768c818638452ae704",
+    "0x42dd53906b49c202e8e934b059dc019e04634b00",
+    "0xb87e1a2cc2b4643f2892768e80e41167f17c5860",
+    "0x8cda367232d78c067116e3260da881d2da8ffa39",
+    "0x93f6601151ccb08f333ab4b1cccfb1e188c0be44",
+    "0x772003a2e9c2ccc8af956870a37a66f64f8cec38"
+   ]
+  },
+  "corbits": {
+   "name": "Corbits",
+   "base": [
+    "0x06f0bfd2c8f36674df5cde852c1eed8025c268c9"
+   ]
+  },
+  "daydreams": {
+   "name": "Daydreams",
+   "base": [
+    "0x279e08f711182c79ba6d09669127a426228a4653",
+    "0x1363c7ff51ccce10258a7f7bddd63baab6aaf678"
+   ]
+  },
+  "dexter": {
+   "name": "Dexter",
+   "base": [
+    "0x402feee072d655b85e08f1751af9ddbcd249521f"
+   ]
+  },
+  "fluxa": {
+   "name": "FluxA",
+   "base": [
+    "0x7f72a02c682e908d46a5677fe937cdb612d94a3b",
+    "0xc67b555b4a9d340ed7c5d87743163c31a75f2254",
+    "0xaa0df01e4d11decf2ad2c459c81d3a495e4f1925",
+    "0xb5d25e1fa0718bf3e1bf698f96791d4e93632ec8",
+    "0x24d4f332d8e886fc005bb4a103bad21d9ebc2b7f",
+    "0xd2f74a14522d40e4a1d7fbb62aa97ce99fa1a7e5"
+   ]
+  },
+  "heurist": {
+   "name": "Heurist",
+   "base": [
+    "0xb578b7db22581507d62bdbeb85e06acd1be09e11",
+    "0x021cc47adeca6673def958e324ca38023b80a5be",
+    "0x3f61093f61817b29d9556d3b092e67746af8cdfd",
+    "0x290d8b8edcafb25042725cb9e78bcac36b8865f8",
+    "0x612d72dc8402bba997c61aa82ce718ea23b2df5d",
+    "0x1fc230ee3c13d0d520d49360a967dbd1555c8326",
+    "0x48ab4b0af4ddc2f666a3fcc43666c793889787a3",
+    "0xd97c12726dcf994797c981d31cfb243d231189fb"
+   ]
+  },
+  "mrdn": {
+   "name": "Meridian",
+   "base": [
+    "0x3210d7b21bfe1083c9dddbe17e8f947c9029a584"
+   ]
+  },
+  "mogami": {
+   "name": "Mogami",
+   "base": [
+    "0xfe0920a0a7f0f8a1ec689146c30c3bbef439bf8a"
+   ]
+  },
+  "obol": {
+   "name": "Obol",
+   "base": [
+    "0xd744494e28b01073514ebc89987b305001ed257a"
+   ]
+  },
+  "openfacilitator": {
+   "name": "OpenFacilitator",
+   "base": [
+    "0x7c766f5fd9ab3dc09acad5ecfacc99c4781efe29"
+   ]
+  },
+  "openmid": {
+   "name": "Openmid",
+   "base": [
+    "0x16e47d275198ed65916a560bab4af6330c36ae09"
+   ]
+  },
+  "openx402": {
+   "name": "OpenX402",
+   "base": [
+    "0x97316fa4730bc7d3b295234f8e4d04a0a4c093e8"
+   ]
+  },
+  "payAI": {
+   "name": "PayAI",
+   "base": [
+    "0xc6699d2aada6c36dfea5c248dd70f9cb0235cb63",
+    "0xb2bd29925cbbcea7628279c91945ca5b98bf371b",
+    "0xb8f41cb13b1f213da1e94e1b742ec1323235c48f"
+   ]
+  },
+  "polymer": {
+   "name": "Polymer",
+   "base": [
+    "0x66c40946b0dffd04be467e18309857307ecd37cb"
+   ]
+  },
+  "primer": {
+   "name": "Primer",
+   "base": [
+    "0x37dfb4033d5dd98fd335f24d0d42e8fe68d587d6"
+   ]
+  },
+  "questflow": {
+   "name": "Questflow",
+   "base": [
+    "0x724efafb051f17ae824afcdf3c0368ae312da264",
+    "0xa9a54ef09fc8b86bc747cec6ef8d6e81c38c6180",
+    "0x4638bc811c93bf5e60deed32325e93505f681576",
+    "0xd7d91a42dfadd906c5b9ccde7226d28251e4cd0f",
+    "0x4544b535938b67d2a410a98a7e3b0f8f68921ca7",
+    "0x59e8014a3b884392fbb679fe461da07b18c1ff81",
+    "0xe6123e6b389751c5f7e9349f3d626b105c1fe618",
+    "0xf70e7cb30b132fab2a0a5e80d41861aa133ea21b",
+    "0x90da501fdbec74bb0549100967eb221fed79c99b",
+    "0xce7819f0b0b871733c933d1f486533bab95ec47b"
+   ]
+  },
+  "relai": {
+   "name": "RelAI",
+   "base": [
+    "0x1892f72fdb3a966b2ad8595aa5f7741ef72d6085"
+   ]
+  },
+  "thirdweb": {
+   "name": "Thirdweb",
+   "base": [
+    "0x80c08de1a05df2bd633cf520754e40fde3c794d3"
+   ]
+  },
+  "treasure": {
+   "name": "Treasure",
+   "base": [
+    "0xe07e9cbf9a55d02e3ac356ed4706353d98c5a618"
+   ]
+  },
+  "ultravioletadao": {
+   "name": "Ultravioleta DAO",
+   "base": [
+    "0x103040545ac5031a11e8c03dd11324c7333a13c7"
+   ]
+  },
+  "virtuals": {
+   "name": "Virtuals Protocol",
+   "base": [
+    "0x80735b3f7808e2e229ace880dbe85e80115631ca"
+   ]
+  },
+  "x402jobs": {
+   "name": "x402 Jobs",
+   "base": [
+    "0x51fec16843e49b99aaf9814e525aee1756e66a62"
+   ]
+  },
+  "x402rs": {
+   "name": "X402rs",
+   "base": [
+    "0x97d38aa5de015245dcca76305b53abe6da25f6a5",
+    "0x0168f80e035ea68b191faf9bfc12778c87d92008",
+    "0x5e437bee4321db862ac57085ea5eb97199c0ccc5",
+    "0xc19829b32324f116ee7f80d193f99e445968499a"
+   ]
+  },
+  "xecho": {
+   "name": "xEcho",
+   "base": [
+    "0x3be45f576696a2fd5a93c1330cd19f1607ab311d"
+   ]
+  }
+ }
+}

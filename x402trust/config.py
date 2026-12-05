@@ -109,6 +109,8 @@ CIRCLE_CATALOG_URL = os.environ.get(
 # On-chain payment counting (see chain.py): USDC transfers to sellers' Base addresses.
 # A free public RPC works but is slow; an Alchemy/QuickNode Base URL in X402T_BASE_RPC_URL is faster.
 CHAIN_ENABLED = os.environ.get("X402T_CHAIN", "1") == "1"
+# Daily private snapshot of facilitator settlement wallets (balance, nonce, reverted transactions).
+FACILITATORS_ENABLED = os.environ.get("X402T_FACILITATORS", "1") == "1"
 CHAIN_WINDOW_DAYS = int(os.environ.get("X402T_CHAIN_WINDOW_DAYS", "30"))
 CHAIN_BLOCK_STEP = int(os.environ.get("X402T_CHAIN_BLOCK_STEP", "5000"))
 CHAIN_GROUP = int(os.environ.get("X402T_CHAIN_GROUP", "200"))
