@@ -285,6 +285,11 @@ def wallet_flags(ep, healthy, ctx):
     latest = quotes[-1]
     if any(matches) and not matches[-1] and latest not in ctx.wallet_domains:
         return {"wallet_switched"}
+    # Every unlisted quote came before the listed one took over: the endpoint moved wallets and the
+    # listing followed. The Bazaar re-indexes from the live 402, so a listing that follows is no proof
+    # the move was the seller's; it stays a warning until a payout proof names the new address.
+    if matches[-1] and all(matches[matches.index(True):]):
+        return {"payout_changed"}
     if known_anywhere:
         return {"shared_wallet"}
     return {"unlisted_wallet"}

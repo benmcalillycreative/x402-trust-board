@@ -108,6 +108,34 @@ class NetworkChange(unittest.TestCase):
         self.assertEqual(wallet_flags(self.ep("eip155:8453"), probes, self.ctx()), {"wallet_switched"})
 
 
+class ListingFollowedTheMove(NetworkChange):
+    """The endpoint moved wallets and the Bazaar re-indexed to the new one (seen on www.retcg.xyz, Dec 2026)."""
+
+    def ep_now_listing_new(self):
+        import json
+        return {"catalog_json": json.dumps({"accepts": [{
+            "scheme": "exact", "network": "eip155:8453", "amount": "1000", "payTo": self.NEW,
+            "asset": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"}]}),
+            "resource": "https://api.example.com/x", "host": "api.example.com"}
+
+    def ctx_new(self):
+        c = Context.__new__(Context)
+        c.wallet_domains = defaultdict(set, {self.NEW: {"example.com"}})
+        c.rotating_hosts = set()
+        return c
+
+    def test_old_quotes_then_the_now_listed_wallet_is_a_payout_change(self):
+        from x402trust.score import wallet_flags
+        probes = [self.probe("eip155:8453", self.OLD)] * 3 + [self.probe("eip155:8453", self.NEW)] * 2
+        self.assertEqual(wallet_flags(self.ep_now_listing_new(), probes, self.ctx_new()), {"payout_changed"})
+
+    def test_a_detour_away_from_the_listed_wallet_stays_unlisted(self):
+        from x402trust.score import wallet_flags
+        probes = [self.probe("eip155:8453", self.NEW), self.probe("eip155:8453", self.OLD),
+                  self.probe("eip155:8453", self.NEW)]
+        self.assertEqual(wallet_flags(self.ep_now_listing_new(), probes, self.ctx_new()), {"unlisted_wallet"})
+
+
 class LiveListingTestPayment(NetworkChange):
     def test_mainnet_listing_asking_testnet_is_a_warning(self):
         from x402trust.score import wallet_flags, severity
