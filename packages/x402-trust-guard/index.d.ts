@@ -120,15 +120,20 @@ export declare function reusePaymentOnRetry<T extends { createPaymentPayload: (p
 export declare const USDC: Record<string, string>;
 export interface PurchaseExpectation {
   /** What the next purchase should look like. Fields left out aren't checked. */
-  next(e?: { url?: string; maxAmount?: string | number | bigint; payTo?: string }): void;
+  next(e?: { url?: string; maxAmount?: string | number | bigint; budget?: string | number | bigint; payTo?: string }): void;
   /** Back to the standing rules only. */
   clear(): void;
-  readonly current: { host: string | null; proto: string | null; max: bigint | null; payTo: string | null } | null;
+  readonly current: { host: string | null; proto: string | null; max: bigint | null; payTo: string | null; budget: bigint | null } | null;
+  /** Signed for since next(), in the asset's base units. */
+  readonly spent: bigint;
 }
+/** OFAC SDN EVM addresses bundled with this release (lower case), and the date of that copy. */
+export declare const OFAC_EVM: ReadonlySet<string>;
+export declare const SANCTIONS_AS_OF: string;
 /** Hold each payment to standing rules and to what the agent expected to buy. Register after withTrustGuard. */
 export declare function expectPurchase(client: { onBeforePaymentCreation: (hook: any) => unknown; registerPolicy: (p: any) => unknown },
   opts?: { networks?: string[]; assets?: Record<string, string> | string[]; maxAmount?: string | number | bigint;
-    maxTimeoutSeconds?: number; httpsOnly?: boolean; onBlocked?: (info: { reason: string; url?: string }) => void }): PurchaseExpectation;
+    maxTimeoutSeconds?: number; httpsOnly?: boolean; sanctioned?: Iterable<string> | ((address: string) => boolean); onBlocked?: (info: { reason: string; url?: string }) => void }): PurchaseExpectation;
 
 export interface Receipt {
   v: 1;

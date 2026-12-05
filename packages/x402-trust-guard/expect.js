@@ -4,14 +4,17 @@
 //   expect.next({ url, maxAmount: "2000", payTo });   // before each purchase, from the listing or the task
 //   await pay(url);
 //
-// Standing rules (every payment): the network and asset are ones you pay with, payTo isn't a burn address,
+// Standing rules (every payment): the network and asset are ones you pay with, payTo isn't a burn address
+// or on the OFAC sanctions list,
 // the amount is under your ceiling, the authorization doesn't stay valid for days, and the quote came over https. Per purchase
-// (after next()): the 402 is for the host you asked, the amount is no more than you were told, and the
-// payTo is the listed one when you know it. A seller that offers several options gets the first one that
+// (after next()): the 402 is for the host you asked, the amount is no more than you were told, the
+// payTo is the listed one when you know it, and the task's payments together stay within its budget. A seller that offers several options gets the first one that
 // passes the standing rules instead of its own first choice.
 //
 // A 402's resource.url is the seller's own claim; this checks it against the URL you meant to buy from,
 // which is what catches a redirect to a look-alike host or a "free" link that lands on a paid one.
+
+import { OFAC_EVM } from "./sanctions.js";
 
 /** USDC on the networks x402 sellers use most. Pass `assets` to pay with anything else. */
 export const USDC = {
@@ -36,6 +39,8 @@ const big = (x) => { try { return BigInt(String(x)); } catch { return null; } };
  * @param {string|number} [opts.maxAmount]  ceiling for any one payment, in the asset's base units (USDC: 1e6 = $1)
  * @param {number} [opts.maxTimeoutSeconds=600]  refuse authorizations meant to stay valid longer than this
  * @param {boolean} [opts.httpsOnly=true]
+ * @param {Iterable<string>|((address: string) => boolean)} [opts.sanctioned]  addresses never to pay: a list,
+ *        or a function (for a live screen). Default: the OFAC SDN addresses bundled with this release.
  * @param {(info: {reason: string, url?: string}) => void} [opts.onBlocked]
  */
 export function expectPurchase(client, opts = {}) {
@@ -49,12 +54,16 @@ export function expectPurchase(client, opts = {}) {
   const ceiling = opts.maxAmount != null ? big(opts.maxAmount) : null;
   const maxTimeout = opts.maxTimeoutSeconds ?? 600;
   const httpsOnly = opts.httpsOnly ?? true;
+  const sanctioned = typeof opts.sanctioned === "function" ? opts.sanctioned
+    : ((set) => (a) => set.has(lower(a)))(opts.sanctioned ? new Set([...opts.sanctioned].map(lower)) : OFAC_EVM);
   let current = null;
+  let spent = 0n;   // what this task (since next()) has signed for
 
   const standing = (r) =>
     !networks.includes(String(r.network)) ? `network ${r.network} isn't one this agent pays on` :
     !assetsFor(r.network).includes(lower(r.asset)) ? `asset ${r.asset} isn't one this agent pays with` :
     BURN.has(lower(r.payTo)) ? `payTo ${r.payTo} is a burn address` :
+    sanctioned(r.payTo) ? `payTo ${r.payTo} is on a sanctions list` :
     big(r.amount) == null ? "amount isn't a whole number" :
     ceiling != null && big(r.amount) > ceiling ? `asks ${r.amount}, over the ceiling of ${ceiling}` :
     Number(r.maxTimeoutSeconds) > maxTimeout ? `the payment would stay valid for ${r.maxTimeoutSeconds}s` : null;
@@ -75,6 +84,8 @@ export function expectPurchase(client, opts = {}) {
       else if (current.host && hostOf(url) !== current.host) why = `the 402 is for ${hostOf(url)}, not ${current.host}, the seller asked`;
       else if (current.max != null && big(r.amount) > current.max) why = `asks ${r.amount}, expected at most ${current.max}`;
       else if (current.payTo && lower(r.payTo) !== current.payTo) why = `pays ${r.payTo}, not the listed ${current.payTo}`;
+      else if (current.budget != null && spent + big(r.amount) > current.budget)
+        why = `would bring this task to ${spent + big(r.amount)}, over its budget of ${current.budget}`;
     }
     if (why) {
       opts.onBlocked?.({ reason: why, url });
@@ -82,19 +93,31 @@ export function expectPurchase(client, opts = {}) {
     }
   });
 
+  // Count what was signed toward the task's budget. A signature counts as spent: whoever holds it can settle
+  // it until it expires, whatever the seller answers. (A retry that resends it doesn't sign again.)
+  client.onAfterPaymentCreation(async ({ selectedRequirements: r }) => {
+    if (current) spent += big(r?.amount) ?? 0n;
+  });
+
   return {
     /**
-     * What the next purchase should look like. Fields you leave out aren't checked.
-     * @param {{url?: string, maxAmount?: string|number, payTo?: string}} e
+     * What the next purchase (or task) should look like. Fields you leave out aren't checked. `maxAmount`
+     * caps each payment; `budget` caps everything signed until the next next() or clear(), for a task that
+     * takes several paid calls.
+     * @param {{url?: string, maxAmount?: string|number, budget?: string|number, payTo?: string}} e
      */
     next(e = {}) {
       current = {
         host: e.url ? hostOf(e.url) : null, proto: e.url ? protoOf(e.url) : "https:",
         max: e.maxAmount != null ? big(e.maxAmount) : null, payTo: e.payTo ? lower(e.payTo) : null,
+        budget: e.budget != null ? big(e.budget) : null,
       };
+      spent = 0n;
     },
     /** Back to the standing rules only. */
-    clear() { current = null; },
+    clear() { current = null; spent = 0n; },
     get current() { return current; },
+    /** What has been signed for since next(), in the asset's base units. */
+    get spent() { return spent; },
   };
 }

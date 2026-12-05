@@ -124,15 +124,24 @@ const expect = expectPurchase(client, {
 
 expect.next({ url, maxAmount: listing.amount, payTo: listing.payTo });   // before each purchase
 await pay(url);
+
+expect.next({ url, maxAmount: "20000", budget: "100000" });   // a task of several paid calls: 2 cents each, 10 in all
 ```
 
-Standing rules, on every payment: the network and asset are ones you pay with, payTo isn't a burn address,
+Standing rules, on every payment: the network and asset are ones you pay with, payTo isn't a burn address
+or on the US Treasury's OFAC sanctions list,
 the amount is under the ceiling, the authorization doesn't stay valid for more than ten minutes
 (`maxTimeoutSeconds`), and the quote is for an https URL. After `next()`, also: the 402 is for the host you
 asked (a redirect to a look-alike, or a "free" link that lands on another seller, is refused), the amount
-is no more than you expected, and payTo is the listed one when you know it. When a seller offers several
+is no more than you expected, payTo is the listed one when you know it, and everything signed since
+`next()` stays within its `budget` (forty 2-cent pages pass a per-call check one at a time; the budget
+stops the sixth on a 10-cent task). A signed payment counts as spent whatever the seller answers. When a seller offers several
 options, the first one that passes is chosen instead of the seller's first choice. Fields you leave out of
 `next()` aren't checked; `clear()` goes back to the standing rules.
+
+The sanctions list is OFAC's "Digital Currency Address" entries for EVM chains, bundled with each release
+(`SANCTIONS_AS_OF` gives its date). It only changes when you update the package, so for screening that
+must be current pass your own: `sanctioned: myAddressSet` or `sanctioned: (addr) => myScreen(addr)`.
 
 ### Two rules from the 6 attacks talk
 

@@ -23,6 +23,7 @@ import { ManifestCache, manifestRequest } from "./manifest.js";
 
 export { limitPayments, reusePaymentOnRetry } from "./limits.js";
 export { expectPurchase, USDC } from "./expect.js";
+export { OFAC_EVM, SANCTIONS_AS_OF } from "./sanctions.js";
 export { verifyReceipt } from "./receipt.js";
 export { verifyManifest, checkManifest, manifestRequest, ManifestCache } from "./manifest.js";
 

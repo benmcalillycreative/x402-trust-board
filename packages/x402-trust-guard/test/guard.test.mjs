@@ -391,3 +391,31 @@ test("expectPurchase: a network, ceiling or validity window outside the rules is
   await assert.rejects(on({ assets: ["0x" + "f0".repeat(20)] })(`https://${HOST}/good`), /isn't one this agent pays with/);
   assert.deepEqual(paid, []);
 });
+
+test("expectPurchase: a task's budget caps its payments together; a new task starts again", async () => {
+  paid = []; dns = [];
+  let ex;
+  const pay = client({ mode: "free" }, (c) => { ex = expectPurchase(c); });
+  ex.next({ url: `https://${HOST}/good`, maxAmount: 1000, budget: 2500 });
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  assert.equal(ex.spent, 2000n);
+  await assert.rejects(pay(`https://${HOST}/good`), /over its budget of 2500/);
+  ex.next({ url: `https://${HOST}/good`, budget: 1000 });
+  assert.equal(ex.spent, 0n);
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  assert.deepEqual(paid, ["/good", "/good", "/good"]);
+});
+
+test("expectPurchase: a sanctioned payTo is refused; the list can be replaced", async () => {
+  const { OFAC_EVM, SANCTIONS_AS_OF } = await import("../index.js");
+  assert.ok(OFAC_EVM.size > 50 && /^\d{4}-\d\d-\d\d$/.test(SANCTIONS_AS_OF));
+  assert.ok(OFAC_EVM.has("0x0330070fd38ec3bb94f58fa55d40368271e9e54a"), "an ETH address from the SDN list, lower-cased");
+  assert.ok(!OFAC_EVM.has("0x8589427373d6d84e98730d7795d8f6f8731fda16"), "Tornado Cash, delisted in 2025, is not");
+  paid = []; dns = [];
+  const on = (opts) => client({ mode: "free" }, (c) => { expectPurchase(c, opts); });
+  await assert.rejects(on({ sanctioned: [GOOD] })(`https://${HOST}/good`), /on a sanctions list/);
+  await assert.rejects(on({ sanctioned: (a) => a.toLowerCase() === GOOD })(`https://${HOST}/good`), /on a sanctions list/);
+  assert.equal((await on({})(`https://${HOST}/good`)).status, 200, "the bundled list doesn't name this seller");
+  assert.deepEqual(paid, ["/good"]);
+});
