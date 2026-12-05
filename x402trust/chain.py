@@ -18,6 +18,11 @@ block it was synced to, a new address is backfilled 30 days, and every run is ca
 in time so a slow public RPC just means the backfill finishes over a few cycles.
 Block times are estimated from the chain head (Base makes a block every 2 seconds),
 which saves one RPC call per block.
+
+Once the incoming scan is caught up, the same addresses are scanned for USDC going out
+(chain_outgoing), with whatever time is left in the run. That feeds outside_buyers(): how
+much of a seller's income comes from distinct outside buyers rather than its own wallets or
+wallets it pays. Those numbers are private for now (`python -m x402trust buyers HOST`).
 """
 
 import json
@@ -51,6 +56,23 @@ CREATE TABLE IF NOT EXISTS chain_transfers (
     PRIMARY KEY (tx, log_index)
 );
 CREATE INDEX IF NOT EXISTS chain_transfers_to ON chain_transfers (to_addr, ts);
+-- Money going out of the same addresses (outgoing USDC transfers), for the outside-buyers numbers.
+-- Kept apart from chain_transfers, which only ever holds money coming in. Private: nothing published reads it.
+CREATE TABLE IF NOT EXISTS chain_outgoing (
+    tx         TEXT NOT NULL,
+    log_index  INTEGER NOT NULL,
+    block      INTEGER NOT NULL,
+    ts         TEXT NOT NULL,
+    from_addr  TEXT NOT NULL,      -- one of our pay-to addresses
+    to_addr    TEXT NOT NULL,
+    value      INTEGER NOT NULL,
+    PRIMARY KEY (tx, log_index)
+);
+CREATE INDEX IF NOT EXISTS chain_outgoing_from ON chain_outgoing (from_addr, ts);
+CREATE TABLE IF NOT EXISTS chain_out_sync (
+    address    TEXT PRIMARY KEY,
+    synced_to  INTEGER             -- last block scanned for transfers out of this address
+);
 CREATE TABLE IF NOT EXISTS chain_meta (
     key   TEXT PRIMARY KEY,
     value TEXT
@@ -164,20 +186,22 @@ def head():
     return int(blk["number"], 16), int(blk["timestamp"], 16)
 
 
-def get_logs(lo, hi, group):
-    """Transfers to any address in `group` in blocks lo..hi, splitting the request if it's too big."""
+def get_logs(lo, hi, group, direction="in"):
+    """Transfers to (or, with direction="out", from) any address in `group` in blocks lo..hi, splitting the
+    request if it's too big."""
+    padded = [_pad(a) for a in group]
+    topics = [TRANSFER, None, padded] if direction == "in" else [TRANSFER, padded]
     try:
         return rpc("eth_getLogs", [{
-            "fromBlock": hex(lo), "toBlock": hex(hi), "address": USDC_BASE,
-            "topics": [TRANSFER, None, [_pad(a) for a in group]],
+            "fromBlock": hex(lo), "toBlock": hex(hi), "address": USDC_BASE, "topics": topics,
         }]) or []
     except RangeTooBig:
         if hi > lo:
             mid = (lo + hi) // 2
-            return get_logs(lo, mid, group) + get_logs(mid + 1, hi, group)
+            return get_logs(lo, mid, group, direction) + get_logs(mid + 1, hi, group, direction)
         if len(group) > 1:
             half = len(group) // 2
-            return get_logs(lo, hi, group[:half]) + get_logs(lo, hi, group[half:])
+            return get_logs(lo, hi, group[:half], direction) + get_logs(lo, hi, group[half:], direction)
         raise
 
 
@@ -217,20 +241,45 @@ def run(conn=None, log=print, budget_seconds=None):
     conn.commit()
     wanted = set(addrs)
 
-    # Group addresses by where their scan should resume, so each block range is fetched once.
-    resume = defaultdict(list)
-    for a, synced in conn.execute("SELECT address, synced_to FROM chain_addresses"):
-        if a in wanted:
-            resume[max(synced or 0, floor - 1)].append(a)
-
     def ts_of(block):
         return datetime.fromtimestamp(now_ts - (now_block - block) * config.BASE_BLOCK_SECONDS,
                                       timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    found, finished, limited = _scan(conn, "in", wanted, floor, now_block, ts_of, started, budget)
+    # Then money going out of the same addresses, with whatever time is left. Incoming comes first: it's
+    # what the board shows. Outgoing only feeds the private outside-buyers numbers.
+    if finished:
+        conn.executemany("INSERT OR IGNORE INTO chain_out_sync (address) VALUES (?)", [(a,) for a in addrs])
+        conn.commit()
+        _, out_finished, out_limited = _scan(conn, "out", wanted, floor, now_block, ts_of, started, budget)
+        limited = limited or out_limited
+    else:
+        out_finished = False
+
+    cutoff = ts_of(max(0, now_block - int((config.CHAIN_WINDOW_DAYS + 5) * 86400 / config.BASE_BLOCK_SECONDS)))
+    conn.execute("DELETE FROM chain_transfers WHERE ts < ?", (cutoff,))
+    conn.execute("DELETE FROM chain_outgoing WHERE ts < ?", (cutoff,))
+    conn.commit()
+    behind = conn.execute("SELECT COUNT(*) FROM chain_addresses WHERE synced_to IS NULL OR synced_to < ?",
+                          (now_block,)).fetchone()[0]
+    log(f"On-chain payments: {len(addrs):,} Base addresses, {found:,} new transfers"
+        + ("" if finished else f"; {behind:,} addresses still catching up (continues next cycle)")
+        + (f"; stopped early: {limited}" if limited else ""))
+    return {"addresses": len(addrs), "transfers": found, "finished": finished, "outgoing_finished": out_finished,
+            "rate_limited": bool(limited)}
+
+
+def _scan(conn, direction, wanted, floor, now_block, ts_of, started, budget):
+    """Fetch USDC transfers into (direction "in") or out of ("out") the wanted addresses, resuming each from
+    where it stopped. Returns (transfers stored, finished, why it stopped early or None)."""
+    sync_table = "chain_addresses" if direction == "in" else "chain_out_sync"
+    # Group addresses by where their scan should resume, so each block range is fetched once.
+    resume = defaultdict(list)
+    for a, synced in conn.execute(f"SELECT address, synced_to FROM {sync_table}"):
+        if a in wanted:
+            resume[max(synced or 0, floor - 1)].append(a)
     step, group_size = config.CHAIN_BLOCK_STEP, config.CHAIN_GROUP
-    found = 0
-    finished = True
-    limited = None
+    found, finished, limited = 0, True, None
     for start in sorted(resume):
         group_all = resume[start]
         lo = start + 1
@@ -241,7 +290,7 @@ def run(conn=None, log=print, budget_seconds=None):
             hi = min(lo + step - 1, now_block)
             try:
                 logs = [lg for i in range(0, len(group_all), group_size)
-                        for lg in get_logs(lo, hi, group_all[i:i + group_size])]
+                        for lg in get_logs(lo, hi, group_all[i:i + group_size], direction)]
             except (RateLimited, RangeTooBig) as exc:
                 limited = str(exc)[:120]
                 finished = False
@@ -250,27 +299,21 @@ def run(conn=None, log=print, budget_seconds=None):
                 topics = lg.get("topics") or []
                 if len(topics) < 3:
                     continue
-                conn.execute("INSERT OR IGNORE INTO chain_transfers VALUES (?,?,?,?,?,?,?)", (
-                    lg["transactionHash"], int(lg["logIndex"], 16), int(lg["blockNumber"], 16),
-                    ts_of(int(lg["blockNumber"], 16)), "0x" + topics[2][-40:].lower(),
-                    "0x" + topics[1][-40:].lower(), int(lg.get("data") or "0x0", 16)))
+                block = int(lg["blockNumber"], 16)
+                frm, to = "0x" + topics[1][-40:].lower(), "0x" + topics[2][-40:].lower()
+                row = (lg["transactionHash"], int(lg["logIndex"], 16), block, ts_of(block))
+                value = int(lg.get("data") or "0x0", 16)
+                if direction == "in":
+                    conn.execute("INSERT OR IGNORE INTO chain_transfers VALUES (?,?,?,?,?,?,?)", row + (to, frm, value))
+                else:
+                    conn.execute("INSERT OR IGNORE INTO chain_outgoing VALUES (?,?,?,?,?,?,?)", row + (frm, to, value))
                 found += 1
-            conn.executemany("UPDATE chain_addresses SET synced_to=? WHERE address=?",
-                             [(hi, a) for a in group_all])
+            conn.executemany(f"UPDATE {sync_table} SET synced_to=? WHERE address=?", [(hi, a) for a in group_all])
             conn.commit()
             lo = hi + 1
         if not finished:
             break
-
-    cutoff = ts_of(max(0, now_block - int((config.CHAIN_WINDOW_DAYS + 5) * 86400 / config.BASE_BLOCK_SECONDS)))
-    conn.execute("DELETE FROM chain_transfers WHERE ts < ?", (cutoff,))
-    conn.commit()
-    behind = conn.execute("SELECT COUNT(*) FROM chain_addresses WHERE synced_to IS NULL OR synced_to < ?",
-                          (now_block,)).fetchone()[0]
-    log(f"On-chain payments: {len(addrs):,} Base addresses, {found:,} new transfers"
-        + ("" if finished else f"; {behind:,} addresses still catching up (continues next cycle)")
-        + (f"; stopped early: {limited}" if limited else ""))
-    return {"addresses": len(addrs), "transfers": found, "finished": finished, "rate_limited": bool(limited)}
+    return found, finished, limited
 
 
 # ---------- summaries ----------
@@ -324,3 +367,105 @@ def summaries(conn):
             "top_share": round(senders.most_common(1)[0][1] / outside, 3) if outside else 0.0,
         }
     return out
+
+
+# ---------- outside buyers (private) ----------
+#
+# How much of a seller's income comes from distinct outside buyers, rather than from its own wallets or from
+# wallets it pays money to. Nothing on the board, the pages or the JSON reads this yet: each seller sees its own
+# numbers first (`python -m x402trust buyers HOST`). Patterns here have innocent explanations (a seller
+# testing its own endpoint, refunds, paying a contractor who also buys), so the wording is "share of outside
+# buyers", never an accusation.
+#
+# Shares are by value over the window (30 days). Only transfers inside the window are seen, so a payer the
+# seller funded before the window counts as outside.
+
+def outside_buyers(conn):
+    """{address: {...}} for addresses scanned up to (nearly) the head both ways."""
+    conn.executescript(SCHEMA)
+    since = (datetime.now(timezone.utc) - timedelta(days=config.CHAIN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    row = conn.execute("SELECT value FROM chain_meta WHERE key='head'").fetchone()
+    if not row:
+        return {}
+    ready_from = int(row[0]) - int(2 * 86400 / config.BASE_BLOCK_SECONDS)
+    synced_in = {a: s for a, s in conn.execute("SELECT address, synced_to FROM chain_addresses")}
+    synced_out = {a: s for a, s in conn.execute("SELECT address, synced_to FROM chain_out_sync")}
+    ready = {a for a, s in synced_in.items() if s and s >= ready_from and (synced_out.get(a) or 0) >= ready_from}
+    own = own_wallets(conn)
+    incoming, outgoing = defaultdict(list), defaultdict(list)
+    for to, frm, value, ts in conn.execute(
+            "SELECT to_addr, from_addr, value, ts FROM chain_transfers WHERE ts >= ?", (since,)):
+        incoming[to].append((frm, value, ts))
+    for frm, to, value, ts in conn.execute(
+            "SELECT from_addr, to_addr, value, ts FROM chain_outgoing WHERE ts >= ?", (since,)):
+        outgoing[frm].append((to, value, ts))
+    out = {}
+    for addr in ready:
+        mine = own.get(addr, set()) | {addr}
+        # Everyone this service's wallets sent USDC to, and when they first did.
+        first_sent = {}
+        for w in mine:
+            for to, _v, ts in outgoing.get(w, []):
+                if to not in mine and (to not in first_sent or ts < first_sent[to]):
+                    first_sent[to] = ts
+        txs = incoming.get(addr, [])
+        total = sum(v for _, v, _ in txs)
+        own_v = sum(v for f, v, _ in txs if f in mine)
+        by_payer, first_paid = Counter(), {}
+        for f, v, ts in txs:
+            if f in mine:
+                continue
+            by_payer[f] += v
+            if f not in first_paid or ts < first_paid[f]:
+                first_paid[f] = ts
+        round_v = sum(v for f, v in by_payer.items() if f in first_sent)
+        funded_v = sum(v for f, v in by_payer.items() if f in first_sent and first_sent[f] < first_paid[f])
+        sent = outgoing.get(addr, [])
+        share = lambda x: round(x / total, 3) if total else 0.0
+        out[addr] = {
+            "income_usd": round(total / 1e6, 2),
+            "payments": len(txs),
+            "outside_payers": len(by_payer),
+            "top_payer_share": share(by_payer.most_common(1)[0][1]) if by_payer else 0.0,
+            "own_share": share(own_v),
+            "round_trip_share": share(round_v),        # from wallets this service also sent USDC to
+            "seller_funded_share": share(funded_v),    # ...and sent it to them before they first paid
+            "outside_share": share(total - own_v - round_v),
+            "sent_out": len(sent),                     # any outgoing USDC: the key behind payTo is in use
+            "sent_out_usd": round(sum(v for _, v, _ in sent) / 1e6, 2),
+            "sent_to_own_usd": round(sum(v for t, v, _ in sent if t in mine) / 1e6, 2),
+        }
+    return out
+
+
+def buyers_text(conn, host=None, limit=25):
+    """Terminal text: one seller's numbers (to send it privately), or the sellers with the most income."""
+    data = outside_buyers(conn)
+    by_host = defaultdict(set)
+    for h, a in conn.execute("SELECT host, pay_to FROM endpoints WHERE pay_to IS NOT NULL AND network = ?", (CHAIN,)):
+        by_host[h].add(norm_addr(a))
+    lines = [f"Outside buyers on Base, last {config.CHAIN_WINDOW_DAYS} days (private; nothing here is published)"]
+    if host:
+        addrs = sorted(a for a in by_host.get(host.lower(), ()) if a in data)
+        if not addrs:
+            return f"No Base payout address for {host} is fully scanned yet (or it has none)."
+        for a in addrs:
+            d = data[a]
+            lines += [f"\n{host}  payTo {a}",
+                      f"  income ${d['income_usd']:,.2f} in {d['payments']} payments from {d['outside_payers']} outside wallets",
+                      f"  share of outside buyers  {d['outside_share']:.0%}",
+                      f"  from its own wallets     {d['own_share']:.0%}",
+                      f"  from wallets it also paid {d['round_trip_share']:.0%}"
+                      f" (of which it paid them first: {d['seller_funded_share']:.0%})",
+                      f"  largest single payer     {d['top_payer_share']:.0%}",
+                      f"  USDC sent out            {d['sent_out']} transfers, ${d['sent_out_usd']:,.2f}"
+                      f" (${d['sent_to_own_usd']:,.2f} to its own wallets)"]
+        return "\n".join(lines)
+    host_of = {a: h for h, addrs in by_host.items() for a in addrs}
+    rows = sorted(data.items(), key=lambda kv: -kv[1]["income_usd"])[:limit]
+    lines.append(f"{'host':<34}{'income':>10}{'payers':>8}{'outside':>9}{'own':>6}{'round':>7}{'top':>6}{'sent':>6}")
+    for a, d in rows:
+        lines.append(f"{(host_of.get(a) or a)[:33]:<34}{d['income_usd']:>10,.2f}{d['outside_payers']:>8}"
+                     f"{d['outside_share']:>9.0%}{d['own_share']:>6.0%}{d['round_trip_share']:>7.0%}"
+                     f"{d['top_payer_share']:>6.0%}{d['sent_out']:>6}")
+    return "\n".join(lines)

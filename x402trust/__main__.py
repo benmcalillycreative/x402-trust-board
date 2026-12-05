@@ -36,7 +36,7 @@ from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
-MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures", "facilitators"]
+MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures", "facilitators", "buyers"]
 
 
 def status(conn):
@@ -93,6 +93,8 @@ def manage(args):
     elif args.command == "watchers":
         for w in alerts.load_watchers():
             print(f"{w['added']}  {w['email']:<32} {w['match']}  {w.get('name', '')}")
+    elif args.command == "buyers":  # private: share of outside buyers per seller, never published
+        print(chain.buyers_text(db.connect(), a[0] if a else None))
     elif args.command == "facilitators":  # private: facilitator settlement wallets, never published
         conn = db.connect()
         if a and a[0] == "scan":

@@ -45,8 +45,12 @@ class RPC(http.server.BaseHTTPRequestHandler):
             if hi - lo + 1 > STATE["max_range"]:
                 return self.send(json.dumps({"jsonrpc": "2.0", "id": 1,
                                              "error": {"code": -32005, "message": "block range too large"}}))
-            want = set(f["topics"][2])
-            res = [lg for lg in STATE["logs"] if lo <= int(lg["blockNumber"], 16) <= hi and lg["topics"][2] in want]
+            t = f["topics"]
+            to_want = set(t[2]) if len(t) > 2 and t[2] else None      # money in: filtered by recipient
+            from_want = set(t[1]) if len(t) > 1 and t[1] else None    # money out: filtered by sender
+            res = [lg for lg in STATE["logs"] if lo <= int(lg["blockNumber"], 16) <= hi
+                   and (to_want is None or lg["topics"][2] in to_want)
+                   and (from_want is None or lg["topics"][1] in from_want)]
         else:
             res = None
         self.send(json.dumps({"jsonrpc": "2.0", "id": 1, "result": res}))
@@ -206,7 +210,7 @@ class OnChain(unittest.TestCase):
         STATE["logs"].append(transfer(STATE["head"] - 1, "0x" + "%040x" % 99, A, 0.01))
         before = STATE["calls"]
         chain.run(self.conn, log=lambda *_: None)
-        self.assertLessEqual(STATE["calls"] - before, 3, "head lookup plus one small range")
+        self.assertLessEqual(STATE["calls"] - before, 4, "head lookup plus one small range each way")
         s = chain.summaries(self.conn)
         self.assertEqual(s[A]["payments"], 26)
         chain.run(self.conn, log=lambda *_: None)  # nothing new: no double counting
@@ -272,6 +276,63 @@ class OnChain(unittest.TestCase):
         out = chain.run(self.conn, log=lambda *_: None, budget_seconds=0)
         self.assertFalse(out["finished"])
         self.assertNotIn(D, chain.summaries(self.conn), "partial backfill must not be shown as real numbers")
+
+
+class OutsideBuyers(unittest.TestCase):
+    """Money going out of a pay-to address, and the private share-of-outside-buyers numbers it feeds."""
+
+    def test_round_trips_seller_funded_wallets_and_sweeps(self):
+        saved = (config.DATA_DIR, config.DB_PATH, config.REPORT_DIR, config.BASE_RPC_URL, config.CHAIN_RPC_URLS,
+                 config.CHAIN_MIN_INTERVAL)
+        try:
+            config.DATA_DIR = Path(tempfile.mkdtemp())
+            config.DB_PATH = config.DATA_DIR / "trust.db"
+            config.REPORT_DIR = config.DATA_DIR / "reports"   # never the real board's folder
+            config.BASE_RPC_URL = f"http://127.0.0.1:{srv.server_address[1]}"
+            config.CHAIN_RPC_URLS = [config.BASE_RPC_URL]
+            config.CHAIN_MIN_INTERVAL = 0
+            conn = db.connect()
+            F, F2 = "0x" + "f1" * 20, "0x" + "f2" * 20           # the seller, and another wallet it lists
+            ring, back, cust = "0x" + "a7" * 20, "0x" + "a8" * 20, "0x" + "a9" * 20
+            for res, pay in (("https://host-f.example/x", F), ("https://host-f.example/y", F2)):
+                conn.execute("INSERT INTO endpoints (resource, host, first_seen, last_seen, method, network, asset, "
+                             "pay_to, catalog_json) VALUES (?,?,?,?,'GET',?,?,?,'{}')",
+                             (res, "host-f.example", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z",
+                              chain.CHAIN, USDC, pay))
+            conn.commit()
+            h = STATE["head"]
+            STATE["logs"] += [
+                transfer(h - 900, F, ring, 1.0),          # the seller funds a wallet...
+                transfer(h - 800, ring, F, 4.0),          # ...which then "buys": seller-funded
+                transfer(h - 700, back, F, 2.0),          # a buyer the seller pays later: a round trip
+                transfer(h - 600, F, back, 0.5),
+                transfer(h - 500, cust, F, 3.0),          # a real outside buyer
+                transfer(h - 400, F2, F, 1.0),            # its own other wallet
+                transfer(h - 300, F, F2, 6.0),            # a sweep to its own wallet
+            ]
+            out = chain.run(conn, log=lambda *_: None)
+            self.assertTrue(out["finished"] and out["outgoing_finished"])
+            d = chain.outside_buyers(conn)[F]
+            self.assertEqual(d["income_usd"], 10.0)
+            self.assertEqual(d["outside_payers"], 3)
+            self.assertEqual(d["own_share"], 0.1)
+            self.assertEqual(d["round_trip_share"], 0.6)
+            self.assertEqual(d["seller_funded_share"], 0.4)
+            self.assertEqual(d["outside_share"], 0.3)
+            self.assertEqual(d["top_payer_share"], 0.4)
+            self.assertEqual((d["sent_out"], d["sent_out_usd"], d["sent_to_own_usd"]), (3, 7.5, 6.0))
+            text = chain.buyers_text(conn, "host-f.example")
+            self.assertIn("share of outside buyers  30%", text)
+            self.assertIn("private", text)
+            self.assertIn("host-f.example", chain.buyers_text(conn))
+            # Nothing published reads it.
+            report.run(conn, log=lambda *_: None)
+            published = " ".join(p.read_text(errors="ignore") for p in config.REPORT_DIR.rglob("*") if p.is_file())
+            self.assertNotIn("round_trip_share", published)
+            self.assertNotIn("outside_share", published)
+        finally:
+            (config.DATA_DIR, config.DB_PATH, config.REPORT_DIR, config.BASE_RPC_URL, config.CHAIN_RPC_URLS,
+             config.CHAIN_MIN_INTERVAL) = saved
 
 
 if __name__ == "__main__":
