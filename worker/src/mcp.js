@@ -152,6 +152,16 @@ async function handle(env, msg, ip, loadSeller, runListing, partner, session) {
   return rpcErr(id, -32601, `Method not found: ${method}`);
 }
 
+// Settle Watch's own connector URL carries ?o=<tag>, so its calls (the owner's chats, testing) are counted apart
+// from outside callers. Only the tag's SHA-256 is here; the tag only sorts usage numbers and grants nothing.
+const OWN_TAG_SHA256 = "acd00451374c5dde62bb3fae3f60570ef360c23f190ce4863a675b174e369a20";
+
+async function isOwn(tag) {
+  if (!tag) return false;
+  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tag)));
+  return [...d].map((x) => x.toString(16).padStart(2, "0")).join("") === OWN_TAG_SHA256;
+}
+
 export async function mcp(c, loadSeller, runListing) {
   if (c.req.method !== "POST") return c.json(rpcErr(null, -32000, "Use POST (Streamable HTTP, stateless)."), 405);
   let body;
@@ -167,7 +177,8 @@ export async function mcp(c, loadSeller, runListing) {
   const sent = c.req.header("mcp-session-id");
   const initializing = msgs.some((m) => m?.method === "initialize");
   const session = SESSION_RE.test(sent || "") ? sent : initializing ? newSessionId() : null;
-  const out = (await Promise.all(msgs.map((m) => handle(c.env, m, ip, loadSeller, runListing, partner, session)))).filter(Boolean);
+  const env = (await isOwn(c.req.query?.("o"))) ? { ...c.env, OWN_CALL: true } : c.env;
+  const out = (await Promise.all(msgs.map((m) => handle(env, m, ip, loadSeller, runListing, partner, session)))).filter(Boolean);
   const headers = initializing && session ? { "Mcp-Session-Id": session } : {};
   if (!out.length) return c.body(null, 202, headers);
   return c.json(Array.isArray(body) ? out : out[0], 200, headers);

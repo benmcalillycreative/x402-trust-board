@@ -21,7 +21,7 @@ test("paid and free calls are counted apart and both show in stats", async () =>
   await countFree(env, "check_payment", false);
   await countFree(env, "check_listing", true);
   const s = await stats(env);
-  assert.deepEqual(s.last_7_days, { checks: 1, plans: 0, usd: 0.01, payers: 1, free_checks: 3, free_caller_days: 2, partner_checks: 0 });
+  assert.deepEqual(s.last_7_days, { checks: 1, plans: 0, usd: 0.01, payers: 1, free_checks: 3, free_caller_days: 2, partner_checks: 0, own_checks: 0 });
   assert.deepEqual(Object.keys(s.days[0].payers), ["0xa1d1...1978"], "shortened in plain ASCII");
   const keys = [...env.SIGNUPS.m.keys()].sort();
   assert.ok(keys[0].startsWith("fr:") && keys[1].startsWith("st:"), "free counts never share a record with payments");
@@ -49,4 +49,23 @@ test("a marketplace key skips the per-IP cap and is counted under its own name",
   assert.equal(s.last_7_days.partner_checks, 1);
   assert.equal(s.last_7_days.free_checks, FREE_PER_DAY, "partner calls aren't counted as free ones");
   assert.deepEqual(s.days[0].partners, { apify: 1 });
+});
+
+test("calls through Settle Watch's own connector URL are counted apart from outside callers", async () => {
+  const env = { SIGNUPS: kv(), BOARD_URL: "https://settlewatch.com/" };
+  const call = (o) => {
+    const c = { env, req: { method: "POST", json: async () => ({ jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name: "check_payment", arguments: { url: "https://seller.example/x" } } }),
+      header: (h) => (h === "cf-connecting-ip" ? "203.0.113.7" : undefined), query: (k) => (k === "o" ? o : undefined) },
+      json: (x) => x, body: () => null };
+    return mcp(c, async () => null, null);
+  };
+  await call(undefined);
+  await call("not-the-tag");
+  const tag = process.env.SW_OWN_TAG;
+  if (tag) await call(tag);
+  const s = await stats(env);
+  assert.equal(s.last_7_days.free_checks, 2, "an unknown tag is an ordinary outside call");
+  assert.equal(s.last_7_days.own_checks, tag ? 1 : 0);
+  assert.equal(s.last_7_days.free_caller_days, 1);
 });

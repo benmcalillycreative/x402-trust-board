@@ -29,6 +29,8 @@ export async function countFree(env, tool, firstToday, partner = null) {
   if (partner) {
     rec.partners = rec.partners || {};
     rec.partners[partner] = (rec.partners[partner] || 0) + 1;
+  } else if (env.OWN_CALL) {
+    rec.own = (rec.own || 0) + 1; // Settle Watch's own connector: never in free_checks or callers
   } else {
     rec[tool] = (rec[tool] || 0) + 1;
     if (firstToday) rec.callers = (rec.callers || 0) + 1;
@@ -59,6 +61,7 @@ export async function stats(env) {
       days.push({ day, checks: rec.checks || 0, checks_usd: rec.checks_usd || 0,
         plans: rec.plans || 0, plans_usd: rec.plans_usd || 0, payers,
         free: { check_payment: f.check_payment || 0, check_listing: f.check_listing || 0, callers: f.callers || 0 },
+        own_checks: f.own || 0,
         partners: f.partners || {} });
     }
   }
@@ -71,10 +74,13 @@ export async function stats(env) {
       usd: Math.round(d.reduce((s, x) => s + x.checks_usd + x.plans_usd, 0) * 100) / 100, payers: payers.size,
       free_checks: d.reduce((s, x) => s + x.free.check_payment + x.free.check_listing, 0),
       free_caller_days: d.reduce((s, x) => s + x.free.callers, 0),
-      partner_checks: d.reduce((s, x) => s + Object.values(x.partners).reduce((a, b) => a + b, 0), 0) };
+      partner_checks: d.reduce((s, x) => s + Object.values(x.partners).reduce((a, b) => a + b, 0), 0),
+      own_checks: d.reduce((s, x) => s + x.own_checks, 0) };
   };
   return { generated_at: new Date().toISOString(), last_7_days: total(7), last_30_days: total(30), days: days.slice(0, 90),
     note: "checks, plans, usd and payers count settled payments only (paid checks at /v1/check and seller-plan payments); " +
       "payers are shortened wallet addresses. free_checks counts free MCP tool calls; free_caller_days counts, per day, " +
-      "the network addresses that made at least one (addresses aren't stored). Counting free calls began 2026-11-25. partner_checks counts checks through marketplace listings (Apify Store), which bill their own users." };
+      "the network addresses that made at least one (addresses aren't stored). Counting free calls began 2026-11-25. " +
+      "own_checks counts Settle Watch's own calls through its connector (the owner's chats and testing), kept out of " +
+      "free_checks from 2026-12-05; before that they are mixed in. partner_checks counts checks through marketplace listings (Apify Store), which bill their own users." };
 }
