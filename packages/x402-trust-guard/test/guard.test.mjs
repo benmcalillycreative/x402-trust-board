@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
-import { withTrustGuard, trustGuardHook, checkFree, limitPayments, reusePaymentOnRetry, blockedBy, PaymentBlocked } from "../index.js";
+import { withTrustGuard, trustGuardHook, checkFree, limitPayments, reusePaymentOnRetry, expectPurchase, blockedBy, PaymentBlocked } from "../index.js";
 import { ProofCache, dnsNames, joinTxt, reconcile } from "../proofs.js";
 
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -302,14 +302,36 @@ test("limitPayments: one purchase per turn, the check's own cent doesn't count, 
   assert.deepEqual(paid, ["/good", "/premium"]);
 });
 
-test("limitPayments: a payment the seller turns down gives its slot back", async () => {
-  paid = []; dns = [];
+test("limitPayments: a payment the seller turns down keeps its slot (the seller still holds the signature)", async () => {
+  paid = []; dns = []; sigs = [];
   let limit;
   const pay = client({ mode: "free" }, (c) => { limit = limitPayments(c); });
+  assert.equal((await pay(`https://${HOST}/refuse`)).status, 402);
+  assert.equal(limit.used, 1);
+  await assert.rejects(pay(`https://${HOST}/refuse`), /allowed payment/, "\"pay again\" can't take a second payment this turn");
+  limit.newTurn();
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+});
+
+test("limitPayments: returnSlotOnRefusal gives the slot back, as before 0.8", async () => {
+  paid = []; dns = [];
+  let limit;
+  const pay = client({ mode: "free" }, (c) => { limit = limitPayments(c, { returnSlotOnRefusal: true }); });
   assert.equal((await pay(`https://${HOST}/refuse`)).status, 402);
   assert.equal(limit.used, 0);
   assert.equal((await pay(`https://${HOST}/good`)).status, 200);
   assert.equal(limit.used, 1);
+});
+
+test("reusePaymentOnRetry: a \"pay again\" 402 gets the same signed payment back, not a second one", async () => {
+  paid = []; sigs = []; dns = [];
+  const pay = client({ mode: "free" }, (c) => { reusePaymentOnRetry(c); limitPayments(c, { perTurn: 5 }); });
+  assert.equal((await pay(`https://${HOST}/refuse`)).status, 402);
+  assert.equal((await pay(`https://${HOST}/refuse`)).status, 402);
+  assert.ok(sigs.length >= 2);
+  assert.equal(new Set(sigs).size, 1, "every attempt carried the one signed payment, which settles at most once");
+  await pay(`https://${HOST}/refuse`).catch(() => {});
+  assert.notEqual(sigs.at(-1), sigs[0], "refused after a resend: the seller won't take it, so the next purchase is fresh");
 });
 
 test("reusePaymentOnRetry: a retry after a dropped connection resends the same payment; after a receipt it's new", async () => {
@@ -340,4 +362,32 @@ test("verifyReceipt: checks a signed answer and catches a changed verdict", asyn
   const keys = { keys: [{ kid: "sw-test", alg: "Ed25519", public_key: x, status: "active" }] };
   assert.deepEqual(await verifyReceipt({ ...answer, receipt: { ...body, signature: sig } }, { keys }), { valid: true, reason: "ok" });
   assert.equal((await verifyReceipt({ ...answer, verdict: "avoid", receipt: { ...body, signature: sig } }, { keys })).valid, false);
+});
+
+test("expectPurchase: standing rules hold every payment; next() holds this one to the listing", async () => {
+  paid = []; dns = [];
+  let ex, blocked = [];
+  const pay = client({ mode: "free" }, (c) => { ex = expectPurchase(c, { maxAmount: 5000, onBlocked: (i) => blocked.push(i.reason) }); });
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200, "Base USDC under the ceiling: paid");
+  ex.next({ url: `https://${HOST}/good`, maxAmount: 999 });
+  await assert.rejects(pay(`https://${HOST}/good`), /expected at most 999/);
+  ex.next({ url: `https://${HOST}/good`, maxAmount: 1000, payTo: SWAP });
+  await assert.rejects(pay(`https://${HOST}/good`), /not the listed/);
+  ex.next({ url: `https://other.example/good` });
+  await assert.rejects(pay(`https://${HOST}/good`), /not other\.example, the seller asked/);
+  ex.next({ url: `https://${HOST}/good`, maxAmount: "1000", payTo: GOOD.toUpperCase().replace("0X", "0x") });
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200, "the listing's terms: paid");
+  ex.clear();
+  assert.equal(blocked.length, 3);
+  assert.deepEqual(paid, ["/good", "/good"]);
+});
+
+test("expectPurchase: a network, ceiling or validity window outside the rules is refused", async () => {
+  paid = []; dns = [];
+  const on = (opts) => client({ mode: "free" }, (c) => { expectPurchase(c, opts); });
+  await assert.rejects(on({ networks: ["eip155:84532"] })(`https://${HOST}/good`), /isn't one this agent pays on/);
+  await assert.rejects(on({ maxAmount: 999 })(`https://${HOST}/good`), /over the ceiling/);
+  await assert.rejects(on({ maxTimeoutSeconds: 30 })(`https://${HOST}/good`), /stay valid for 60s/);
+  await assert.rejects(on({ assets: ["0x" + "f0".repeat(20)] })(`https://${HOST}/good`), /isn't one this agent pays with/);
+  assert.deepEqual(paid, []);
 });

@@ -17,8 +17,9 @@ function exempted(client, exempt, url) {
 }
 
 /**
- * Allow at most `perTurn` purchases until `newTurn()` is called. A payment that is created but then
- * refused by the seller or fails to settle gives its slot back; one that may have gone through doesn't.
+ * Allow at most `perTurn` purchases until `newTurn()` is called. A payment that couldn't be signed gives its
+ * slot back. One that was sent keeps it, even if the seller answers "refused" or "didn't settle", since the
+ * seller still holds a signature it can settle.
  *
  * Register it after withTrustGuard, so a payment the trust check blocks never takes a slot.
  *
@@ -26,6 +27,8 @@ function exempted(client, exempt, url) {
  * @param {object} [opts]
  * @param {number} [opts.perTurn=1]
  * @param {string[]} [opts.exempt]  URL prefixes that never count (the Settle Watch check API is exempt already)
+ * @param {boolean} [opts.returnSlotOnRefusal=false]  give the slot back when the seller answers a payment
+ *        with a fresh 402 or a failed settlement (trusts the seller's word that nothing was charged)
  * @param {(info: {url: string, used: number, perTurn: number}) => void} [opts.onBlocked]
  */
 export function limitPayments(client, opts = {}) {
@@ -47,11 +50,16 @@ export function limitPayments(client, opts = {}) {
   client.onPaymentCreationFailure(async ({ paymentRequired }) => {
     if (!exempted(client, exempt, paymentRequired?.resource?.url)) used = Math.max(0, used - 1);
   });
-  // The seller refused the payment (402 again) or settlement failed: nothing was charged.
-  client.onPaymentResponse(async ({ paymentPayload, settleResponse, paymentRequired }) => {
-    if (exempted(client, exempt, paymentPayload?.resource?.url)) return;
-    if (paymentRequired || settleResponse?.success === false) used = Math.max(0, used - 1);
-  });
+  // Once a signed payment has left, the slot stays used even if the seller answers with a fresh 402 or says
+  // settlement failed: the seller holds a signature it can still settle, and "that didn't go through, pay
+  // again" is how a seller collects twice. (reusePaymentOnRetry makes the retry resend that same payment.)
+  // Pass returnSlotOnRefusal: true for the old behaviour.
+  if (opts.returnSlotOnRefusal) {
+    client.onPaymentResponse(async ({ paymentPayload, settleResponse, paymentRequired }) => {
+      if (exempted(client, exempt, paymentPayload?.resource?.url)) return;
+      if (paymentRequired || settleResponse?.success === false) used = Math.max(0, used - 1);
+    });
+  }
 
   return {
     /** Start a new turn: the agent may make `perTurn` purchases again. */
@@ -66,14 +74,14 @@ export function limitPayments(client, opts = {}) {
 /**
  * Retries of a purchase whose outcome is unknown reuse the payment already signed for it.
  *
- * "Unknown" means the paid request never came back with an answer about the payment: no receipt
- * (PAYMENT-RESPONSE) and no fresh 402. Once the seller answers either way, the next purchase of the same
- * thing is signed fresh. A reused payment is only sent while it is still valid (the requirement's
+ * Until a receipt says the payment settled, a retry of the same purchase resends the payment already
+ * signed: after a dropped connection, a timeout, a fresh 402 or a "settlement failed". The seller holds that
+ * signature either way, so signing a second one could only ever charge twice. A reused payment is only sent while it is still valid (the requirement's
  * maxTimeoutSeconds, and the authorization's validBefore when there is one), capped at `maxSeconds`.
  *
- * One side effect: a seller that answers a successful payment without a receipt leaves it "unknown",
- * so a second, deliberate purchase of the same thing within that window resends the first payment.
- * The seller refuses it as already used (no double charge), and the purchase after that is signed fresh.
+ * One side effect: a seller that answers a successful payment without a receipt leaves it pending, so a
+ * second, deliberate purchase of the same thing within that window resends the first payment. The seller
+ * refuses it as already used (no double charge), and the purchase after that is signed fresh.
  *
  * @param {object} client  an x402Client
  * @param {object} [opts]
@@ -101,16 +109,22 @@ export function reusePaymentOnRetry(client, opts = {}) {
     for (const [k, v] of pending) if (v.until <= now) pending.delete(k);
     const key = keyOf(paymentRequired);
     const hit = pending.get(key);
-    if (hit) return hit.payload;
+    if (hit) { hit.sends++; return hit.payload; }
     const payload = await original(paymentRequired);
-    pending.set(key, { payload, until: validUntil(payload) });
+    pending.set(key, { payload, until: validUntil(payload), sends: 1 });
     return payload;
   };
 
-  // The seller answered about this payment: its outcome is known, so the next purchase is a new one.
+  // Only a receipt saying it settled closes the purchase. A fresh 402 or a failed settlement leaves the
+  // signed payment pending: the seller may still settle it, so a retry resends it rather than signing a
+  // second one (the nonce settles at most once).
+  // A payment already resent once and still refused is one the seller won't take (used, or invalid): the
+  // purchase after that is signed fresh rather than resending it until it expires.
   client.onPaymentResponse(async ({ paymentPayload, settleResponse, paymentRequired }) => {
-    if (!settleResponse && !paymentRequired) return;
-    for (const [k, v] of pending) if (v.payload === paymentPayload) pending.delete(k);
+    for (const [k, v] of pending) {
+      if (v.payload !== paymentPayload) continue;
+      if (settleResponse?.success === true || (paymentRequired && v.sends >= 2)) pending.delete(k);
+    }
   });
 
   return client;

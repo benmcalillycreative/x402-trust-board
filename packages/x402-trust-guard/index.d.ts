@@ -110,10 +110,25 @@ export interface PaymentLimit {
 /** At most `perTurn` purchases (default 1) until `newTurn()`. Register after withTrustGuard. */
 export declare function limitPayments(client: { onBeforePaymentCreation: (hook: any) => unknown;
   onPaymentCreationFailure: (hook: any) => unknown; onPaymentResponse: (hook: any) => unknown },
-  opts?: { perTurn?: number; exempt?: string[]; onBlocked?: (info: { url: string; used: number; perTurn: number }) => void }): PaymentLimit;
+  opts?: { perTurn?: number; exempt?: string[]; returnSlotOnRefusal?: boolean;
+    onBlocked?: (info: { url: string; used: number; perTurn: number }) => void }): PaymentLimit;
 /** A retry of a purchase whose outcome is unknown resends the payment already signed for it, so it can't charge twice. */
 export declare function reusePaymentOnRetry<T extends { createPaymentPayload: (pr: any) => Promise<any>; onPaymentResponse: (hook: any) => unknown }>(
   client: T, opts?: { maxSeconds?: number }): T;
+
+/** USDC contracts on Base and Base Sepolia (lower case), the default asset for each network. */
+export declare const USDC: Record<string, string>;
+export interface PurchaseExpectation {
+  /** What the next purchase should look like. Fields left out aren't checked. */
+  next(e?: { url?: string; maxAmount?: string | number | bigint; payTo?: string }): void;
+  /** Back to the standing rules only. */
+  clear(): void;
+  readonly current: { host: string | null; proto: string | null; max: bigint | null; payTo: string | null } | null;
+}
+/** Hold each payment to standing rules and to what the agent expected to buy. Register after withTrustGuard. */
+export declare function expectPurchase(client: { onBeforePaymentCreation: (hook: any) => unknown; registerPolicy: (p: any) => unknown },
+  opts?: { networks?: string[]; assets?: Record<string, string> | string[]; maxAmount?: string | number | bigint;
+    maxTimeoutSeconds?: number; httpsOnly?: boolean; onBlocked?: (info: { reason: string; url?: string }) => void }): PurchaseExpectation;
 
 export interface Receipt {
   v: 1;

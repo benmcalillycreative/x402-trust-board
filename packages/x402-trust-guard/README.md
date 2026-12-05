@@ -103,10 +103,40 @@ try {
 }
 ```
 
-## Two rules your client enforces itself
+## Rules your client enforces itself
+
+None of these asks the board anything, so they work on sellers it has never seen.
+
+### `expectPurchase`: pay only for what the agent meant to buy
+
+The board knows the sellers it watches. For the rest, the strongest check is the one only your agent can
+make: is this 402 asking for what the listing or the task said? `expectPurchase` holds every payment to
+standing rules, and each purchase to what you tell it before you make it.
+
+```js
+import { withTrustGuard, expectPurchase } from "x402-trust-guard";
+
+withTrustGuard(client);
+const expect = expectPurchase(client, {
+  networks: ["eip155:8453"],      // where this agent pays (USDC there is the default asset)
+  maxAmount: "50000",             // never more than $0.05 a payment (USDC has 6 decimals)
+});
+
+expect.next({ url, maxAmount: listing.amount, payTo: listing.payTo });   // before each purchase
+await pay(url);
+```
+
+Standing rules, on every payment: the network and asset are ones you pay with, payTo isn't a burn address,
+the amount is under the ceiling, the authorization doesn't stay valid for more than ten minutes
+(`maxTimeoutSeconds`), and the quote is for an https URL. After `next()`, also: the 402 is for the host you
+asked (a redirect to a look-alike, or a "free" link that lands on another seller, is refused), the amount
+is no more than you expected, and payTo is the listed one when you know it. When a seller offers several
+options, the first one that passes is chosen instead of the seller's first choice. Fields you leave out of
+`next()` aren't checked; `clear()` goes back to the standing rules.
+
+### Two rules from the 6 attacks talk
 
 Both come from Ishween Kaur's talk [6 Attacks on x402 Payments](https://sessionize.com/s/ishween-kaur/your-agent-just-paid-for-nothing-6-attacks-on-x402/188990).
-Neither asks the board anything.
 
 ```js
 import { withTrustGuard, limitPayments, reusePaymentOnRetry } from "x402-trust-guard";
@@ -121,12 +151,15 @@ await limit.turn(() => runAgentStep());   // or wrap one step
 
 - **`limitPayments`: one purchase per turn.** A seller's reply can try to talk the agent into paying again
   ("the full version is at /premium"). Filters on the reply catch some of these, not all. A hard limit
-  refuses the second payment even when the model decides to make it. A payment the seller turns down, or
-  that fails to settle, gives its slot back. The guard's own one-cent check never counts.
-- **`reusePaymentOnRetry`: a retry can't charge twice.** If a paid request dies before the seller
-  answers (a timeout or a dropped connection), a retry of the same purchase resends the payment already
-  signed for it instead of signing a new one. Its nonce can settle only once. Once the seller answers
-  (a receipt or a fresh 402), the next purchase is signed fresh.
+  refuses the second payment even when the model decides to make it. A payment that was sent keeps its slot
+  even if the seller answers "refused, pay again": the seller still holds a signature it can settle, and
+  that answer is how a seller collects twice (`returnSlotOnRefusal: true` restores the pre-0.8 behaviour).
+  The guard's own one-cent check never counts.
+- **`reusePaymentOnRetry`: a retry can't charge twice.** Until a receipt says a payment settled, a retry
+  of the same purchase resends the payment already signed for it instead of signing a new one: after a
+  timeout, a dropped connection, a fresh 402 or a failed settlement. Its nonce can settle only once. A
+  payment refused again after a resend is one the seller won't take, so the purchase after that is
+  signed fresh.
 
 For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
 
