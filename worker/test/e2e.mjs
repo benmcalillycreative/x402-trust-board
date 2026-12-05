@@ -122,7 +122,7 @@ try {
     network: "eip155:8453", asset: USDC_ASSET }, "the receipt names the quote it vouches for");
   const { verifyReceipt } = await import("../src/receipt.js");
   const keys = await (await fetch(`${W}/.well-known/settlewatch-keys.json`)).json();
-  assert.deepEqual(await verifyReceipt(quoted, keys, { amount: "10000", network: "eip155:8453" }), { valid: true, reason: "ok" });
+  assert.deepEqual(await verifyReceipt(quoted, keys, { amount: "10000", network: "eip155:8453" }), { valid: true, reason: "ok", retired: false });
   assert.equal((await verifyReceipt(quoted, keys, { amount: "99999" })).valid, false);
   assert.ok(calls.includes("/fac/verify") && calls.includes("/fac/settle"));
   console.log("paid OK:", out.verdict, out.reasons);

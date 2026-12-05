@@ -24,7 +24,7 @@ test("a paid answer's receipt verifies, and tampering is caught", async () => {
   assert.match(receipt.kid, /^sw-[0-9a-f]{16}$/);
   const keys = await publicKeys(e);
   assert.equal(keys.keys[0].status, "active");
-  assert.deepEqual(await verifyReceipt({ ...result, receipt }, keys), { valid: true, reason: "ok" });
+  assert.deepEqual(await verifyReceipt({ ...result, receipt }, keys), { valid: true, reason: "ok", retired: false });
 
   const flipped = { ...result, verdict: "avoid", receipt };
   assert.equal((await verifyReceipt(flipped, keys)).reason, "answer doesn't match the receipt");
@@ -43,7 +43,7 @@ test("the receipt names the quote it vouches for; a different quote doesn't veri
   const answer = { ...result, receipt };
   const asked = { url: result.url, payTo: result.pay_to.address.toUpperCase().replace("0X", "0x"), ...quote,
     asset: quote.asset.toLowerCase() };
-  assert.deepEqual(await verifyReceipt(answer, keys, asked), { valid: true, reason: "ok" }, "0x case doesn't matter");
+  assert.deepEqual(await verifyReceipt(answer, keys, asked), { valid: true, reason: "ok", retired: false }, "0x case doesn't matter");
   assert.equal((await verifyReceipt(answer, keys, { ...asked, amount: "20000" })).reason, "the receipt is for a different amount");
   assert.equal((await verifyReceipt(answer, keys, { ...asked, network: "eip155:1" })).reason, "the receipt is for a different network");
   assert.equal((await verifyReceipt(answer, keys, { payTo: "0x" + "dd".repeat(20) })).reason, "the receipt is for a different pay_to");
@@ -58,7 +58,7 @@ test("retired keys still verify old receipts; no key means no receipt", async ()
   const receipt = await signReceipt(e, { result, url: result.url });
   const retired = { RECEIPT_RETIRED_KEYS: JSON.stringify([{ public_key: JSON.parse(e.RECEIPT_KEY).x }]) };
   assert.deepEqual(await verifyReceipt({ ...result, receipt }, await publicKeys(retired)),
-    { valid: true, reason: "signed with a retired key" });
+    { valid: true, reason: "signed with a retired key", retired: true });
   assert.equal(await signReceipt({}, { result, url: result.url }), null);
 });
 

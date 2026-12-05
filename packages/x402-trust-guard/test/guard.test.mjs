@@ -367,7 +367,7 @@ test("verifyReceipt: checks a signed answer and catches a changed verdict", asyn
   const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(canonical(body))))
     .toString("base64url");
   const keys = { keys: [{ kid: "sw-test", alg: "Ed25519", public_key: x, status: "active" }] };
-  assert.deepEqual(await verifyReceipt({ ...answer, receipt: { ...body, signature: sig } }, { keys }), { valid: true, reason: "ok" });
+  assert.deepEqual(await verifyReceipt({ ...answer, receipt: { ...body, signature: sig } }, { keys }), { valid: true, reason: "ok", retired: false });
   assert.equal((await verifyReceipt({ ...answer, verdict: "avoid", receipt: { ...body, signature: sig } }, { keys })).valid, false);
 });
 
@@ -460,7 +460,9 @@ test("verifyReceipt: expect compares what the receipt names", async () => {
   const keys = { keys: [{ kid: "sw-test", alg: "Ed25519", public_key: x, status: "active" }] };
   const signed = { ...answer, receipt: { ...body, signature: sig } };
   assert.deepEqual(await verifyReceipt(signed, { keys, expect: { payTo: GOOD.toUpperCase().replace("0X", "0x"), amount: "1000" } }),
-    { valid: true, reason: "ok" });
+    { valid: true, reason: "ok", retired: false });
   assert.equal((await verifyReceipt(signed, { keys, expect: { network: "eip155:1" } })).reason, "the receipt is for a different network");
   assert.equal(checkedMismatch({ url: "u", pay_to: null }, { amount: "5" }), "amount", "an older receipt names no amount");
+  const retiredKeys = { keys: [{ ...keys.keys[0], status: "retired" }] };
+  assert.deepEqual(await verifyReceipt(signed, { keys: retiredKeys }), { valid: true, reason: "signed with a retired key", retired: true });
 });

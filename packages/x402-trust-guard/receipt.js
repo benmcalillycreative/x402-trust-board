@@ -30,12 +30,15 @@ export function checkedMismatch(checked, expect = {}) {
 /**
  * @param {object} answer  a paid /v1/check answer, with its `receipt`
  * @param {object} [opts]
- * @param {object|object[]} [opts.keys]  the keys document, or its `keys` array (fetched when absent)
+ * @param {object|object[]} [opts.keys]  the keys document, or its `keys` array. Pin it: save it (or the public key)
+ *        before your first payment and pass it here. Without it, the published document is fetched now, which
+ *        trusts whatever that URL serves at verification time.
  * @param {string} [opts.keysUrl]
  * @param {typeof fetch} [opts.fetch]
  * @param {{url?: string, payTo?: string, amount?: string, network?: string, asset?: string}} [opts.expect]  what the
  *        receipt should name; each field given is compared with the receipt's `checked`
- * @returns {Promise<{valid: boolean, reason: string}>}
+ * @returns {Promise<{valid: boolean, reason: string, retired?: boolean}>}  `retired` is true when a key Settle Watch
+ *          has since retired signed it (still valid for receipts issued while it was active)
  */
 export async function verifyReceipt(answer, opts = {}) {
   const receipt = answer?.receipt;
@@ -57,5 +60,7 @@ export async function verifyReceipt(answer, opts = {}) {
   if ((await sha256hex(canonical(result))) !== receipt.result_sha256) return { valid: false, reason: "answer doesn't match the receipt" };
   const off = checkedMismatch(receipt.checked, opts.expect);
   if (off) return { valid: false, reason: `the receipt is for a different ${off}` };
-  return { valid: true, reason: key.status === "retired" ? "signed with a retired key" : "ok" };
+  // A retired key still verifies old receipts; `retired` says so as a field, not only in the reason.
+  const retired = key.status === "retired";
+  return { valid: true, reason: retired ? "signed with a retired key" : "ok", retired };
 }

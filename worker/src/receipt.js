@@ -124,5 +124,7 @@ export async function verifyReceipt(answer, keys, expect) {
   if ((await sha256hex(canonical(result))) !== receipt.result_sha256) return { valid: false, reason: "answer doesn't match the receipt" };
   const off = checkedMismatch(receipt.checked, expect);
   if (off) return { valid: false, reason: `the receipt is for a different ${off}` };
-  return { valid: true, reason: key.status === "retired" ? "signed with a retired key" : "ok" };
+  // A retired key still verifies old receipts; `retired` says so as a field, not only in the reason.
+  const retired = key.status === "retired";
+  return { valid: true, reason: retired ? "signed with a retired key" : "ok", retired };
 }

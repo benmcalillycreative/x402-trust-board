@@ -215,12 +215,18 @@ import { withTrustGuard, verifyReceipt } from "x402-trust-guard";
 
 withTrustGuard(client, { onReceipt: (receipt) => auditLog.write(receipt) });
 
-// Later, anyone can check one against the public keys at
-// https://api.settlewatch.com/.well-known/settlewatch-keys.json
-const { valid, reason } = await verifyReceipt(answer);
-// ...and that it's about the payment you're looking at:
-await verifyReceipt(answer, { expect: { url, payTo, amount, network, asset } });
+// Pin the key before your first payment: save the public keys document once
+// (https://api.settlewatch.com/.well-known/settlewatch-keys.json), check it out of band, and keep it.
+const keys = JSON.parse(await readFile("settlewatch-keys.json", "utf8"));
+
+// Later, anyone can check a receipt against it, and that it's about the payment in question:
+const { valid, reason, retired } = await verifyReceipt(answer, { keys, expect: { url, payTo, amount, network, asset } });
 ```
+
+A receipt carries a key id, never a key, so a verifier only ever uses keys it already holds. Without `keys`,
+`verifyReceipt` fetches the published document at verification time, which trusts whatever that URL serves
+then. `retired` is true for a receipt signed by a key Settle Watch has since retired; it was valid when issued,
+and old receipts keep verifying.
 
 What each verdict is based on, and what a pre-payment check can't promise (it never pays, so it can't test delivery):
 [method and limits](https://settlewatch.com/method.html).
