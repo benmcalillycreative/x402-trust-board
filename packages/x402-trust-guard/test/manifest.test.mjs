@@ -1,4 +1,4 @@
-// The shared vectors for the signed payout manifest (x402-foundation/x402#4564), v1.3.0, 41 cases, from
+// The shared vectors for the signed payout manifest (x402-foundation/x402#4564), v1.4.0, 79 cases, from
 // https://github.com/johnInarti/x402-payto-manifest-vectors (Apache-2.0). Every case asserts both fields,
 // binding and rollback, so a verifier that flattens one into the other fails here.
 import { test } from "node:test";
@@ -22,8 +22,8 @@ async function run(step, client) {
 }
 
 test("vector file is the version this package was checked against", () => {
-  assert.equal(doc.release, "1.3.0");
-  assert.equal(doc.vectors.length, 41);
+  assert.equal(doc.release, "1.4.0");
+  assert.equal(doc.vectors.length, 79);
 });
 
 for (const v of doc.vectors) {

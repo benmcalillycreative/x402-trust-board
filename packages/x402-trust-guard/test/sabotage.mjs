@@ -1,12 +1,12 @@
 // Negative self-test for the manifest vectors (x402-foundation/x402#4564): break the verifier in each of the
-// four ways the reference verifiers do, run the 41 shared vectors against the broken copy, and check that exactly the
+// seven ways the reference verifiers do, run the 79 shared vectors against the broken copy, and check that exactly the
 // expected cases fail. The patches are applied to a temporary copy inside the package, removed afterwards; manifest.js itself is never changed, and
 // nothing here ships in the npm package.
 //
 //   node test/sabotage.mjs
 //
-// The expected failures match the reference verifiers' (vectors v1.3.0 changelog and verificador/resultados.txt:
-// four cases each for the first three modes, two for unsupported-accuses).
+// The expected failures are exactly the reference verifiers' (vectors v1.4.0, verificador/resultados.txt), the same
+// set in Node, Python and Rust.
 import { readFileSync, writeFileSync, mkdtempSync, copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -30,8 +30,8 @@ const SABOTAGE = {
   // A missing key record treated as min=0: the signature is skipped and the unauthenticated sequence is used.
   "missing-key-as-min0": {
     patches: [
-      ["  if (records.length !== 1) {\n" + NO_KEY, "  if (records.length > 1) {\n" + NO_KEY],
-      ["  const rec = records[0];", "  const rec = records[0] || { alg: m.alg, min: 0, missing: true };"],
+      ["  if (records.length !== 1) {\n" + NO_KEY, "  if (false) {\n" + NO_KEY],
+      ["  const rec = records[0];", "  const rec = records.length === 1 ? records[0] : { alg: m.alg, min: 0, missing: true };"],
       ['  if (rec.alg !== m.alg) return sigFail("alg-mismatch");', '  if (!rec.missing) {\n  if (rec.alg !== m.alg) return sigFail("alg-mismatch");'],
       ['  if (!sigBytes || !(await verify(sigBytes, signed, pub))) return sigFail("bad-signature");',
         '  if (!sigBytes || !(await verify(sigBytes, signed, pub))) return sigFail("bad-signature");\n  }'],
@@ -39,12 +39,14 @@ const SABOTAGE = {
       ["  const { sig, ...unsigned } = m;", "  var { sig, ...unsigned } = m;"],
       ["  const signed = enc.encode", "  var signed = enc.encode"],
     ],
-    expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof"],
+    expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof",
+      "record-duplicate-tag", "record-two-valid", "warm-not-checked-keeps-floor"],
   },
   // An unverifiable key record treated as a refusal (open question 1, resolved the other way).
   "unverified-record-accuses": {
     patches: [[NO_KEY, NO_KEY.replace('result("not-checked"', 'result("refused-rollback"').replace('rollback: "not-checked"', 'rollback: "refused"')]],
-    expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof"],
+    expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof",
+      "record-duplicate-tag", "record-two-valid", "warm-not-checked-keeps-floor"],
   },
   // An unsupported v or alg treated as a refusal, but only when the client has a #4524 result to override, so the
   // plain unknown-alg and unknown-version vectors can't catch it (vectors v1.3.0, AMBIGUEDADES.md C3).
@@ -55,7 +57,28 @@ const SABOTAGE = {
       ['return done(result("not-checked", { reason: "unsupported-alg", rollback: "not-checked", rollbackReason: "unsupported-alg" }));',
         'return done(payoutProof4524 != null ? result("refused-rollback", { reason: "unsupported-alg", rollback: "refused", rollbackReason: "unsupported-alg" }) : result("not-checked", { reason: "unsupported-alg", rollback: "not-checked", rollbackReason: "unsupported-alg" }));'],
     ],
-    expect: ["unknown-alg-with-valid-4524-proof", "unknown-version-with-valid-4524-proof"],
+    expect: ["unknown-alg-with-valid-4524-proof", "unknown-version-with-valid-4524-proof", "v2-renamed-fields-with-valid-4524-proof"],
+  },
+  // The v1.3.0 combining rule (D1 in v1.4.0): only not-checked takes the #4524 result, so a manifest that fails
+  // or verifies can paper over a #4524 mismatch.
+  "manifest-overrides-4524": {
+    patches: [["export function withPayoutProof(r, payoutProof4524) {\n  if (!PROOF_4524.has(payoutProof4524)) return r;",
+      "export function withPayoutProof(r, payoutProof4524) {\n  if (!PROOF_4524.has(payoutProof4524)) return r;\n" +
+      "  return r.outcome === \"not-checked\" ? { ...r, binding: payoutProof4524 } : r;"]],
+    expect: ["malformed-with-4524-mismatch", "bad-signature-with-4524-mismatch", "origin-mismatch-with-4524-mismatch",
+      "not-listed-with-4524-mismatch", "verified-with-4524-mismatch", "bad-signature-with-valid-4524-proof",
+      "k-not-base64url-with-valid-4524-proof"],
+  },
+  // The v1.3.0 order (C1): the v1 schema before the version check, so a future version reads as malformed.
+  "schema-before-version": {
+    patches: [["    if (m.v === 1) checkSchema(m);", "    checkSchema(m);"]],
+    expect: ["v2-renamed-fields", "v2-renamed-fields-with-valid-4524-proof", "v2-minimal"],
+  },
+  // Client state: a fetch that ends without passing steps 1 to 8 clears highest_seen instead of keeping it.
+  "not-checked-resets-floor": {
+    patches: [["  const done = (r) => ({ ...withPayoutProof(r, payoutProof4524), client: state });",
+      "  const done = (r) => ({ ...withPayoutProof(r, payoutProof4524), client: r.freshness == null ? { ...state, highest_seen: null } : state });"]],
+    expect: ["warm-not-checked-keeps-floor", "refused-fetch-keeps-floor", "rollback-cold-then-warm"],
   },
 };
 

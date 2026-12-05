@@ -197,8 +197,9 @@ restarts, or `pinnedFloors` for origins whose sequence you know already. Nothing
 
 Ed25519 manifests work out of the box. ML-DSA-65 needs `@noble/post-quantum` installed; without it they read
 `not-checked`, never refused. `verifyManifest` is exported for checking a manifest you already have. It passes
-all 41 shared vectors of [johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors)
-v1.3.0, and all 79 of the proposed v1.4.0.
+all 79 shared vectors of [johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors)
+v1.4.0, one of the two independent implementations the release cites, and each of the suite's seven sabotages
+(`node test/sabotage.mjs`) fails exactly the cases it fails in the reference verifiers.
 
 ## Signed receipts (paid mode)
 
