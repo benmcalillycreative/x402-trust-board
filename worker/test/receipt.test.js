@@ -34,6 +34,25 @@ test("a paid answer's receipt verifies, and tampering is caught", async () => {
   assert.match((await verifyReceipt({ ...result, receipt }, other)).reason, /unknown key/);
 });
 
+test("the receipt names the quote it vouches for; a different quote doesn't verify", async () => {
+  const e = await env();
+  const keys = await publicKeys(e);
+  const quote = { amount: "10000", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" };
+  const receipt = await signReceipt(e, { result, url: result.url, payTo: result.pay_to.address, quote });
+  assert.deepEqual(receipt.checked, { url: result.url, pay_to: result.pay_to.address, ...quote });
+  const answer = { ...result, receipt };
+  const asked = { url: result.url, payTo: result.pay_to.address.toUpperCase().replace("0X", "0x"), ...quote,
+    asset: quote.asset.toLowerCase() };
+  assert.deepEqual(await verifyReceipt(answer, keys, asked), { valid: true, reason: "ok" }, "0x case doesn't matter");
+  assert.equal((await verifyReceipt(answer, keys, { ...asked, amount: "20000" })).reason, "the receipt is for a different amount");
+  assert.equal((await verifyReceipt(answer, keys, { ...asked, network: "eip155:1" })).reason, "the receipt is for a different network");
+  assert.equal((await verifyReceipt(answer, keys, { payTo: "0x" + "dd".repeat(20) })).reason, "the receipt is for a different pay_to");
+  // Without a quote the fields are there, and null.
+  const bare = await signReceipt(e, { result, url: result.url });
+  assert.deepEqual(bare.checked, { url: result.url, pay_to: null, amount: null, network: null, asset: null });
+  assert.equal((await verifyReceipt({ ...result, receipt: bare }, keys, { amount: "1" })).reason, "the receipt is for a different amount");
+});
+
 test("retired keys still verify old receipts; no key means no receipt", async () => {
   const e = await env();
   const receipt = await signReceipt(e, { result, url: result.url });

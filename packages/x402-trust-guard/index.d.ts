@@ -140,7 +140,8 @@ export interface Receipt {
   issuer: string;
   kid: string;
   issued_at: string;
-  checked: { url: string; pay_to: string | null };
+  /** amount, network and asset name the quote checked; null when the caller didn't pass them (absent on older receipts) */
+  checked: { url: string; pay_to: string | null; amount?: string | null; network?: string | null; asset?: string | null };
   verdict: string;
   result_sha256: string;
   paid_by: string | null;
@@ -148,4 +149,8 @@ export interface Receipt {
 }
 /** Check a paid answer's receipt against Settle Watch's published keys (fetched unless `keys` is given). */
 export declare function verifyReceipt(answer: { receipt?: Receipt } & object,
-  opts?: { keys?: object; keysUrl?: string; fetch?: typeof fetch }): Promise<{ valid: boolean; reason: string }>;
+  opts?: { keys?: object; keysUrl?: string; fetch?: typeof fetch;
+    expect?: { url?: string; payTo?: string; amount?: string; network?: string; asset?: string } }): Promise<{ valid: boolean; reason: string }>;
+/** The field of a receipt's `checked` that differs from `expect`, or null. */
+export declare function checkedMismatch(checked: Receipt["checked"] | undefined,
+  expect?: { url?: string; payTo?: string; amount?: string; network?: string; asset?: string }): string | null;

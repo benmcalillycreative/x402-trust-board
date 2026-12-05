@@ -20,11 +20,12 @@ import { parseTarget, verdict } from "./verdict.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
+import { checkedMismatch } from "./receipt.js";
 
 export { limitPayments, reusePaymentOnRetry } from "./limits.js";
 export { expectPurchase, USDC } from "./expect.js";
 export { OFAC_EVM, SANCTIONS_AS_OF } from "./sanctions.js";
-export { verifyReceipt } from "./receipt.js";
+export { verifyReceipt, checkedMismatch } from "./receipt.js";
 export { verifyManifest, checkManifest, manifestRequest, ManifestCache } from "./manifest.js";
 
 export const DEFAULT_API = "https://api.settlewatch.com";
@@ -130,7 +131,7 @@ export function trustGuardHook(opts = {}) {
     : null;
   let paidFetch = null;
 
-  async function lookup(target, payTo) {
+  async function lookup(target, payTo, req) {
     if (o.mode === "free") {
       const res = await o.fetch(`${o.board}seller/${target.host}.json`);
       if (res.status === 404) return verdict(target, null, payTo, o.board);
@@ -150,9 +151,19 @@ export function trustGuardHook(opts = {}) {
     }
     const q = new URLSearchParams({ url: target.url });
     if (payTo) q.set("payTo", payTo);
+    // The quote being paid: the signed receipt names it, so it can't vouch for a different payment.
+    const quote = quoteOf(req);
+    for (const [k, v] of Object.entries(quote)) q.set(k, v);
     const res = await paidFetch(`${o.api}/v1/check?${q}`);
     if (!res.ok) throw new Error(`check API returned HTTP ${res.status}`);
     const answer = await res.json();
+    // A receipt that names something other than what was asked is an answer about another payment. Fields a
+    // receipt doesn't carry at all (receipts from before the quote was named) aren't compared.
+    const checked = answer?.receipt?.checked;
+    const asked = Object.fromEntries(Object.entries({ url: target.url, payTo, ...quote })
+      .filter(([k]) => checked && ({ payTo: "pay_to" }[k] || k) in checked));
+    const off = checked ? checkedMismatch(checked, asked) : null;
+    if (off) throw new Error(`check API's receipt is for a different ${off}`);
     // Paid answers carry a receipt signed by Settle Watch: proof this payee was checked before paying.
     if (answer?.receipt && o.onReceipt) {
       try { await o.onReceipt(answer.receipt, answer); } catch { /* a logging hook never blocks a payment */ }
@@ -160,13 +171,15 @@ export function trustGuardHook(opts = {}) {
     return answer;
   }
 
-  async function check(url, payTo) {
+  async function check(url, payTo, req) {
     const target = parseTarget(url);
     if (!target) return null;
-    const key = `${target.noQuery}|${(payTo || "").toLowerCase()}`;
+    // Paid answers carry a receipt for one quote, so a different amount, network or asset is a new check.
+    const q = o.mode === "paid" ? Object.values(quoteOf(req)).join("|") : "";
+    const key = `${target.noQuery}|${(payTo || "").toLowerCase()}|${q}`;
     const hit = cache.get(key);
     if (hit && hit.until > Date.now()) return hit.result;
-    const result = await lookup(target, payTo);
+    const result = await lookup(target, payTo, req);
     cache.set(key, { result, until: Date.now() + o.cacheSeconds * 1000 });
     return result;
   }
@@ -203,7 +216,7 @@ export function trustGuardHook(opts = {}) {
     }
     let result;
     try {
-      result = await check(url, payTo);
+      result = await check(url, payTo, selectedRequirements);
     } catch (e) {
       o.onResult?.({ url, verdict: "error", reasons: [String(e.message || e)] });
       return o.onError === "block" ? { abort: true, reason: `trust check failed: ${e.message || e}` } : undefined;
@@ -219,6 +232,15 @@ export function trustGuardHook(opts = {}) {
       (result.verdict === "unknown" && o.onUnknown === "block");
     if (block) return { abort: true, reason: new PaymentBlocked(result).message };
   };
+}
+
+// The amount, network and asset of the requirement about to be paid, as /v1/check takes them.
+function quoteOf(req) {
+  const out = {};
+  if (req?.amount != null && /^[0-9]{1,78}$/.test(String(req.amount))) out.amount = String(req.amount);
+  if (req?.network && /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(req.network)) out.network = req.network;
+  if (req?.asset && /^[-_.:a-zA-Z0-9]{1,128}$/.test(req.asset)) out.asset = req.asset;
+  return out;
 }
 
 // Signature check for DNS proofs, when viem is installed (it comes with @x402/evm). A smart-contract

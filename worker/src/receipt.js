@@ -51,7 +51,9 @@ export async function publicKeys(env) {
     issuer: "settlewatch.com",
     receipts: "Paid /v1/check answers carry a receipt signed with one of these keys. Signed bytes: the receipt " +
       "without `signature`, as canonical JSON (sorted keys, no whitespace). result_sha256 is SHA-256 of the " +
-      "canonical answer with `receipt` removed. Public keys are raw Ed25519, base64url.",
+      "canonical answer with `receipt` removed. `checked` names what was checked: url and pay_to, and the " +
+      "quote's amount, network and asset when the caller passed them (null otherwise). Public keys are raw " +
+      "Ed25519, base64url.",
     keys,
   };
 }
@@ -68,8 +70,12 @@ export function payerOf(header) {
   }
 }
 
-/** A signed receipt for one paid answer, or null when no key is configured. */
-export async function signReceipt(env, { result, url, payTo, payer, now }) {
+/**
+ * A signed receipt for one paid answer, or null when no key is configured. `quote` is the amount, network and
+ * asset from the 402 the caller is about to pay, when it passed them; the receipt names them (null if not
+ * given), so it can't be reused as proof for a different payment to the same payTo.
+ */
+export async function signReceipt(env, { result, url, payTo, quote = {}, payer, now }) {
   const k = await signingKey(env);
   if (!k) return null;
   const body = {
@@ -77,7 +83,8 @@ export async function signReceipt(env, { result, url, payTo, payer, now }) {
     issuer: "settlewatch.com",
     kid: k.kid,
     issued_at: (now || new Date()).toISOString(),
-    checked: { url, pay_to: payTo || null },
+    checked: { url, pay_to: payTo || null, amount: quote.amount ?? null, network: quote.network ?? null,
+      asset: quote.asset ?? null },
     verdict: result.verdict,
     result_sha256: await sha256hex(canonical(result)),
     paid_by: payer || null,
@@ -86,12 +93,24 @@ export async function signReceipt(env, { result, url, payTo, payer, now }) {
   return { ...body, signature: b64u(sig) };
 }
 
+/** Does the receipt's `checked` name what the caller expected? 0x addresses compare without case. */
+export function checkedMismatch(checked, expect = {}) {
+  const fold = (v) => (typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : v == null ? null : String(v));
+  const field = { url: "url", payTo: "pay_to", amount: "amount", network: "network", asset: "asset" };
+  for (const [k, f] of Object.entries(field)) {
+    if (expect[k] === undefined) continue;
+    if (fold(checked?.[f]) !== fold(expect[k])) return f;
+  }
+  return null;
+}
+
 /**
- * Check a paid answer's receipt. `keys` is the keys document (or its `keys` array).
+ * Check a paid answer's receipt. `keys` is the keys document (or its `keys` array). `expect` (optional) holds
+ * the url, payTo, amount, network and asset the receipt should name; each one given is compared.
  * Returns { valid, reason } — valid only when the signature checks out with a listed key and the hash
  * matches the answer it came with.
  */
-export async function verifyReceipt(answer, keys) {
+export async function verifyReceipt(answer, keys, expect) {
   const receipt = answer?.receipt;
   if (!receipt?.signature) return { valid: false, reason: "no receipt" };
   const list = Array.isArray(keys) ? keys : keys?.keys || [];
@@ -103,5 +122,7 @@ export async function verifyReceipt(answer, keys) {
   if (!ok) return { valid: false, reason: "bad signature" };
   const { receipt: _r, ...result } = answer;
   if ((await sha256hex(canonical(result))) !== receipt.result_sha256) return { valid: false, reason: "answer doesn't match the receipt" };
+  const off = checkedMismatch(receipt.checked, expect);
+  if (off) return { valid: false, reason: `the receipt is for a different ${off}` };
   return { valid: true, reason: key.status === "retired" ? "signed with a retired key" : "ok" };
 }

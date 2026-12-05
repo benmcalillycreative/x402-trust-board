@@ -246,7 +246,7 @@ app.get("/llms.txt", (c) => {
 > wants paid one the seller has proven, and does it look like a copy of an established seller?
 
 - [MCP server](${o}/mcp): tools check_payment and check_listing. Free, up to 100 checks a day.
-- [Check](${o}/v1/check?url=): GET /v1/check?url=<paid URL>&payTo=<address from its 402>. ${priceOf(c.env)} USDC on Base over x402, with a signed receipt ([keys](${o}/.well-known/settlewatch-keys.json)).
+- [Check](${o}/v1/check?url=): GET /v1/check?url=<paid URL>&payTo=<address from its 402> (optionally &amount=&network=&asset= from the same 402, named in the receipt). ${priceOf(c.env)} USDC on Base over x402, with a signed receipt ([keys](${o}/.well-known/settlewatch-keys.json)).
 - Verdicts: ok (fine to pay), caution (warnings, little history or stale data), avoid (the money would go somewhere it shouldn't), unknown (never seen).
 - Before paying: check first; on avoid, stop and ask your user; on caution, tell them the warning. Pay once, and on a timeout resend the same signed payment rather than signing a new one.
 - [OpenAPI](${o}/openapi.json) · [x402 discovery](${o}/.well-known/x402)
@@ -303,6 +303,11 @@ app.use("/v1/check", async (c, next) => {
       !/^0[23][0-9a-fA-F]{64}$/.test(payTo)) {
     return c.json({ error: "payTo should be an 0x… or Solana address, or a Lightning node key (66 hex characters)" }, 400);
   }
+  // The quote being paid, optional: named in the receipt so it can't vouch for a different payment.
+  const amount = c.req.query("amount"), network = c.req.query("network"), asset = c.req.query("asset");
+  if (amount && !/^[0-9]{1,78}$/.test(amount)) return c.json({ error: "amount should be the 402's amount in base units, digits only" }, 400);
+  if (network && !/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(network)) return c.json({ error: "network should be a CAIP-2 id, like eip155:8453" }, 400);
+  if (asset && !/^[-_.:a-zA-Z0-9]{1,128}$/.test(asset)) return c.json({ error: "asset should be the 402's asset (a token address or id)" }, 400);
   c.set("target", target);
   return next();
 });
@@ -340,7 +345,9 @@ app.get("/v1/check", async (c) => {
   await countDemand(c.env, target.host, !!seller).catch(() => {});
   // Paid answers carry a signed receipt (receipt.js). A signing problem never costs the caller the answer.
   const receipt = await signReceipt(c.env, {
-    result, url: target.url, payTo, payer: payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),
+    result, url: target.url, payTo,
+    quote: { amount: c.req.query("amount") || null, network: c.req.query("network") || null, asset: c.req.query("asset") || null },
+    payer: payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),
   }).catch(() => null);
   return c.json(receipt ? { ...result, receipt } : result);
 });

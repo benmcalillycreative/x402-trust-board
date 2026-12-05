@@ -43,6 +43,13 @@ export function openapi(env, origin, price) {
               schema: { type: "string", format: "uri" } },
             { name: "payTo", in: "query", required: false, description: "The address its 402 response asks you to pay",
               schema: { type: "string" } },
+            { name: "amount", in: "query", required: false,
+              description: "The 402's amount in the asset's base units; named in the signed receipt",
+              schema: { type: "string", pattern: "^[0-9]{1,78}$" } },
+            { name: "network", in: "query", required: false, description: "The 402's network (CAIP-2); named in the receipt",
+              schema: { type: "string" } },
+            { name: "asset", in: "query", required: false, description: "The 402's asset; named in the receipt",
+              schema: { type: "string" } },
           ],
           responses: {
             200: { description: "Verdict", content: { "application/json": { schema: verdict } } },

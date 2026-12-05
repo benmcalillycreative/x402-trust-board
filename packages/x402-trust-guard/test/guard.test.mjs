@@ -18,6 +18,7 @@ const NEW = "0x" + "ee".repeat(20);   // a legitimate rotation the board hasn't 
 let dns = [], dnsQueries = 0;         // the seller's live _x402-payto records
 const HOST = "seller.example";
 let server, base, paid = [], checks = 0, sigs = [], flakyDrops = 0;
+let checkQueries = [], receiptLies = false;   // what the fake check API was asked; make its receipt name another amount
 
 const SELLER = {
   host: HOST, name: "Seller", grade: "A", generated_at: new Date().toISOString(),
@@ -52,9 +53,15 @@ before(async () => {
       if (!signed) { res.writeHead(402, { "payment-required": required(`${base}/api/v1/check`, "0x" + "c3".repeat(20)) }); return res.end("{}"); }
       checks++;
       const target = url.searchParams.get("url");
+      const p = Object.fromEntries(url.searchParams);
+      checkQueries.push(p);
       const v = target.endsWith("/flagged") || url.searchParams.get("payTo")?.toLowerCase() === BAD ? "avoid" : "ok";
+      const checked = receiptLies === "old" ? { url: target, pay_to: p.payTo ?? null }
+        : { url: target, pay_to: p.payTo ?? null, amount: receiptLies ? "1" : p.amount ?? null,
+          network: p.network ?? null, asset: p.asset ?? null };
       res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ url: target, host: HOST, verdict: v, reasons: [v === "avoid" ? "red flag" : "fine"] }));
+      return res.end(JSON.stringify({ url: target, host: HOST, verdict: v, reasons: [v === "avoid" ? "red flag" : "fine"],
+        receipt: { v: 1, checked, verdict: v } }));
     }
     // The fake seller: /good and /flagged ask GOOD, /hijacked asks BAD. The URL the client sees is
     // https://seller.example/..., routed here by the fetch shim below.
@@ -418,4 +425,42 @@ test("expectPurchase: a sanctioned payTo is refused; the list can be replaced", 
   await assert.rejects(on({ sanctioned: (a) => a.toLowerCase() === GOOD })(`https://${HOST}/good`), /on a sanctions list/);
   assert.equal((await on({})(`https://${HOST}/good`)).status, 200, "the bundled list doesn't name this seller");
   assert.deepEqual(paid, ["/good"]);
+});
+
+
+test("paid mode: the check is asked about this quote, and a receipt for another quote is refused", async () => {
+  paid = []; checks = 0; checkQueries = []; receiptLies = false; dns = [];
+  const pay = client({ mode: "paid", onError: "block" });
+  assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+  const q = checkQueries.at(-1);
+  assert.deepEqual([q.amount, q.network, q.asset?.toLowerCase(), q.payTo?.toLowerCase()],
+    ["1000", "eip155:8453", USDC.toLowerCase(), GOOD], "the quote about to be paid goes with the check");
+  receiptLies = true;
+  const pay2 = client({ mode: "paid", onError: "block" });
+  await assert.rejects(pay2(`https://${HOST}/good`), /receipt is for a different amount/);
+  receiptLies = "old";   // a receipt from before the quote was named: nothing to compare, so it's accepted
+  const pay3 = client({ mode: "paid", onError: "block" });
+  assert.equal((await pay3(`https://${HOST}/good`)).status, 200);
+  receiptLies = false;
+  assert.deepEqual(paid, ["/good", "/good"]);
+});
+
+test("verifyReceipt: expect compares what the receipt names", async () => {
+  const { verifyReceipt, checkedMismatch, canonical } = await import("../receipt.js");
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const x = (await crypto.subtle.exportKey("jwk", pair.publicKey)).x;
+  const answer = { url: "https://a.example/x", verdict: "ok", reasons: [] };
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(answer))))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const body = { v: 1, issuer: "settlewatch.com", kid: "sw-test", issued_at: "2026-12-05T00:00:00.000Z",
+    checked: { url: answer.url, pay_to: GOOD, amount: "1000", network: "eip155:8453", asset: USDC }, verdict: "ok",
+    result_sha256: hash, paid_by: null };
+  const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(canonical(body))))
+    .toString("base64url");
+  const keys = { keys: [{ kid: "sw-test", alg: "Ed25519", public_key: x, status: "active" }] };
+  const signed = { ...answer, receipt: { ...body, signature: sig } };
+  assert.deepEqual(await verifyReceipt(signed, { keys, expect: { payTo: GOOD.toUpperCase().replace("0X", "0x"), amount: "1000" } }),
+    { valid: true, reason: "ok" });
+  assert.equal((await verifyReceipt(signed, { keys, expect: { network: "eip155:1" } })).reason, "the receipt is for a different network");
+  assert.equal(checkedMismatch({ url: "u", pay_to: null }, { amount: "5" }), "amount", "an older receipt names no amount");
 });

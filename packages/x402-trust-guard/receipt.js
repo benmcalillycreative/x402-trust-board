@@ -1,6 +1,7 @@
 // Verify the signed receipt on a paid Settle Watch answer. Same rules as the API (worker/src/receipt.js):
 // the receipt without `signature` is canonical JSON (sorted keys, no whitespace) signed with Ed25519,
-// and result_sha256 is SHA-256 of the canonical answer with `receipt` removed.
+// and result_sha256 is SHA-256 of the canonical answer with `receipt` removed. `checked` names the url and payTo
+// checked, and the quote's amount, network and asset when the caller passed them (receipts since Dec 2026).
 
 const enc = new TextEncoder();
 
@@ -15,12 +16,25 @@ const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, 
 const sha256hex = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))]
   .map((b) => b.toString(16).padStart(2, "0")).join("");
 
+/** Which field of the receipt's `checked` differs from `expect`, or null. 0x values compare without case. */
+export function checkedMismatch(checked, expect = {}) {
+  const fold = (v) => (typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) ? v.toLowerCase() : v == null ? null : String(v));
+  const field = { url: "url", payTo: "pay_to", amount: "amount", network: "network", asset: "asset" };
+  for (const [k, f] of Object.entries(field)) {
+    if (expect[k] === undefined) continue;
+    if (fold(checked?.[f]) !== fold(expect[k])) return f;
+  }
+  return null;
+}
+
 /**
  * @param {object} answer  a paid /v1/check answer, with its `receipt`
  * @param {object} [opts]
  * @param {object|object[]} [opts.keys]  the keys document, or its `keys` array (fetched when absent)
  * @param {string} [opts.keysUrl]
  * @param {typeof fetch} [opts.fetch]
+ * @param {{url?: string, payTo?: string, amount?: string, network?: string, asset?: string}} [opts.expect]  what the
+ *        receipt should name; each field given is compared with the receipt's `checked`
  * @returns {Promise<{valid: boolean, reason: string}>}
  */
 export async function verifyReceipt(answer, opts = {}) {
@@ -41,5 +55,7 @@ export async function verifyReceipt(answer, opts = {}) {
   if (!ok) return { valid: false, reason: "bad signature" };
   const { receipt: _r, ...result } = answer;
   if ((await sha256hex(canonical(result))) !== receipt.result_sha256) return { valid: false, reason: "answer doesn't match the receipt" };
+  const off = checkedMismatch(receipt.checked, opts.expect);
+  if (off) return { valid: false, reason: `the receipt is for a different ${off}` };
   return { valid: true, reason: key.status === "retired" ? "signed with a retired key" : "ok" };
 }

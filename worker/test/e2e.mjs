@@ -53,14 +53,18 @@ const fake = http.createServer((req, res) => {
 await new Promise((r) => fake.listen(0, "127.0.0.1", r));
 const F = `http://127.0.0.1:${fake.address().port}`;
 const PORT = 8799;
+const USDC_ASSET = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const W = `http://127.0.0.1:${PORT}`;
 
 // A fresh storage folder each run, so a run that was cut short can't leave queue items behind.
 const { mkdtempSync } = await import("node:fs");
 const { tmpdir } = await import("node:os");
 const STATE = mkdtempSync(`${tmpdir()}/x402t-e2e-`);
+// A throwaway receipt key, so paid answers come back signed.
+const rk = await crypto.subtle.exportKey("jwk", (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])).privateKey);
 const dev = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", STATE,
-  "--var", `ALERTS_TOKEN:t0ken`, "--var", "PRICE:$0.01", "--var", `BOARD_URL:${F}/`, "--var", `FACILITATOR_URL:${F}/fac`, "--var", `PAY_TO:${PAY_TO}`, "--var", `CDP_PUBLIC_API:${F}/cdp`, "--var", "LISTING_PER_DAY:2", "--var", `DOH_URL:${F}/dns`],
+  "--var", `ALERTS_TOKEN:t0ken`, "--var", "PRICE:$0.01", "--var", `BOARD_URL:${F}/`, "--var", `FACILITATOR_URL:${F}/fac`, "--var", `PAY_TO:${PAY_TO}`, "--var", `CDP_PUBLIC_API:${F}/cdp`, "--var", "LISTING_PER_DAY:2", "--var", `DOH_URL:${F}/dns`,
+  "--var", `RECEIPT_KEY:${JSON.stringify({ d: rk.d, x: rk.x })}`],
   { env: { ...process.env, NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost" }, stdio: ["ignore", "pipe", "pipe"], detached: true });
 let log = "";
 dev.stdout.on("data", (d) => (log += d));
@@ -78,6 +82,9 @@ try {
   }
   assert.equal((await (await fetch(`${W}/v1/health`)).json()).payTo, PAY_TO);
   assert.equal((await fetch(`${W}/v1/check?url=nope`)).status, 400, "bad input is refused before the paywall");
+  const U = encodeURIComponent("https://api.example.com/x");
+  assert.equal((await fetch(`${W}/v1/check?url=${U}&amount=1.5`)).status, 400, "a malformed amount is refused before the paywall");
+  assert.equal((await fetch(`${W}/v1/check?url=${U}&network=base`)).status, 400, "network must be CAIP-2");
   assert.equal((await fetch(`${W}/v1/check`)).status, 402, "the bare endpoint shows its price to scanners");
   const spec = await (await fetch(`${W}/openapi.json`)).json();
   assert.equal(spec.paths["/v1/check"].get["x-payment-info"].price.amount, "0.01");
@@ -109,6 +116,14 @@ try {
   assert.equal(out.verdict, "ok");
   assert.equal(out.pay_to.proven_by_seller, "dns_signed");
   assert.ok(ok.headers.get("payment-response"), "settlement receipt header");
+  assert.deepEqual(out.receipt.checked, { url: "https://api.example.com/x", pay_to: A, amount: null, network: null, asset: null });
+  const quoted = await (await pay(`${W}/v1/check?url=${U}&payTo=${A}&amount=10000&network=eip155:8453&asset=${USDC_ASSET}`)).json();
+  assert.deepEqual(quoted.receipt.checked, { url: "https://api.example.com/x", pay_to: A, amount: "10000",
+    network: "eip155:8453", asset: USDC_ASSET }, "the receipt names the quote it vouches for");
+  const { verifyReceipt } = await import("../src/receipt.js");
+  const keys = await (await fetch(`${W}/.well-known/settlewatch-keys.json`)).json();
+  assert.deepEqual(await verifyReceipt(quoted, keys, { amount: "10000", network: "eip155:8453" }), { valid: true, reason: "ok" });
+  assert.equal((await verifyReceipt(quoted, keys, { amount: "99999" })).valid, false);
   assert.ok(calls.includes("/fac/verify") && calls.includes("/fac/settle"));
   console.log("paid OK:", out.verdict, out.reasons);
 
@@ -251,9 +266,9 @@ try {
   assert.equal(q.filter((i) => i.kind === "payment").length, 2);
   const sj = await (await fetch(`${W}/v1/stats`)).json();
   assert.equal(sj.days.length, 1);
-  assert.equal(sj.days[0].checks, 5, "the five paid checks above");
+  assert.equal(sj.days[0].checks, 6, "the six paid checks above");
   assert.equal(sj.days[0].plans, 3, "three plan payments (the failed settle isn't counted)");
-  assert.equal(sj.last_7_days.usd, 60);  // five checks at $0.01 + three plan payments
+  assert.equal(sj.last_7_days.usd, 60.01);  // six checks at $0.01 + three plan payments
   assert.ok(Object.keys(sj.days[0].payers).every((p) => /^0x[0-9a-f]{4}(…|\.\.\.)[0-9a-f]{4}$/.test(p)), "payers shortened");
   console.log("seller plan OK:", pj.paid_until);
   console.log("e2e passed");

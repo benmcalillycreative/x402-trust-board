@@ -203,9 +203,12 @@ v1.4.0, one of the two independent implementations the release cites, and each o
 
 ## Signed receipts (paid mode)
 
-Each paid answer carries a `receipt` signed by Settle Watch (Ed25519): the URL and payout address checked,
-when, the verdict, a hash of the whole answer and the wallet that paid. Keep it as proof that your agent
-checked the payee before paying. The free tool and free mode don't include one.
+Each paid answer carries a `receipt` signed by Settle Watch (Ed25519): what was checked (the URL, the payout
+address, and the quote's amount, network and asset), when, the verdict, a hash of the whole answer and the
+wallet that paid. Keep it as proof that your agent checked this payment before making it. Because it names the
+quote, it can't be reused to vouch for a different amount or chain to the same address. The guard sends the
+quote it's about to pay and refuses an answer whose receipt names anything else. The free tool and free mode
+don't include one.
 
 ```js
 import { withTrustGuard, verifyReceipt } from "x402-trust-guard";
@@ -215,6 +218,8 @@ withTrustGuard(client, { onReceipt: (receipt) => auditLog.write(receipt) });
 // Later, anyone can check one against the public keys at
 // https://api.settlewatch.com/.well-known/settlewatch-keys.json
 const { valid, reason } = await verifyReceipt(answer);
+// ...and that it's about the payment you're looking at:
+await verifyReceipt(answer, { expect: { url, payTo, amount, network, asset } });
 ```
 
 What each verdict is based on, and what a pre-payment check can't promise (it never pays, so it can't test delivery):
@@ -222,7 +227,8 @@ What each verdict is based on, and what a pre-payment check can't promise (it ne
 
 ## Also available
 
-- **HTTP:** `GET https://api.settlewatch.com/v1/check?url=…&payTo=…` ($0.01, x402)
+- **HTTP:** `GET https://api.settlewatch.com/v1/check?url=…&payTo=…` ($0.01, x402); add `&amount=…&network=…&asset=…`
+  from the same 402 to have the receipt name them
 - **MCP:** add `https://api.settlewatch.com/mcp` as a remote MCP server; tool `check_payment`, 100 free checks a day
 - **Sellers:** prove your payout address with a DNS record and a signature: [how](https://settlewatch.com/verify.html)
 
