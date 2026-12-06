@@ -150,7 +150,7 @@ export interface Receipt {
 /** Check a paid answer's receipt against Settle Watch's keys. Pin them: pass `keys` saved before your first payment;
  * without it the published document is fetched at verification time. */
 export declare function verifyReceipt(answer: { receipt?: Receipt } & object,
-  opts?: { keys?: object; keysUrl?: string; fetch?: typeof fetch;
+  opts?: { keys?: object; keysUrl?: string; fetch?: typeof fetch; maxAgeSeconds?: number; now?: () => number;
     expect?: { url?: string; payTo?: string; amount?: string; network?: string; asset?: string } }): Promise<{ valid: boolean; reason: string; retired?: boolean }>;
 /** The field of a receipt's `checked` that differs from `expect`, or null. */
 export declare function checkedMismatch(checked: Receipt["checked"] | undefined,

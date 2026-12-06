@@ -101,6 +101,10 @@ add("forwarded-file-only-relay", "No DNS proof: the file's own signed entry is t
 add("forwarded-list-other-domain", "A list signed for another domain doesn't verify here.",
   { host: R, quote: { payTo: addr(PUB1), network: BASE }, dns: own, file: relayFile(await fwd(RELAY, "other.example", list)) },
   { outcome: "mismatch", forwarded_list: "invalid" });
+const big = [...list, ...Array.from({ length: 257 - list.length }, (_, i) => "0x" + (i + 1).toString(16).padStart(40, "0"))];
+add("forwarded-list-over-cap", "A validly signed list of 257 addresses is over the cap: ignored as a whole, not cut to 256.",
+  { host: R, quote: { payTo: addr(PUB1), network: BASE }, dns: own, file: relayFile(await fwd(RELAY, R, big)) },
+  { outcome: "mismatch", forwarded_list: "invalid" });
 
 const out = {
   name: "x402 payout proof vectors",

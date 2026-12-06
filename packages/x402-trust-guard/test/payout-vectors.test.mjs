@@ -26,8 +26,8 @@ async function failures(decide) {
   return failed;
 }
 
-test("vector file: 20 cases, test keys match their addresses", async () => {
-  assert.equal(doc.cases.length, 20);
+test("vector file: 21 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 21);
   const { privateKeyToAccount } = await import("viem/accounts");
   for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
 });
@@ -53,7 +53,9 @@ const SABOTAGE = {
   "unsigned-list-counts": [['  const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];\n',
     '  const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];\n  return { status: "valid", addresses: addrs };\n'],
     ["forwarded-list-unsigned", "forwarded-list-tampered", "forwarded-list-unproven-signer", "forwarded-signer-only-in-file",
-      "forwarded-list-other-domain"]],
+      "forwarded-list-other-domain", "forwarded-list-over-cap"]],
+  // No cap on the list's length.
+  "no-cap": [["if (addrs.length > 256 || !fw.issued", "if (!fw.issued"], ["forwarded-list-over-cap"]],
   // The list's signer may be any wallet the file names, even when DNS decides.
   "file-signer-over-dns": [["await checkForwarded(h, fileOk ? file.forwarded : null, own.map((p) => p.address), verify);",
     "await checkForwarded(h, fileOk ? file.forwarded : null, [...own, ...fileProofs].map((p) => p.address), verify);"],

@@ -144,8 +144,16 @@ signature from a wallet the domain has already proven:
 - A forwarded list with no signature, a signature that doesn't verify for `signer`, or a `signer` the domain
   doesn't prove MUST be ignored, as if absent. Verifiers SHOULD report why, as they do for a proof's
   signature (6.2).
-- At most 256 addresses. A host's own addresses don't belong in the list; one that appears in both is the
-  host's own.
+- At most 256 addresses. A list over the cap is invalid and ignored as a whole, never cut short by the
+  verifier; a relay with more payees than that lists the ones it needs, and an address it leaves out reads as
+  if no list named it. (If relays outgrow the cap, a later version can allow several lists.)
+- A host's own addresses are its proof set at the deciding level: its DNS proofs when it publishes any,
+  otherwise the file's `payTo` entries. They don't belong in the list; one that appears in both is the host's
+  own. A wallet the host holds but doesn't prove is checked like any other address.
+- A relay SHOULD re-sign the list whenever its membership changes: until it does, a new payee reads
+  `mismatch` and a removed one still reads `forwarded`. The age rule for proofs (6.2) applies to lists too: a
+  list isn't ignored for its age alone, and a client that applies its own maximum age treats the listed
+  addresses as `absent` past it, never as `mismatch`. (Raised by iris, from a run against a live relay.)
 - There is no host-wide "I am a relay" flag: a relay's own routes keep the full check, and only the
   addresses in the signed list are treated differently (6.2). (Shape proposed by iris.)
 
@@ -434,7 +442,7 @@ Exceptions verifiers should handle:
 ### 9.1 Implementations
 
 Shared test vectors for the chain-family rule, `n`, and the forwarded list:
-[`payout-proof-vectors.json`](payout-proof-vectors.json) (20 cases, real EIP-191 signatures from test keys whose
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (21 cases, real EIP-191 signatures from test keys whose
 seeds are public). x402-trust-guard runs them, along with four deliberate breaks of the rules that must each fail
 exactly the cases written to catch them.
 

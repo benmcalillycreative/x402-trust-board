@@ -37,6 +37,9 @@ export function checkedMismatch(checked, expect = {}) {
  * @param {typeof fetch} [opts.fetch]
  * @param {{url?: string, payTo?: string, amount?: string, network?: string, asset?: string}} [opts.expect]  what the
  *        receipt should name; each field given is compared with the receipt's `checked`
+ * @param {number} [opts.maxAgeSeconds]  refuse a receipt issued longer ago than this. Leave it out to check a receipt
+ *        as a record (an old receipt stays valid evidence); set it when the receipt is a gate before paying
+ * @param {() => number} [opts.now]  clock, for tests (default Date.now)
  * @returns {Promise<{valid: boolean, reason: string, retired?: boolean}>}  `retired` is true when a key Settle Watch
  *          has since retired signed it (still valid for receipts issued while it was active)
  */
@@ -60,6 +63,14 @@ export async function verifyReceipt(answer, opts = {}) {
   if ((await sha256hex(canonical(result))) !== receipt.result_sha256) return { valid: false, reason: "answer doesn't match the receipt" };
   const off = checkedMismatch(receipt.checked, opts.expect);
   if (off) return { valid: false, reason: `the receipt is for a different ${off}` };
+  // issued_at is inside the signed bytes, so its age can be trusted once the signature is.
+  if (opts.maxAgeSeconds != null) {
+    const issued = Date.parse(receipt.issued_at);
+    if (!Number.isFinite(issued)) return { valid: false, reason: "the receipt has no readable issued_at" };
+    const age = ((opts.now || Date.now)() - issued) / 1000;
+    if (age < -300) return { valid: false, reason: "the receipt is dated in the future" };
+    if (age > opts.maxAgeSeconds) return { valid: false, reason: `the receipt was issued ${Math.round(age)}s ago, over maxAgeSeconds (${opts.maxAgeSeconds})` };
+  }
   // A retired key still verifies old receipts; `retired` says so as a field, not only in the reason.
   const retired = key.status === "retired";
   return { valid: true, reason: retired ? "signed with a retired key" : "ok", retired };

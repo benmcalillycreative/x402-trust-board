@@ -258,7 +258,8 @@ const { valid, reason, retired } = await verifyReceipt(answer, { keys, expect: {
 
 A receipt carries a key id, never a key, so a verifier only ever uses keys it already holds. Without `keys`,
 `verifyReceipt` fetches the published document at verification time, which trusts whatever that URL serves
-then. `retired` is true for a receipt signed by a key Settle Watch has since retired; it was valid when issued,
+then. A receipt stays valid as a record however old it is; if you use one as a gate before paying, bound it
+with `maxAgeSeconds` (for example 600), so a verdict from last month can't stand in for today's. `retired` is true for a receipt signed by a key Settle Watch has since retired; it was valid when issued,
 and old receipts keep verifying.
 
 What each verdict is based on, and what a pre-payment check can't promise (it never pays, so it can't test delivery):

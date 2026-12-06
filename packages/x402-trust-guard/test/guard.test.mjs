@@ -473,6 +473,34 @@ test("verifyReceipt: expect compares what the receipt names", async () => {
   assert.deepEqual(await verifyReceipt(signed, { keys: retiredKeys }), { valid: true, reason: "signed with a retired key", retired: true });
 });
 
+test("verifyReceipt: maxAgeSeconds bounds a receipt used as a gate; without it an old receipt stays valid", async () => {
+  const { verifyReceipt, canonical } = await import("../receipt.js");
+  const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+  const x = (await crypto.subtle.exportKey("jwk", pair.publicKey)).x;
+  const keys = { keys: [{ kid: "sw-test", alg: "Ed25519", public_key: x, status: "active" }] };
+  const answer = { url: "https://a.example/x", verdict: "ok", reasons: [] };
+  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(answer))))]
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const make = async (issued_at) => {
+    const body = { v: 1, issuer: "settlewatch.com", kid: "sw-test", issued_at, checked: { url: answer.url, pay_to: null },
+      verdict: "ok", result_sha256: hash, paid_by: null };
+    const sig = Buffer.from(await crypto.subtle.sign({ name: "Ed25519" }, pair.privateKey, new TextEncoder().encode(canonical(body))))
+      .toString("base64url");
+    return { ...answer, receipt: { ...body, signature: sig } };
+  };
+  const now = () => Date.parse("2026-12-06T12:00:00Z");
+  const yearOld = await make("2025-12-06T12:00:00.000Z");
+  assert.equal((await verifyReceipt(yearOld, { keys, now })).valid, true, "a record stays valid evidence");
+  assert.match((await verifyReceipt(yearOld, { keys, now, maxAgeSeconds: 600 })).reason, /over maxAgeSeconds/);
+  assert.equal((await verifyReceipt(await make("2026-12-06T11:55:00.000Z"), { keys, now, maxAgeSeconds: 600 })).valid, true);
+  assert.equal((await verifyReceipt(await make("2026-12-06T13:00:00.000Z"), { keys, now, maxAgeSeconds: 600 })).reason,
+    "the receipt is dated in the future");
+  const backdated = await make("2026-12-06T11:59:00.000Z");
+  backdated.receipt.issued_at = "2026-12-06T11:59:59.000Z";
+  assert.equal((await verifyReceipt(backdated, { keys, now, maxAgeSeconds: 600 })).reason, "bad signature",
+    "issued_at is signed, so it can't be moved without breaking the signature");
+});
+
 test("live DNS check: only proofs in the quote's chain family can make a mismatch (spec 6.2)", async () => {
   const SOL = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru";
   const recs = [`"v=x402payto1; a=${GOOD}"`];
