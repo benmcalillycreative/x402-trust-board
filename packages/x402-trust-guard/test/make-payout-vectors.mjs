@@ -105,6 +105,11 @@ const big = [...list, ...Array.from({ length: 257 - list.length }, (_, i) => "0x
 add("forwarded-list-over-cap", "A validly signed list of 257 addresses is over the cap: ignored as a whole, not cut to 256.",
   { host: R, quote: { payTo: addr(PUB1), network: BASE }, dns: own, file: relayFile(await fwd(RELAY, R, big)) },
   { outcome: "mismatch", forwarded_list: "invalid" });
+// Checksummed, these two sort the other way round ("0xD" < "0xa"): lower-case first, then sort (4.4).
+const CASE_A = "0xaB240eCC05997b7F8Deb5fD0F3c904b796a18377", CASE_B = "0xDf3912e6eD3410037227164Db1aD2d5dAA6Fd42A";
+add("forwarded-list-case-order", "Lower-case the 0x addresses before sorting: as quoted (checksummed) these sort the other way, and the signature only verifies over lower-then-sort.",
+  { host: R, quote: { payTo: CASE_B, network: BASE }, dns: own, file: relayFile(await fwd(RELAY, R, [CASE_A, CASE_B])) },
+  { outcome: "forwarded", forwarded_list: "valid" });
 
 const out = {
   name: "x402 payout proof vectors",

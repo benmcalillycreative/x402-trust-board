@@ -844,6 +844,38 @@
         "outcome": "mismatch",
         "forwarded_list": "invalid"
       }
+    },
+    {
+      "id": "forwarded-list-case-order",
+      "why": "Lower-case the 0x addresses before sorting: as quoted (checksummed) these sort the other way, and the signature only verifies over lower-then-sort.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0xDf3912e6eD3410037227164Db1aD2d5dAA6Fd42A",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0xaB240eCC05997b7F8Deb5fD0F3c904b796a18377",
+              "0xDf3912e6eD3410037227164Db1aD2d5dAA6Fd42A"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x4682f065f62b58295a96fc54f5b23e75e55899ff90830a1c18a6c220d9fc6b5419223083a3eba2533df51dfb7b8b05283c5b38ca0fc96124e3bb08d5fca92ec31c"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "forwarded",
+        "forwarded_list": "valid"
+      }
     }
   ]
 }

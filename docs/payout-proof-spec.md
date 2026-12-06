@@ -144,8 +144,8 @@ signature from a wallet the domain has already proven:
 - A forwarded list with no signature, a signature that doesn't verify for `signer`, or a `signer` the domain
   doesn't prove MUST be ignored, as if absent. Verifiers SHOULD report why, as they do for a proof's
   signature (6.2).
-- At most 256 addresses. A list over the cap is invalid and ignored as a whole, never cut short by the
-  verifier; a relay with more payees than that lists the ones it needs, and an address it leaves out reads as
+- At most 256 addresses. A list over the cap is invalid and ignored as a whole, before any address in it
+  is looked at, and never cut short by the verifier; a relay with more payees than that lists the ones it needs, and an address it leaves out reads as
   if no list named it. (If relays outgrow the cap, a later version can allow several lists.)
 - A host's own addresses are its proof set at the deciding level: its DNS proofs when it publishes any,
   otherwise the file's `payTo` entries. They don't belong in the list; one that appears in both is the host's
@@ -210,9 +210,10 @@ Forwarded:
 <address>
 ```
 
-The addresses follow `Forwarded:` one per line, `0x` addresses in lower case and others exactly as quoted,
-with duplicates removed and sorted by their UTF-8 bytes, so signer and verifier build the same text whatever
-order the file lists them in. No trailing newline. `Issued` follows 4.3. Changing the list means re-signing it.
+The addresses follow `Forwarded:` one per line, built in this order: lower-case the `0x` addresses (others
+stay exactly as quoted), remove duplicates, then sort by UTF-8 bytes. Lower-casing comes first because
+checksummed addresses can sort differently. Signer and verifier then build the same text whatever order and
+case the file lists them in. No trailing newline. `Issued` follows 4.3. Changing the list means re-signing it.
 
 ## 5. Verification levels
 
@@ -442,7 +443,7 @@ Exceptions verifiers should handle:
 ### 9.1 Implementations
 
 Shared test vectors for the chain-family rule, `n`, and the forwarded list:
-[`payout-proof-vectors.json`](payout-proof-vectors.json) (21 cases, real EIP-191 signatures from test keys whose
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (22 cases, real EIP-191 signatures from test keys whose
 seeds are public). x402-trust-guard runs them, along with four deliberate breaks of the rules that must each fail
 exactly the cases written to catch them.
 

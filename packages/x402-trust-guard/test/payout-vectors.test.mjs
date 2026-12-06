@@ -26,8 +26,8 @@ async function failures(decide) {
   return failed;
 }
 
-test("vector file: 21 cases, test keys match their addresses", async () => {
-  assert.equal(doc.cases.length, 21);
+test("vector file: 22 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 22);
   const { privateKeyToAccount } = await import("viem/accounts");
   for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
 });
@@ -54,6 +54,9 @@ const SABOTAGE = {
     '  const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];\n  return { status: "valid", addresses: addrs };\n'],
     ["forwarded-list-unsigned", "forwarded-list-tampered", "forwarded-list-unproven-signer", "forwarded-signer-only-in-file",
       "forwarded-list-other-domain", "forwarded-list-over-cap"]],
+  // Sort the addresses as quoted, then lower-case them (4.4 is lower-case first).
+  "sort-then-lower": [["const list = [...new Set(addresses.map((a) => (EVM.test(a) ? a.toLowerCase() : a)))].sort();",
+    "const list = [...new Set(addresses)].sort().map((a) => (EVM.test(a) ? a.toLowerCase() : a));"], ["forwarded-list-case-order"]],
   // No cap on the list's length.
   "no-cap": [["if (addrs.length > 256 || !fw.issued", "if (!fw.issued"], ["forwarded-list-over-cap"]],
   // The list's signer may be any wallet the file names, even when DNS decides.
