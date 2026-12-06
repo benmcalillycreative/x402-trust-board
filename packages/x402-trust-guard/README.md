@@ -85,6 +85,39 @@ someX402Client.onBeforePaymentCreation(trustGuardHook());         // or any clie
 It runs in free mode by default. For paid mode, with a signed receipt per check, pass `client`: a separate
 x402Client that pays the cent, so the check never counts against the agent's own limits.
 
+### Cloudflare Agents (paid MCP tools)
+
+`withX402Client` from `agents/x402` builds its x402 client internally, and a paid tool's 402 names the
+tool (`x402://<tool>`), not the server. But `callTool` takes a confirmation callback per call, and you know
+which server you're calling, so build the callback from the server URL in your own config:
+
+```js
+import { withX402Client } from "agents/x402";
+import { trustGuardHook } from "x402-trust-guard";
+
+const guard = trustGuardHook(); // one per process: it caches
+
+// Approves the payment only if every option the server offers passes the guard for that server.
+function guardedPayment(serverUrl, onBlocked = console.warn) {
+  return async (accepts) => {
+    for (const req of accepts) {
+      const r = await guard({ paymentRequired: { resource: { url: serverUrl } }, selectedRequirements: req });
+      if (r?.abort) { onBlocked(r.reason); return false; }
+    }
+    return true;
+  };
+}
+
+const client = withX402Client(mcpClient, { account, network: "eip155:8453" });
+await client.callTool(guardedPayment("https://mcp.example.com/mcp"), { name: "forecast", arguments: { city: "Tupelo" } });
+```
+
+A blocked payment comes back as the tool result `"User declined payment"`, with nothing signed. The callback
+sees every option before the client picks one, which is why it checks them all. Most MCP servers aren't on
+the board, so the check that matters here is the server's own DNS payout proof. `onUnknown: "block"` pays
+only sellers the board knows, which also turns away a server whose proof checks out but isn't listed. Tested against `agents` 0.35 with a
+`withX402` server: a payee in the server's proof is paid, one that isn't is declined before signing.
+
 ## When a payment is blocked
 
 The x402 client turns a blocked payment into a plain `Error` (and `@x402/fetch` wraps it again), so
