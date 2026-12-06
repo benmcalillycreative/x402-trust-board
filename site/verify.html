@@ -42,7 +42,7 @@ h3 { font-size:15px; margin:22px 0 6px; }
   display:grid; place-items:center; font-weight:700; font-size:13px; }
 label { display:block; font-weight:600; font-size:14px; margin:12px 0 4px; }
 .hint { color:var(--muted); font-size:13px; margin:2px 0 0; }
-input[type=text], input[type=date], textarea {
+input[type=text], input[type=date], select, textarea {
   width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line);
   background:var(--bg); color:var(--ink); font:14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
 textarea { min-height:70px; resize:vertical; }
@@ -105,11 +105,20 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
     <b>Which wallet gets paid?</b>
     <div class="row">
       <div><label for="addr">Payout address</label>
-        <input type="text" id="addr" placeholder="0x…" autocomplete="off" spellcheck="false"></div>
+        <input type="text" id="addr" placeholder="0x… (or a Solana, Algorand or other address)" autocomplete="off" spellcheck="false"></div>
       <div style="flex:0 1 170px"><label for="issued">Date</label>
         <input type="date" id="issued"></div>
     </div>
-    <p class="hint">The address your 402 responses ask to be paid to (x402 <code>payTo</code> or MPP <code>recipient</code>).</p>
+    <div class="row" id="nsBox" style="display:none;margin-top:8px">
+      <div style="flex:0 1 220px"><label for="ns">Chain</label>
+        <select id="ns"><option value="solana">Solana</option><option value="algorand">Algorand</option>
+          <option value="other">Another chain…</option></select></div>
+      <div id="nsOtherBox" style="display:none"><label for="nsOther">Its CAIP-2 namespace</label>
+        <input type="text" id="nsOther" placeholder="e.g. stellar" autocomplete="off" spellcheck="false"></div>
+    </div>
+    <p class="hint">The address your 402 responses ask to be paid to (x402 <code>payTo</code> or MPP <code>recipient</code>).
+      For an address that isn't 0x…, pick its chain: the record names it (<code>n=</code>), so a client paying you on one chain
+      doesn't hold your other chains' records against it.</p>
   </div>
   <div class="step">
     <b>Sign this message with that wallet</b>
@@ -148,6 +157,8 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
       <p class="note">After you publish, the board picks it up within a day.<span class="contact-line"> Want it checked right away? Email <a href="mailto:__CONTACT__">__CONTACT__</a>.</span></p>
     </div>
     <p class="note" id="outWaiting">Your file and DNS record appear here once there's a signature.</p>
+    <p class="note" id="nonEvmNote" style="display:none">Signatures are only defined for 0x… addresses so far, so this record is
+      unsigned. It still binds the address to your domain through DNS (level <code>dns</code>).</p>
   </div>
 </div>
 
@@ -204,17 +215,27 @@ function cleanDomain(v) {
   return v.trim().toLowerCase().replace(/^https?:\/\//, "").split("/")[0].split(":")[0].replace(/\.$/, "");
 }
 function state() {
+  const sel = $("ns").value;
   return { domain: cleanDomain($("domain").value), addr: $("addr").value.trim(),
-           issued: $("issued").value, sig: $("sig").value.trim() };
+           issued: $("issued").value, sig: $("sig").value.trim(),
+           ns: sel === "other" ? $("nsOther").value.trim().toLowerCase() : sel };
 }
 function message(s) {
   return "x402 payout verification\n\nDomain: " + s.domain + "\nPay-to: " + s.addr.toLowerCase() + "\nIssued: " + s.issued;
 }
 function validAddr(a) { return /^0x[0-9a-fA-F]{40}$/.test(a); }
+// A non-EVM address (CAIP-10 account address characters) with its chain's CAIP-2 namespace (payout-proof spec 3.1).
+function nonEvm(a) { return !/^0x/i.test(a) && /^[-.%a-zA-Z0-9]{20,128}$/.test(a); }
+function validNs(n) { return /^[-a-z0-9]{3,8}$/.test(n) && n !== "eip155"; }
 function validDomain(d) { return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d); }
 
 function render() {
   const s = state();
+  const other = nonEvm(s.addr);
+  $("nsBox").style.display = other ? "flex" : "none";
+  $("nsOtherBox").style.display = other && $("ns").value === "other" ? "block" : "none";
+  $("nonEvmNote").style.display = other ? "block" : "none";
+  if (other) return renderNonEvm(s);
   const ready = validDomain(s.domain) && validAddr(s.addr) && s.issued;
   $("message").textContent = ready ? message(s)
     : (!validDomain(s.domain) ? "Enter the domain your endpoints run on." : "Enter a 0x… payout address.");
@@ -233,7 +254,28 @@ function render() {
   $("txtShort").textContent = "_x402-payto" + (s.domain.split(".").length > 2 ? "." + s.domain.split(".").slice(0, -2).join(".") : "");
   $("txtValue").textContent = "v=x402payto1; a=" + s.addr + "; d=" + s.issued + "; s=" + s.sig;
 }
-["domain", "addr", "issued", "sig"].forEach(id => $(id).addEventListener("input", render));
+// A non-EVM address: no signing step (not defined for these yet); the record and file entry carry n= / namespace.
+function renderNonEvm(s) {
+  const ready = validDomain(s.domain) && validNs(s.ns);
+  $("message").textContent = !validDomain(s.domain) ? "Enter the domain your endpoints run on."
+    : !validNs(s.ns) ? "Enter the chain's CAIP-2 namespace (3 to 8 lowercase letters, digits or dashes)."
+    : "No signature for this address: signatures are only defined for 0x… addresses so far. Publish the record below.";
+  $("sign").disabled = true; $("copyMsg").disabled = true;
+  $("out").classList.toggle("show", ready);
+  $("outWaiting").style.display = ready ? "none" : "block";
+  if (!ready) return;
+  const file = { version: 1, domain: s.domain, payTo: [{ address: s.addr, namespace: s.ns }] };
+  $("fileUrl").textContent = "https://" + s.domain + "/.well-known/x402-payto.json";
+  $("fileOut").textContent = JSON.stringify(file, null, 2);
+  const shared = SHARED.some(x => s.domain === x || s.domain.endsWith("." + x));
+  $("dnsBlock").style.display = shared ? "none" : "block";
+  $("dnsShared").style.display = shared ? "block" : "none";
+  $("txtName").textContent = "_x402-payto." + s.domain;
+  $("txtShort").textContent = "_x402-payto" + (s.domain.split(".").length > 2 ? "." + s.domain.split(".").slice(0, -2).join(".") : "");
+  $("txtValue").textContent = "v=x402payto1; a=" + s.addr + "; n=" + s.ns;
+}
+["domain", "addr", "issued", "sig", "nsOther"].forEach(id => $(id).addEventListener("input", render));
+$("ns").addEventListener("change", render);
 
 function status(text, cls) { $("signStatus").textContent = text; $("signStatus").className = "msg " + (cls || ""); }
 function copy(text, btn) {

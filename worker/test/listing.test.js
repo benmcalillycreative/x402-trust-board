@@ -111,3 +111,17 @@ test("real validator output: 25 passes collapse into one line, advisory failures
   assert.ok(out.findings.some((f) => f.status === "warn" && f.title === "Bazaar metadata (extensions.bazaar) is complete"));
   assert.match(out.summary, /nothing blocking/);
 });
+
+test("an untagged non-EVM payout proof gets a warning with the fix; tagged and 0x ones don't", () => {
+  const base = { target: T("https://api.example.com/x"),
+    validate: { valid: true, preflight: [ok("reachable"), ok("returns_402"), ok("parse"), ok("has_bazaar_extension")],
+      paymentRequirements: reqs, simulation: { outcome: "accepted" }, index: { active: true } },
+    merchant: { resources: [], pagination: { total: 0 } } };
+  const sol = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru";
+  const warn = (proofs) => analyze({ ...base, seller: { endpoints: [], payout: { proofs } } })
+    .findings.find((f) => f.title === "Payout proof without a chain tag");
+  const w = warn([{ address: "0x" + "a1".repeat(20), level: "dns_signed" }, { address: sol, level: "dns" }]);
+  assert.ok(w && w.status === "warn" && w.detail.includes(sol) && /n=solana/.test(w.fix));
+  assert.equal(warn([{ address: sol, level: "dns", family: "solana" }]), undefined);
+  assert.equal(warn([{ address: "0x" + "a1".repeat(20), level: "dns" }]), undefined);
+});

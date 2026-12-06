@@ -141,6 +141,24 @@ export function forwardedMessage(domain, issued, addresses) {
 const sameAddress = (a, b) => (EVM.test(a) && EVM.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b);
 
 /**
+ * A file's forwarded list (spec 3.2, 4.4): { status: none | invalid | unproven-signer | valid | unverifiable,
+ * addresses } where addresses is non-empty only when valid. `proven` lists the domain's own addresses at its
+ * deciding level (its DNS proofs when it has any); the signer must be one of them.
+ */
+export async function checkForwarded(domain, fw, proven, verify) {
+  if (fw === undefined || fw === null) return { status: "none", addresses: [] };
+  if (typeof fw !== "object") return { status: "invalid", addresses: [] };
+  const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];
+  if (addrs.length > 256 || !fw.issued || !fw.signature || !EVM.test(String(fw.signer || ""))) return { status: "invalid", addresses: [] };
+  if (!proven.some((a) => sameAddress(a, fw.signer))) return { status: "unproven-signer", addresses: [] };
+  if (!verify) return { status: "unverifiable", addresses: [] };
+  let ok = null;
+  try { ok = await verify(fw.signer, forwardedMessage(domain, fw.issued, addrs), fw.signature); } catch { ok = null; }
+  if (ok === true) return { status: "valid", addresses: addrs };
+  return { status: ok === false ? "invalid" : "unverifiable", addresses: [] };
+}
+
+/**
  * The whole decision of spec 6 and 6.2 for one quote, from proofs already in hand (no fetching, no cache, no
  * history): the reference the shared vectors (docs/payout-proof-vectors.json) are checked against.
  *   dns      TXT record texts found for the host and its parents ([] = a clean answer with no record)
@@ -187,17 +205,8 @@ export async function decide({ host, dns = [], file = null, payTo, network = nul
     p.level = p.signatureStatus === "valid" ? `${p.source}_signed` : p.source;
   }
   // The forwarded list counts only under a signature from a wallet the domain proves at its deciding level.
-  let forwardedList = "none", forwarded = [];
-  const fw = fileOk ? file.forwarded : null;
-  if (fw && typeof fw === "object") {
-    const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];
-    if (addrs.length > 256 || !fw.issued || !fw.signature || !EVM.test(String(fw.signer || ""))) forwardedList = "invalid";
-    else if (!own.some((p) => sameAddress(p.address, fw.signer))) forwardedList = "unproven-signer";
-    else {
-      forwardedList = await check(fw.signer, forwardedMessage(h, fw.issued, addrs), fw.signature);
-      if (forwardedList === "valid") forwarded = addrs;
-    }
-  }
+  const { status: forwardedList, addresses: forwarded } =
+    await checkForwarded(h, fileOk ? file.forwarded : null, own.map((p) => p.address), verify);
   const H = { forwarded_list: forwardedList, history: "none" };
   const mine = own.find((p) => sameAddress(p.address, payTo));
   if (mine) return { outcome: "verified", level: mine.level, signature: mine.signatureStatus, ...H };
@@ -275,12 +284,33 @@ export class ProofCache {
   }
 
   /**
+   * The host's forwarded list (spec 3.2), read from /.well-known/x402-payto.json only when a quote would otherwise
+   * be a mismatch, and cached with the DNS entry. The signer must be one of the host's DNS-proven addresses (DNS
+   * decides here: this cache only runs when DNS proofs exist). No redirects, at most 64 KB.
+   */
+  async forwardedFor(host, entry) {
+    if (entry.forwarded !== undefined) return entry.forwarded;
+    entry.forwarded = null;
+    const res = await this.fetch(`https://${norm(host)}/.well-known/x402-payto.json`,
+      { redirect: "manual", headers: { accept: "application/json" } });
+    if (res.status !== 200) return null;
+    const text = await res.text();
+    if (text.length > 65536) return null;
+    let file;
+    try { file = JSON.parse(text); } catch { return null; }
+    if (!file || typeof file !== "object" || norm(file.domain) !== norm(host)) return null;
+    entry.forwarded = await checkForwarded(norm(host), file.forwarded, [...entry.proofs.keys()], this.verify);
+    return entry.forwarded;
+  }
+
+  /**
    * Is payTo in the seller's live DNS proofs? `outcome` uses the spec's names (section 6.2); `status` is the
    * older field, kept for compatibility.
    *   outcome "absent"     status "none"      no DNS proof (absence proves nothing), or shared hosting
    *   outcome "malformed"  status "none"      an x402payto1 record exists but can't be used; decide as if absent
    *   outcome "verified"   status "match"     it's proven: { level, signature, issued }
    *   outcome "mismatch"   status "mismatch"  proofs exist and this address isn't in them: { proven, rechecked }
+   *   outcome "forwarded"  status "none"      not the host's own, but in its signed forwarded list (a relay)
    *   outcome "unchecked"  status "error"     DNS couldn't be read; decide on other evidence
    * signature: "valid" | "invalid" | "unverifiable" | "none" (a contract wallet without a chain check is
    * "unverifiable", never "invalid").
@@ -322,7 +352,13 @@ export class ProofCache {
         if (!entry.proofs.size) return none(entry);
         if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true, ...H };
       }
-      return { status: "mismatch", outcome: "mismatch", proven: [...entry.proofs.keys()], rechecked, ...H };
+      // Before calling it a mismatch: is it in the host's signed forwarded list (a relay paying a publisher)?
+      const fw = await this.forwardedFor(host, entry).catch(() => null);
+      if (fw?.addresses.some((a) => sameAddress(a, payTo))) {
+        return { status: "none", outcome: "forwarded", forwarded_list: fw.status, ...H };
+      }
+      return { status: "mismatch", outcome: "mismatch", proven: [...entry.proofs.keys()], rechecked,
+        ...(fw ? { forwarded_list: fw.status } : {}), ...H };
     } catch (e) {
       return { status: "error", outcome: "unchecked", error: String(e.message || e), ...H };
     }

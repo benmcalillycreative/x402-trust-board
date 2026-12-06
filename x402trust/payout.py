@@ -87,6 +87,13 @@ CREATE TABLE IF NOT EXISTS payout_proofs (
     detail      TEXT,
     PRIMARY KEY (host, source, address)
 );
+CREATE TABLE IF NOT EXISTS payout_forwarded (
+    host        TEXT NOT NULL,      -- a relay's validly signed forwarded list (spec 3.2, 4.4)
+    address     TEXT NOT NULL,      -- normalized (EVM lowercase)
+    signer      TEXT NOT NULL,
+    issued      TEXT,
+    PRIMARY KEY (host, address)
+);
 CREATE TABLE IF NOT EXISTS payout_seen (
     host        TEXT NOT NULL,      -- every address a host's proof has counted, kept after it's gone
     address     TEXT NOT NULL,
@@ -112,6 +119,67 @@ ANCHOR_DAYS = 30  # an earlier address only anchors the host if a check saw it t
 
 def message(domain, address, issued):
     return MESSAGE.format(domain=domain.lower(), address=address.lower(), issued=issued)
+
+
+FORWARD_HEADER = "x402 payout forwarding\n\nDomain: {domain}\nIssued: {issued}\nForwarded:"
+EVM = re.compile(r"0x[0-9a-fA-F]{40}")
+LEGACY = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")     # untagged non-EVM records predate n= and were Solana
+TAGGED = re.compile(r"[-.%a-zA-Z0-9]{1,128}")           # CAIP-10 account address, when n= names the family
+NAMESPACE = re.compile(r"[-a-z0-9]{3,8}")               # CAIP-2 namespace
+MAX_FORWARDED = 256
+
+
+def family_of(address, tag=None):
+    """An address's chain family (spec 6.2): its tag, eip155 for a 0x address, else None (unknown)."""
+    if tag:
+        return tag
+    return "eip155" if EVM.fullmatch(address or "") else None
+
+
+def quote_family(pay_to, network=None):
+    """A quote's family: its CAIP-2 network's namespace, else the same inference from the address."""
+    n = str(network or "")
+    return n.split(":", 1)[0] if ":" in n else family_of(pay_to)
+
+
+def bad_address(address, tag=None):
+    """None when an address (with its optional family tag) is usable, else why not (spec 3.1, 3.2)."""
+    if not address:
+        return "no address"
+    if tag is not None and not NAMESPACE.fullmatch(tag):
+        return "bad namespace tag"
+    if tag == "eip155" and not EVM.fullmatch(address):
+        return "eip155 tag on a non-0x address"
+    if EVM.fullmatch(address):
+        return None
+    return None if (TAGGED if tag else LEGACY).fullmatch(address) else "unrecognised address"
+
+
+def forwarded_message(domain, issued, addresses):
+    """The forwarded list's signed text (spec 4.4): addresses deduplicated, 0x lower-cased, sorted by UTF-8 bytes."""
+    norm = sorted({a.lower() if EVM.fullmatch(a) else a for a in addresses}, key=lambda a: a.encode("utf-8"))
+    return FORWARD_HEADER.format(domain=domain.lower(), issued=issued) + "".join("\n" + a for a in norm)
+
+
+def check_forwarded(domain, fw, own_signers):
+    """(status, addresses) for a file's forwarded list: valid only when signed (EIP-191, an EOA) by a wallet the
+    domain proves at its deciding level. status: none | invalid | unproven-signer | valid."""
+    if not fw:
+        return "none", []
+    if not isinstance(fw, dict):
+        return "invalid", []
+    addrs = [a for a in (fw.get("addresses") or []) if isinstance(a, str)] if isinstance(fw.get("addresses"), list) else []
+    signer, issued, sig = str(fw.get("signer") or ""), fw.get("issued"), fw.get("signature")
+    if len(addrs) > MAX_FORWARDED or not issued or not sig or not EVM.fullmatch(signer):
+        return "invalid", []
+    if signer.lower() not in {a.lower() for a in own_signers}:
+        return "unproven-signer", []
+    raw = hexbytes(sig)
+    if not raw or len(raw) != 65:
+        return "invalid", []
+    if recover_address(personal_hash(forwarded_message(domain, issued, addrs)), raw) != signer.lower():
+        return "invalid", []
+    return "valid", addrs
 
 
 def _valid_date(issued):
@@ -191,13 +259,35 @@ def parse_file(text, host):
     domain = str(data.get("domain") or host).lower()
     if domain != host:
         return [], f'file says domain "{domain}" but was served from {host}'
-    out = []
+    out, bad = [], 0
     for item in data["payTo"][:20]:
         if isinstance(item, str):
             item = {"address": item}
         if isinstance(item, dict) and item.get("address"):
-            out.append((domain, str(item["address"]), item.get("issued"), item.get("signature")))
-    return out, "" if out else "no addresses listed"
+            address = str(item["address"])
+            tag = item.get("namespace")
+            net = item.get("network")
+            if tag is None and isinstance(net, str) and ":" in net:
+                tag = net.split(":", 1)[0]
+            if bad_address(address, tag):
+                bad += 1
+                continue
+            out.append((domain, address, item.get("issued"), item.get("signature"), family_of(address, tag)))
+    problem = "" if out else "no addresses listed"
+    if bad:
+        problem = (problem + "; " if problem else "") + f"{bad} unusable entr{'y' if bad == 1 else 'ies'}"
+    return out, problem
+
+
+def parse_forwarded(text, host):
+    """The forwarded list from a host's file (unchecked), or None."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or str(data.get("domain") or host).lower() != host:
+        return None
+    return data.get("forwarded")
 
 
 def parse_manifest(text):
@@ -238,7 +328,10 @@ def parse_txt(records, domain):
             k, _, v = part.strip().partition("=")
             fields[k.strip().lower()] = v.strip()
         if fields.get("v") == "x402payto1" and fields.get("a"):
-            out.append((domain, fields["a"], fields.get("d"), fields.get("s")))
+            tag = fields["n"].lower() if "n" in fields else None
+            if bad_address(fields["a"], tag):
+                continue  # malformed: decide as if absent (spec 6.2)
+            out.append((domain, fields["a"], fields.get("d"), fields.get("s"), family_of(fields["a"], tag)))
     return out
 
 
@@ -314,16 +407,18 @@ def check_host(host):
     every name lets the file count."""
     proofs, notes, dns_failed = [], [], False
     text, problem = fetch_file(host)
+    fw = None
     if text is not None:
         entries, problem = parse_file(text, host)
         for e in entries:
             proofs.append(("site",) + e)
+        fw = parse_forwarded(text, host)
     notes.append(f"site file: {problem or 'found'}")
-    text, problem = fetch_file(host, MANIFEST)
-    named = parse_manifest(text) if text else []
+    mtext, problem = fetch_file(host, MANIFEST)
+    named = parse_manifest(mtext) if mtext else []
     if named:
         notes.append(f"x402 manifest: {len(named)} address(es)")
-        proofs += [("manifest", host, a, None, None) for a in named]
+        proofs += [("manifest", host, a, None, None, family_of(a)) for a in named]
     for name in dns_names(host):
         try:
             records = fetch_txt(DNS_LABEL + name)
@@ -336,13 +431,22 @@ def check_host(host):
             notes.append(f"dns {name}: {len(entries)} record(s)")
             proofs += [("dns",) + e for e in entries]
     checked = []
-    for source, domain, address, issued, signature in proofs:
+    for source, domain, address, issued, signature, family in proofs:
         signer, detail = check_signature(domain, address, issued, signature)
         checked.append({"source": source, "domain": domain, "address": norm_addr(address),
-                        "issued": issued, "signer": signer, "detail": detail})
+                        "issued": issued, "signer": signer, "detail": detail, "family": family})
     if dns_failed:
         notes.append("DNS unchecked: kept the previous result")
         return None, "; ".join(notes)
+    # A relay's forwarded list counts only under a signature from a wallet the host proves at its deciding level.
+    deciding = "dns" if any(p["source"] == "dns" for p in checked) else "site"
+    signers = [p["address"] for p in checked if p["source"] == deciding and level_of(p["source"], p["signer"])]
+    status, addrs = check_forwarded(host, fw, signers)
+    if fw is not None:
+        notes.append(f"forwarded list: {status}" + (f" ({len(addrs)} addresses)" if addrs else ""))
+    for a in addrs:
+        checked.append({"source": "forwarded", "domain": host, "address": norm_addr(a), "issued": fw.get("issued"),
+                        "signer": fw.get("signer", "").lower(), "detail": "", "family": family_of(a)})
     return checked, "; ".join(notes)
 
 
@@ -391,10 +495,17 @@ def level_of(source, signer):
 
 def save(conn, host, proofs, summary, now=None):
     now = now or db.now()
+    _migrate(conn)
     conn.execute("DELETE FROM payout_proofs WHERE host=?", (host,))
+    conn.execute("DELETE FROM payout_forwarded WHERE host=?", (host,))
     for p in proofs:
-        conn.execute("INSERT OR REPLACE INTO payout_proofs VALUES (?,?,?,?,?,?,?)",
-                     (host, p["source"], p["domain"], p["address"], p["issued"], p["signer"], p["detail"]))
+        if p["source"] == "forwarded":
+            conn.execute("INSERT OR REPLACE INTO payout_forwarded VALUES (?,?,?,?)",
+                         (host, p["address"], p["signer"], p["issued"]))
+            continue
+        conn.execute("INSERT OR REPLACE INTO payout_proofs (host, source, domain, address, issued, signer, detail, family) "
+                     "VALUES (?,?,?,?,?,?,?,?)",
+                     (host, p["source"], p["domain"], p["address"], p["issued"], p["signer"], p["detail"], p.get("family")))
         level = level_of(p["source"], p["signer"])
         if level:
             conn.execute(
@@ -423,6 +534,33 @@ def run(conn=None, hosts=None, log=print):
     conn.commit()
     log(f"Payout proofs: {found:,} hosts publish one")
     return found
+
+
+def _migrate(conn):
+    conn.executescript(SCHEMA)
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(payout_proofs)")}
+    if "family" not in cols:  # chain family (spec 3.1 n=), added Dec 2026
+        conn.execute("ALTER TABLE payout_proofs ADD COLUMN family TEXT")
+        conn.commit()
+
+
+def families(conn):
+    """{host: {address: family or None}} for stored proofs (None: an untagged non-EVM proof, which counts for
+    every quote, as before n=)."""
+    _migrate(conn)
+    out = {}
+    for host, address, family in conn.execute("SELECT host, address, family FROM payout_proofs"):
+        out.setdefault(host, {})[address] = family or family_of(address)
+    return out
+
+
+def forwarded(conn):
+    """{host: set(addresses)} from relays' validly signed forwarded lists."""
+    _migrate(conn)
+    out = {}
+    for host, address in conn.execute("SELECT host, address FROM payout_forwarded"):
+        out.setdefault(host, set()).add(address)
+    return out
 
 
 def load(conn, now=None):
@@ -527,3 +665,41 @@ def describe(conn, host):
         lines.append(f"  HELD     {address}  new in the payout proof; counts {HOLD_HOURS}h after first seen "
                      "(the earlier address keeps counting until then)")
     return "\n".join(lines)
+
+
+# ---------- the whole decision, for the shared vectors ----------
+
+def decide(host, dns=(), file=None, pay_to=None, network=None):
+    """Spec 6 and 6.2 for one quote from proofs already in hand, stateless (history none): the same function as
+    proofs.js decide(), checked against docs/payout-proof-vectors.json. dns: TXT record texts; file: parsed
+    well-known file or None. Returns {outcome, level?, forwarded_list, history}."""
+    host = host.lower()
+    malformed = False
+    dns_entries = parse_txt(list(dns), host)
+    if sum(1 for r in dns if "x402payto1" in r) > len(dns_entries):
+        malformed = True
+    file_entries = []
+    if file is not None:
+        file_entries, problem = parse_file(json.dumps(file), host)
+        if problem and ("domain" in problem or "unusable" in problem or not isinstance(file, dict)):
+            malformed = True
+    own = [("dns",) + e for e in dns_entries] if dns_entries else [("site",) + e for e in file_entries]
+    proven = []
+    for source, domain, address, issued, signature, family in own:
+        signer, _ = check_signature(domain, address, issued, signature)
+        level = level_of(source, signer)
+        proven.append({"address": address, "family": family, "level": level, "source": source})
+    fw = file.get("forwarded") if isinstance(file, dict) and str(file.get("domain") or "").lower() == host else None
+    status, addrs = check_forwarded(host, fw, [p["address"] for p in proven if p["level"]])
+    same = lambda a, b: a.lower() == b.lower() if EVM.fullmatch(a or "") and EVM.fullmatch(b or "") else a == b
+    base = {"forwarded_list": status, "history": "none"}
+    mine = next((p for p in proven if same(p["address"], pay_to)), None)
+    if mine:
+        return {"outcome": "verified", "level": mine["level"] or mine["source"], **base}
+    if any(same(a, pay_to) for a in addrs):
+        return {"outcome": "forwarded", **base}
+    fam = quote_family(pay_to, network)
+    in_family = [p for p in proven if fam is None or p["family"] is None or p["family"] == fam]
+    if not in_family:
+        return {"outcome": "malformed" if malformed and not proven else "absent", **base}
+    return {"outcome": "mismatch", **base}

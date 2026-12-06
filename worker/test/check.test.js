@@ -115,3 +115,14 @@ test("payToCheck: only proofs in the quote's chain family contradict it, and the
   const unknown = verdict({ url: "https://x.example/a", host: "x.example", noQuery: "https://x.example/a" }, null, EVM_ADDR, "https://b/");
   assert.equal(unknown.pay_to.history, "none", "no board record: nothing to consult");
 });
+
+test("payToCheck: an address in the relay's signed forwarded list is forwarded, not a contradiction", async () => {
+  const { payToCheck } = await import("../src/check.js");
+  const relay = { payout: { proofs: [{ address: "0x" + "a1".repeat(20), level: "dns_signed" }], forwarded: ["0x" + "c4".repeat(20)] } };
+  const fw = payToCheck(relay, null, "0x" + "C4".repeat(20), "eip155:8453");
+  assert.equal(fw.forwarded, true);
+  assert.equal(fw.contradicts_seller_proof, false);
+  assert.equal(fw.proven_by_seller, null);
+  assert.equal(payToCheck(relay, null, "0x" + "dd".repeat(20), "eip155:8453").contradicts_seller_proof, true,
+    "the relay's own routes keep the full check");
+});

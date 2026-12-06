@@ -1,0 +1,33 @@
+"""The shared payout-proof vectors (docs/payout-proof-vectors.json) through the board's payout.decide(): the
+same 20 cases x402-trust-guard runs through proofs.js decide(), so the board and the guard answer alike."""
+
+import json
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from x402trust import payout
+
+DOC = json.loads((Path(__file__).resolve().parent.parent / "docs" / "payout-proof-vectors.json").read_text())
+
+
+class SharedVectors(unittest.TestCase):
+    def test_every_case(self):
+        with mock.patch.object(payout, "SIGNATURE_CHAINS", lambda: []):   # EOA signatures only; never a chain call
+            for c in DOC["cases"]:
+                i = c["input"]
+                with self.subTest(c["id"]):
+                    got = payout.decide(i["host"], i["dns"], i["file"], i["quote"]["payTo"], i["quote"]["network"])
+                    self.assertEqual(got["outcome"], c["expected"]["outcome"], c["why"])
+                    self.assertEqual(got["forwarded_list"], c["expected"]["forwarded_list"])
+                    if "level" in c["expected"]:
+                        self.assertEqual(got["level"], c["expected"]["level"])
+
+    def test_forwarded_message_matches_the_js_shape(self):
+        msg = payout.forwarded_message("Relay.Example", "2026-12-05", ["0xBB" + "0" * 38, "7xKX", "0xaa" + "0" * 38, "7xKX"])
+        self.assertEqual(msg, "x402 payout forwarding\n\nDomain: relay.example\nIssued: 2026-12-05\nForwarded:\n"
+                              "0xaa" + "0" * 38 + "\n0xbb" + "0" * 38 + "\n7xKX")
+
+
+if __name__ == "__main__":
+    unittest.main()

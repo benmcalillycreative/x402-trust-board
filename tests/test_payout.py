@@ -110,7 +110,7 @@ class Formats(unittest.TestCase):
                            "payTo": [{"address": ADDR, "issued": "2026-11-04", "signature": SIG_API}]})
         entries, problem = payout.parse_file(text, "api.example.com")
         self.assertEqual(problem, "")
-        self.assertEqual(entries, [("api.example.com", ADDR, "2026-11-04", SIG_API)])
+        self.assertEqual(entries, [("api.example.com", ADDR, "2026-11-04", SIG_API, "eip155")])
 
     def test_file_for_another_host_is_rejected(self):
         text = json.dumps({"domain": "example.com", "payTo": [ADDR]})
@@ -119,7 +119,7 @@ class Formats(unittest.TestCase):
     def test_txt(self):
         rec = f"v=x402payto1; a={ADDR}; d=2026-11-04; s={SIG_ROOT}"
         self.assertEqual(payout.parse_txt([rec, "v=spf1 -all"], "example.com"),
-                         [("example.com", ADDR, "2026-11-04", SIG_ROOT)])
+                         [("example.com", ADDR, "2026-11-04", SIG_ROOT, "eip155")])
 
     def test_dns_names_skip_shared_hosting(self):
         self.assertEqual(payout.dns_names("api.example.com"), ["api.example.com", "example.com"])
@@ -376,6 +376,76 @@ class CheckHost(unittest.TestCase):
         self.assertEqual(by_addr, {ADDR: "wallet", OTHER: "invalid"})
         self.assertIn("site file: found", summary)
 
+
+
+
+class FamilyAndForwarded(unittest.TestCase):
+    """Spec 6.2 on the board: only proofs in the quote's chain family make a mismatch, and an address in a
+    relay's signed forwarded list reads payout_forwarded, not a mismatch."""
+    ALGO = "6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI"
+    SOL = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru"
+
+    def ctx(self, declared, families=None, forwarded=None):
+        c = Context.__new__(Context)
+        c.wallet_domains, c.rotating_hosts = defaultdict(set), set()
+        c.payout = {"api.example.com": declared}
+        c.payout_family = {"api.example.com": families or {}}
+        c.payout_forwarded = {"api.example.com": set(forwarded or ())}
+        return c
+
+    def ep(self, listed, network):
+        return {"host": "api.example.com", "resource": "https://api.example.com/x", "catalog_json": json.dumps(
+            {"accepts": [{"scheme": "exact", "network": network, "amount": "1000", "payTo": listed}]})}
+
+    def test_algorand_quote_is_not_a_mismatch_against_evm_proofs(self):
+        net = "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"
+        flags = wallet_flags(self.ep(self.ALGO, net), [{"quoted_pay_to": self.ALGO, "quoted_network": net}],
+                             self.ctx({ADDR: "dns_signed"}))
+        self.assertNotIn("payout_mismatch", flags)
+
+    def test_swapped_address_in_the_proven_family_still_is(self):
+        flags = wallet_flags(self.ep(OTHER, "eip155:8453"), [{"quoted_pay_to": OTHER, "quoted_network": "eip155:8453"}],
+                             self.ctx({ADDR: "dns_signed"}))
+        self.assertEqual(flags, {"payout_mismatch"})
+
+    def test_untagged_non_evm_proof_counts_everywhere(self):
+        flags = wallet_flags(self.ep(OTHER, "eip155:8453"), [{"quoted_pay_to": OTHER, "quoted_network": "eip155:8453"}],
+                             self.ctx({self.SOL: "dns"}, {self.SOL: None}))
+        self.assertEqual(flags, {"payout_mismatch"}, "a legacy record keeps today's result")
+        flags = wallet_flags(self.ep(OTHER, "eip155:8453"), [{"quoted_pay_to": OTHER, "quoted_network": "eip155:8453"}],
+                             self.ctx({self.SOL: "dns"}, {self.SOL: "solana"}))
+        self.assertNotIn("payout_mismatch", flags, "tagged solana: says nothing about an EVM quote")
+
+    def test_forwarded_address(self):
+        pub = "0x" + "c4" * 20
+        flags = wallet_flags(self.ep(pub, "eip155:8453"), [{"quoted_pay_to": pub, "quoted_network": "eip155:8453"}],
+                             self.ctx({ADDR: "dns_signed"}, forwarded=[pub]))
+        self.assertEqual(flags, {"payout_forwarded"})
+        self.assertEqual(severity("payout_forwarded"), "info")
+
+    def test_family_and_forwarded_survive_storage(self):
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        conn.executescript(payout.SCHEMA)
+        conn.execute("CREATE TABLE IF NOT EXISTS legacy_check (x)")
+        proofs = [{"source": "dns", "domain": "example.com", "address": ADDR, "issued": "2026-11-04", "signer": "wallet",
+                   "detail": "", "family": "eip155"},
+                  {"source": "dns", "domain": "example.com", "address": self.ALGO, "issued": None, "signer": "unsigned",
+                   "detail": "", "family": "algorand"},
+                  {"source": "forwarded", "domain": "api.example.com", "address": "0x" + "c4" * 20, "issued": "2026-12-05",
+                   "signer": ADDR, "detail": "", "family": "eip155"}]
+        payout.save(conn, "api.example.com", proofs, "test")
+        self.assertEqual(payout.families(conn)["api.example.com"], {ADDR: "eip155", self.ALGO: "algorand"})
+        self.assertEqual(payout.forwarded(conn), {"api.example.com": {"0x" + "c4" * 20}})
+        self.assertNotIn("0x" + "c4" * 20, payout.load(conn)["api.example.com"], "forwarded is never the host's own")
+
+    def test_old_database_gets_the_family_column(self):
+        import sqlite3
+        conn = sqlite3.connect(":memory:")
+        conn.execute("CREATE TABLE payout_proofs (host TEXT NOT NULL, source TEXT NOT NULL, domain TEXT NOT NULL, "
+                     "address TEXT NOT NULL, issued TEXT, signer TEXT NOT NULL, detail TEXT, PRIMARY KEY (host, source, address))")
+        conn.execute("INSERT INTO payout_proofs VALUES ('h', 'dns', 'h', ?, NULL, 'unsigned', '')", (self.SOL,))
+        self.assertEqual(payout.families(conn), {"h": {self.SOL: None}}, "untagged rows from before: unknown family")
 
 if __name__ == "__main__":
     unittest.main()

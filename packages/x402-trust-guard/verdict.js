@@ -63,6 +63,13 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
   const proofs = all.some((p) => String(p.level || "").startsWith("dns"))
     ? all.filter((p) => String(p.level || "").startsWith("dns")) : all;
   const proof = proofs.find((p) => norm(p.address) === norm(payTo));
+  // A relay's signed forwarded list (spec 3.2): a publisher's address it pays on their behalf. Never the
+  // seller's own (so not proven_by_seller), and never a contradiction.
+  if (!proof && (seller?.payout?.forwarded || []).some((a) => norm(a) === norm(payTo))) {
+    return { address: payTo, proven_by_seller: null, forwarded: true,
+      matches_listing: endpoint?.listed_pay_to ? norm(endpoint.listed_pay_to) === norm(payTo) : null,
+      contradicts_seller_proof: false, history: "monitor" };
+  }
   // Only proofs in the quote's chain family can contradict it: a multi-chain seller's EVM proofs say nothing
   // about its Algorand address. Untagged non-EVM proofs and quotes of unknown family count everywhere.
   const fam = quoteFamily(payTo, network);

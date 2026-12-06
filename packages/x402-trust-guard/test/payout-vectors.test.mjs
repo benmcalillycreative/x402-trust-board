@@ -50,13 +50,13 @@ const SABOTAGE = {
     '  return { outcome: forwardedList === "valid" ? "forwarded" : "mismatch", ...H };\n}'],
     ["relay-own-route-swapped"]],
   // The forwarded list counts without its signature being checked.
-  "unsigned-list-counts": [["  const mine = own.find((p) => sameAddress(p.address, payTo));",
-    "  if (fw && Array.isArray(fw.addresses)) forwarded = fw.addresses;\n  const mine = own.find((p) => sameAddress(p.address, payTo));"],
+  "unsigned-list-counts": [['  const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];\n',
+    '  const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];\n  return { status: "valid", addresses: addrs };\n'],
     ["forwarded-list-unsigned", "forwarded-list-tampered", "forwarded-list-unproven-signer", "forwarded-signer-only-in-file",
       "forwarded-list-other-domain"]],
   // The list's signer may be any wallet the file names, even when DNS decides.
-  "file-signer-over-dns": [["else if (!own.some((p) => sameAddress(p.address, fw.signer)))",
-    "else if (![...own, ...fileProofs].some((p) => sameAddress(p.address, fw.signer)))"],
+  "file-signer-over-dns": [["await checkForwarded(h, fileOk ? file.forwarded : null, own.map((p) => p.address), verify);",
+    "await checkForwarded(h, fileOk ? file.forwarded : null, [...own, ...fileProofs].map((p) => p.address), verify);"],
     ["forwarded-signer-only-in-file"]],
 };
 

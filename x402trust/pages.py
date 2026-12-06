@@ -366,7 +366,8 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
 
 
-def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None, looks=None):
+def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None, looks=None,
+                forwarded=None):
     """Machine-readable seller record: what the check-before-you-pay API reads."""
     from .report import listed_on
     grade, avg = host_grade(rows)
@@ -413,12 +414,18 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
         "payout": {
             "verified": level in ("dns_signed", "site_signed"),
             "best_level": level,
-            "proofs": [{"address": p["address"], "level": p["level"]} for p in proofs],
+            # family: the proof's chain family (spec 3.1 n=), null for an untagged non-EVM proof. Only proofs in a
+            # quote's family can contradict it (spec 6.2).
+            "proofs": [{"address": p["address"], "level": p["level"],
+                        **({"family": p["family"]} if p.get("family") else {})} for p in proofs],
             # When the board last read this seller's DNS record and payout file (at most daily). Clients that
             # want fresher than that read DNS themselves, as x402-trust-guard does by default.
             "checked_at": checked_at,
             # New addresses waiting out the hold (spec section 7): not counted yet.
             "held": held or [],
+            # A relay's validly signed forwarded list (spec 3.2): publishers' addresses it pays on their behalf.
+            # They read "forwarded", never verified, and never as a contradiction.
+            "forwarded": sorted(forwarded or []),
         },
         "onchain": ({k: onchain.get(k) for k in ("usd", "payments", "payers", "own_share") if k in onchain}
                     if onchain else None),
@@ -800,9 +807,11 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     conn.executescript(payout.SCHEMA)
     checked = dict(conn.execute("SELECT host, checked_at FROM payout_checks").fetchall())
     holding = payout.held(conn)
+    fams = payout.families(conn)
+    fwd = payout.forwarded(conn)
     proofs = defaultdict(list)
     for host, address, lv in ((h, a, l) for h, m in levels.items() for a, l in m.items()):
-        proofs[host].append({"address": address, "level": lv})
+        proofs[host].append({"address": address, "level": lv, "family": fams.get(host, {}).get(address)})
     all_notes = notes.load()
     chain = {h["host"]: h for h in (onchain_hosts or [])}
     (outdir / "seller").mkdir(parents=True, exist_ok=True)
@@ -823,7 +832,8 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
         sj = seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
-                         checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks)
+                         checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks,
+                         fwd.get(host.split(":")[0]))
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(sj, separators=(",", ":")))
         (outdir / "seller" / f"{s}.md").write_text(agentdocs.seller_md(sj))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))

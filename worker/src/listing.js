@@ -186,6 +186,18 @@ export function analyze({ target, validate, merchant, seller, validateError, mer
       "The board hasn't seen this URL in the Bazaar, Circle's marketplace or the MPP directory, so it has no availability history for it.");
   }
 
+  // 5. Payout proofs for non-EVM addresses without a chain-family tag (payout-proof spec 3.1, n=). They still
+  //    count, but against every quote: an untagged Solana record can make the seller's Algorand quote read as a
+  //    mismatch. Telling the seller here means they hear it before an agent's client does.
+  const untagged = (seller?.payout?.proofs || []).filter((p) => !p.family && !/^0x[0-9a-fA-F]{40}$/.test(String(p.address || "")));
+  if (untagged.length) {
+    add("warn", "Payout proof without a chain tag",
+      `${untagged.map((p) => p.address).join(", ")} ${untagged.length === 1 ? "is a non-EVM address" : "are non-EVM addresses"} ` +
+        "published without n=, so clients can't tell which chain it's for, and it counts against quotes on every chain.",
+      "Add the chain's CAIP-2 namespace to the record, for example `n=solana` or `n=algorand` in the _x402-payto TXT record " +
+        "(or \"namespace\" in the payout file entry). The record builder at settlewatch.com/verify.html adds it for you.");
+  }
+
   // Being unlisted is the outcome, not one of the causes: count only the things that block a listing.
   const failed = findings.filter((f) => f.status === "fail" && f.title !== "Not listed in the Bazaar yet").length;
   const listed = Boolean(index && index.active);

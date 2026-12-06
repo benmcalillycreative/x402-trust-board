@@ -196,8 +196,11 @@ test("live DNS proof: an address new to the seller's proof is held (spec 7), unl
 });
 
 test("proof cache: TTL, a live re-check only on a miss, rate-limited, shared hosting skipped", async () => {
-  let t = 0, n = 0, records = [GOOD];
-  const f = async () => { n++; return new Response(JSON.stringify({ Status: 0, Answer: records.map((a) => ({ type: 16, TTL: 600, data: `"v=x402payto1; " "a=${a}"` })) })); };
+  let t = 0, n = 0, files = 0, records = [GOOD];
+  const f = async (url) => {
+    if (String(url).includes("/.well-known/")) { files++; return new Response("", { status: 404 }); }  // no forwarded list
+    n++; return new Response(JSON.stringify({ Status: 0, Answer: records.map((a) => ({ type: 16, TTL: 600, data: `"v=x402payto1; " "a=${a}"` })) }));
+  };
   const pc = new ProofCache({ fetch: f, doh: "https://doh.test/q", now: () => t });
   assert.equal((await pc.check("api.seller.example", GOOD)).status, "match");
   assert.equal(n, 2, "host and parent looked up once");
@@ -206,6 +209,9 @@ test("proof cache: TTL, a live re-check only on a miss, rate-limited, shared hos
   t = 30e3;
   assert.equal((await pc.check("api.seller.example", NEW)).status, "mismatch");
   assert.equal(n, 2, "no re-check within a minute of the last lookup");
+  assert.equal(files, 1, "before a mismatch, the host's file is read once for a forwarded list");
+  await pc.check("api.seller.example", NEW);
+  assert.equal(files, 1, "and cached with the DNS entry");
   t = 90e3; records = [GOOD, NEW];
   assert.equal((await pc.check("api.seller.example", NEW)).status, "match", "after a minute a miss re-checks live and finds the rotation");
   assert.equal(n, 4);
@@ -490,4 +496,23 @@ test("live DNS results report history none (spec 6.2): this cache keeps no recor
   const pc = new ProofCache({ fetch: stub, doh: "https://doh.test/q" });
   for (const p of [GOOD, SWAP]) assert.equal((await pc.check("h.example", p)).history, "none");
   assert.equal((await pc.check("", GOOD)).history, "none");
+});
+
+test("live check reads a relay's signed forwarded list before calling a mismatch (spec 3.2)", async () => {
+  const { forwardedMessage } = await import("../proofs.js");
+  const { recoverMessageAddress } = await import("viem");
+  const relay = privateKeyToAccount(generatePrivateKey());
+  const pub = "0x" + "c4".repeat(20);
+  const fw = { addresses: [pub], issued: "2026-12-05", signer: relay.address,
+    signature: await relay.signMessage({ message: forwardedMessage("relay.example", "2026-12-05", [pub]) }) };
+  const f = async (url) => String(url).includes("/.well-known/")
+    ? new Response(JSON.stringify({ version: 1, domain: "relay.example", payTo: [], forwarded: fw }))
+    : new Response(JSON.stringify({ Status: 0, Answer: [{ type: 16, TTL: 300, data: `"v=x402payto1; a=${relay.address}"` }] }));
+  const verify = async (a, m, s) => (await recoverMessageAddress({ message: m, signature: s })).toLowerCase() === a.toLowerCase();
+  const pc = new ProofCache({ fetch: f, doh: "https://doh.test/q", verify });
+  const r = await pc.check("relay.example", pub, { network: "eip155:8453" });
+  assert.equal(r.outcome, "forwarded");
+  assert.equal(r.status, "none", "never a mismatch, never verified");
+  assert.equal((await pc.check("relay.example", SWAP, { network: "eip155:8453" })).outcome, "mismatch", "the relay's own routes keep the check");
+  assert.equal(reconcile({ verdict: "ok", reasons: [], pay_to: { address: pub } }, r).verdict, "ok");
 });

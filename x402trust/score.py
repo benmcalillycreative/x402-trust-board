@@ -57,6 +57,7 @@ FLAG_TEXT = {
     "payout_verified": "Payout address verified (its site + wallet signature)",
     # info (no penalty)
     "payout_declared": "Payout address listed by its own site (not signed)",
+    "payout_forwarded": "Pays a publisher this host forwards for, in its signed forwarded list (not the host's own address)",
     "rotating_wallet": "Fresh payment address each request",
     "sibling_wallet": "Pays into another wallet this service lists",
     "network_changed": "Now asks for payment on a different network than its listing",
@@ -152,6 +153,8 @@ class Context:
             self.lookalikes = {}
         self.notes = owner_notes.load()
         self.payout = payout.load(conn)  # {host: {address: level}} from sellers' own proofs
+        self.payout_family = payout.families(conn)  # {host: {address: chain family or None}}
+        self.payout_forwarded = payout.forwarded(conn)  # {host: set(addresses)} from relays' signed lists
         try:
             self.onchain = chain.summaries(conn)  # {address: real USDC payments received on Base}
         except Exception:
@@ -244,10 +247,21 @@ def wallet_flags(ep, healthy, ctx):
     all_quotes = [norm_addr(p["quoted_pay_to"]) for p in with_wallet]
     fresh_each_time = len(all_quotes) >= 2 and len(set(all_quotes)) == len(all_quotes)
     if declared and ep["host"] not in ctx.rotating_hosts:
+        host = (ep["host"] or "").split(":")[0]
         level = declared.get(latest_quote)
-        # Only the seller's purpose-made proof (payout file or DNS) can make a mismatch;
-        # a general service manifest might just be out of date.
-        strong = any(v != "manifest" for v in declared.values())
+        if level is None and latest_quote in getattr(ctx, "payout_forwarded", {}).get(host, set()):
+            return {"payout_forwarded"}  # a relay's signed list names it: not the host's own, not a mismatch
+        # Only the seller's purpose-made proof (payout file or DNS) can make a mismatch, and only a proof in the
+        # quote's chain family (spec 6.2): a multi-chain seller's EVM proofs say nothing about its Algorand
+        # address. A general service manifest might just be out of date.
+        fams = getattr(ctx, "payout_family", {}).get(host, {})
+        try:
+            network = with_wallet[-1]["quoted_network"]
+        except (IndexError, KeyError):
+            network = None
+        fam = payout.quote_family(latest_quote, network)
+        strong = any(v != "manifest" and (fam is None or fams.get(a, payout.family_of(a)) in (None, fam))
+                     for a, v in declared.items())
         if level is None and strong and not fresh_each_time:
             return {"payout_mismatch"}
         if level is not None:
