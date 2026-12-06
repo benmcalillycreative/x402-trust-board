@@ -483,3 +483,11 @@ test("live DNS check: only proofs in the quote's chain family can make a mismatc
   assert.equal((await pc2.check("fam.example", "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
     { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" })).outcome, "mismatch", "a tagged Solana proof covers Solana quotes");
 });
+
+test("live DNS results report history none (spec 6.2): this cache keeps no record of earlier addresses", async () => {
+  const stub = async () => new Response(JSON.stringify({ Status: 0,
+    Answer: [{ name: "_x402-payto.h.example", type: 16, TTL: 300, data: `"v=x402payto1; a=${GOOD}"` }] }));
+  const pc = new ProofCache({ fetch: stub, doh: "https://doh.test/q" });
+  for (const p of [GOOD, SWAP]) assert.equal((await pc.check("h.example", p)).history, "none");
+  assert.equal((await pc.check("", GOOD)).history, "none");
+});

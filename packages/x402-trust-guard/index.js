@@ -137,7 +137,7 @@ export function trustGuardHook(opts = {}) {
       if (res.status === 404) return verdict(target, null, payTo, o.board);
       if (!res.ok) throw new Error(`board returned HTTP ${res.status}`);
       const seller = await res.json();
-      const result = verdict(target, seller, payTo, o.board);
+      const result = verdict(target, seller, payTo, o.board, Date.now(), req?.network);
       // The board's file says the address contradicts the seller's proof, or holds it as new: ask DNS live.
       if (o.dnsProofs && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
         const live = await proofs.check(target.host, payTo, { fresh: true, network: req?.network });

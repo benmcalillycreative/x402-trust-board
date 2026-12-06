@@ -43,22 +43,37 @@ export function findEndpoint(seller, target) {
 }
 
 const norm = (a) => (a || "").trim().toLowerCase();
+const EVM = /^0x[0-9a-fA-F]{40}$/;
+// Chain family (payout-proof spec 6.2): a proof's tag, else eip155 for a 0x address, else unknown (null).
+// The quote's family is its CAIP-2 network's namespace, else the same inference from the address.
+const proofFamily = (p) => p.family || (EVM.test(String(p.address || "")) ? "eip155" : null);
+const quoteFamily = (payTo, network) => {
+  const n = String(network || "");
+  return n.includes(":") ? n.slice(0, n.indexOf(":")) : EVM.test(String(payTo || "")) ? "eip155" : null;
+};
 
-/** Is the address the agent is about to pay one the seller has proven is theirs? */
-export function payToCheck(seller, endpoint, payTo) {
+/**
+ * Is the address the agent is about to pay one the seller has proven is theirs? `history` is "monitor": the
+ * board keeps each domain's earlier addresses, which is what its hold for new ones rests on (spec 6.2).
+ */
+export function payToCheck(seller, endpoint, payTo, network = null) {
   if (!payTo) return null;
   const all = seller?.payout?.proofs || [];
   // DNS decides when it exists: a hijacked web server can rewrite its own proof file, not the DNS.
   const proofs = all.some((p) => String(p.level || "").startsWith("dns"))
     ? all.filter((p) => String(p.level || "").startsWith("dns")) : all;
   const proof = proofs.find((p) => norm(p.address) === norm(payTo));
-  const strong = proofs.some((p) => p.level !== "manifest");
+  // Only proofs in the quote's chain family can contradict it: a multi-chain seller's EVM proofs say nothing
+  // about its Algorand address. Untagged non-EVM proofs and quotes of unknown family count everywhere.
+  const fam = quoteFamily(payTo, network);
+  const strong = proofs.some((p) => p.level !== "manifest" && (fam === null || proofFamily(p) === null || proofFamily(p) === fam));
   return {
     address: payTo,
     proven_by_seller: proof ? proof.level : null,
     matches_listing: endpoint?.listed_pay_to ? norm(endpoint.listed_pay_to) === norm(payTo) : null,
-    // The seller published a payout proof and this address isn't in it.
+    // The seller published a payout proof in this address's family and this address isn't in it.
     contradicts_seller_proof: !proof && strong,
+    history: "monitor",
   };
 }
 
@@ -70,7 +85,7 @@ export function payToCheck(seller, endpoint, payTo) {
  *            address the seller's own payout proof contradicts
  *   unknown  the board has never seen this seller
  */
-export function verdict(target, seller, payTo, board, now = Date.now()) {
+export function verdict(target, seller, payTo, board, now = Date.now(), network = null) {
   const base = { url: target.url, host: target.host, board };
   if (!seller) {
     return {
@@ -79,11 +94,12 @@ export function verdict(target, seller, payTo, board, now = Date.now()) {
       reasons: ["This seller isn't in the x402 Bazaar, Circle's marketplace or the MPP directory, so the board has no history for it."],
       endpoint: null,
       seller: null,
-      pay_to: payTo ? { address: payTo, proven_by_seller: null, matches_listing: null, contradicts_seller_proof: false } : null,
+      pay_to: payTo ? { address: payTo, proven_by_seller: null, matches_listing: null, contradicts_seller_proof: false,
+        history: "none" } : null,
     };
   }
   const ep = findEndpoint(seller, target);
-  const pay = payToCheck(seller, ep, payTo);
+  const pay = payToCheck(seller, ep, payTo, network);
   const flags = ep?.flags || [];
   const reasons = [];
   let v = "ok";

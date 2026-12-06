@@ -333,7 +333,7 @@ app.get("/v1/check", async (c) => {
     return c.json({ error: "Couldn't read the board just now; you weren't charged. Try again shortly." }, 503);
   }
   const payTo = c.req.query("payTo");
-  let result = verdict(target, seller, payTo, c.env.BOARD_URL);
+  let result = verdict(target, seller, payTo, c.env.BOARD_URL, Date.now(), c.req.query("network") || null);
   // The board reads payout proofs about daily. When its data says the address contradicts the seller's
   // proof, or holds it as new, look at DNS live before answering (proofs.js reconcile decides).
   if (seller && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {

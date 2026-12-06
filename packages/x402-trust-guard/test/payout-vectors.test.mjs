@@ -46,8 +46,8 @@ const SABOTAGE = {
   "no-family-rule": [["const inFamily = own.filter((p) => fam === null || p.family === null || p.family === fam);", "const inFamily = own;"],
     ["algorand-quote-evm-only-proofs", "evm-quote-without-network"]],
   // A host-wide relay pass: any address outside the host's set reads forwarded once a valid list exists.
-  "host-wide-relay": [['  return { outcome: "mismatch", forwarded_list: forwardedList };\n}',
-    '  return { outcome: forwardedList === "valid" ? "forwarded" : "mismatch", forwarded_list: forwardedList };\n}'],
+  "host-wide-relay": [['  return { outcome: "mismatch", ...H };\n}',
+    '  return { outcome: forwardedList === "valid" ? "forwarded" : "mismatch", ...H };\n}'],
     ["relay-own-route-swapped"]],
   // The forwarded list counts without its signature being checked.
   "unsigned-list-counts": [["  const mine = own.find((p) => sameAddress(p.address, payTo));",

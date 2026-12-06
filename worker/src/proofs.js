@@ -146,7 +146,7 @@ const sameAddress = (a, b) => (EVM.test(a) && EVM.test(b) ? a.toLowerCase() === 
  *   dns      TXT record texts found for the host and its parents ([] = a clean answer with no record)
  *   file     the parsed /.well-known/x402-payto.json, or null
  *   verify   async (address, message, signature) => true | false | null
- * Returns { outcome, level?, signature?, forwarded_list }.
+ * Returns { outcome, level?, signature?, forwarded_list, history: "none" }.
  */
 export async function decide({ host, dns = [], file = null, payTo, network = null, verify = null }) {
   const h = norm(host);
@@ -198,13 +198,14 @@ export async function decide({ host, dns = [], file = null, payTo, network = nul
       if (forwardedList === "valid") forwarded = addrs;
     }
   }
+  const H = { forwarded_list: forwardedList, history: "none" };
   const mine = own.find((p) => sameAddress(p.address, payTo));
-  if (mine) return { outcome: "verified", level: mine.level, signature: mine.signatureStatus, forwarded_list: forwardedList };
-  if (forwarded.some((a) => sameAddress(a, payTo))) return { outcome: "forwarded", forwarded_list: forwardedList };
+  if (mine) return { outcome: "verified", level: mine.level, signature: mine.signatureStatus, ...H };
+  if (forwarded.some((a) => sameAddress(a, payTo))) return { outcome: "forwarded", ...H };
   const fam = quoteFamily(payTo, network);
   const inFamily = own.filter((p) => fam === null || p.family === null || p.family === fam);
-  if (!inFamily.length) return { outcome: malformed && !own.length ? "malformed" : "absent", forwarded_list: forwardedList };
-  return { outcome: "mismatch", forwarded_list: forwardedList };
+  if (!inFamily.length) return { outcome: malformed && !own.length ? "malformed" : "absent", ...H };
+  return { outcome: "mismatch", ...H };
 }
 
 /**
@@ -286,11 +287,14 @@ export class ProofCache {
    * fresh: true skips the cache (still rate-limited per domain).
    */
   async check(host, payTo, { fresh = false, network = null } = {}) {
-    if (!payTo || !dnsNames(host).length) return { status: "none", outcome: "absent" };
-    const none = (e) => ({ status: "none", outcome: e.malformed ? "malformed" : "absent" });
+    // Every result reports the verifier's history mode (spec 6.2): this cache keeps no record of a domain's
+    // earlier addresses, so "none". The board, which does, reports "monitor".
+    const H = { history: "none" };
+    if (!payTo || !dnsNames(host).length) return { status: "none", outcome: "absent", ...H };
+    const none = (e) => ({ status: "none", outcome: e.malformed ? "malformed" : "absent", ...H });
     const match = (e) => {
       const { family: _f, ...d } = e.details?.get(norm(payTo)) || {};
-      return { status: "match", outcome: "verified", level: e.proofs.get(norm(payTo)), ...d };
+      return { status: "match", outcome: "verified", level: e.proofs.get(norm(payTo)), ...d, ...H };
     };
     // Only proofs in the quote's chain family count toward a mismatch (spec 6.2); untagged non-EVM proofs
     // and quotes of unknown family count everywhere, as before the rule.
@@ -310,17 +314,17 @@ export class ProofCache {
       }
       if (!entry.proofs.size) return none(entry);
       if (entry.proofs.has(norm(payTo))) return match(entry);
-      if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true };
+      if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true, ...H };
       if (!rechecked && canRefetch) {
         entry = await this.load(host); // the only path that pays for a live lookup
         rechecked = true;
         if (entry.proofs.has(norm(payTo))) return match(entry);
         if (!entry.proofs.size) return none(entry);
-        if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true };
+        if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true, ...H };
       }
-      return { status: "mismatch", outcome: "mismatch", proven: [...entry.proofs.keys()], rechecked };
+      return { status: "mismatch", outcome: "mismatch", proven: [...entry.proofs.keys()], rechecked, ...H };
     } catch (e) {
-      return { status: "error", outcome: "unchecked", error: String(e.message || e) };
+      return { status: "error", outcome: "unchecked", error: String(e.message || e), ...H };
     }
   }
 }
@@ -336,6 +340,7 @@ export const withProof = (seller, proof) =>
 /** The spec-named fields of a live check, for the result (spec 6.2). */
 const liveFields = (live) => ({
   dns_outcome: live.outcome || null,
+  ...(live.history ? { dns_history: live.history } : {}),
   ...(live.signature ? { dns_signature: live.signature } : {}),
   ...(live.issued ? { dns_issued: live.issued } : {}),
 });

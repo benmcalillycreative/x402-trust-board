@@ -97,3 +97,21 @@ test("a look-alike seller gets caution with the details", () => {
   assert.equal(v.verdict, "caution");
   assert.match(v.reasons.join(" "), /Possible impostor: this seller first appeared 2026-11-20/);
 });
+
+test("payToCheck: only proofs in the quote's chain family contradict it, and the board reports history", async () => {
+  const { payToCheck, verdict } = await import("../src/check.js");
+  const EVM_ADDR = "0x" + "a1".repeat(20);
+  const SOL = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru";
+  const seller = { payout: { proofs: [{ address: EVM_ADDR, level: "dns_signed" }] } };
+  const algo = payToCheck(seller, null, "6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI", "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k");
+  assert.equal(algo.contradicts_seller_proof, false, "EVM-only proofs say nothing about an Algorand quote");
+  assert.equal(algo.history, "monitor");
+  assert.equal(payToCheck(seller, null, "0x" + "dd".repeat(20), "eip155:8453").contradicts_seller_proof, true);
+  assert.equal(payToCheck(seller, null, "0x" + "dd".repeat(20)).contradicts_seller_proof, true, "no network: 0x is eip155");
+  const legacy = { payout: { proofs: [{ address: SOL, level: "dns" }] } };   // untagged non-EVM: counts for every family
+  assert.equal(payToCheck(legacy, null, "0x" + "dd".repeat(20), "eip155:8453").contradicts_seller_proof, true);
+  const tagged = { payout: { proofs: [{ address: SOL, level: "dns", family: "solana" }] } };
+  assert.equal(payToCheck(tagged, null, "0x" + "dd".repeat(20), "eip155:8453").contradicts_seller_proof, false);
+  const unknown = verdict({ url: "https://x.example/a", host: "x.example", noQuery: "https://x.example/a" }, null, EVM_ADDR, "https://b/");
+  assert.equal(unknown.pay_to.history, "none", "no board record: nothing to consult");
+});
