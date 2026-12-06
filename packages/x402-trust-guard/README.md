@@ -256,7 +256,9 @@ const keys = JSON.parse(await readFile("settlewatch-keys.json", "utf8"));
 const { valid, reason, retired } = await verifyReceipt(answer, { keys, expect: { url, payTo, amount, network, asset } });
 ```
 
-A receipt carries a key id, never a key, so a verifier only ever uses keys it already holds. Without `keys`,
+A receipt carries a key id, never a key, so a verifier only ever uses keys it already holds. Pin by saving
+the document itself, as above, never by copying a key or key id by hand: a typo makes every honest receipt read
+invalid, which looks the same as a forged one. Without `keys`,
 `verifyReceipt` fetches the published document at verification time, which trusts whatever that URL serves
 then. A receipt stays valid as a record however old it is; if you use one as a gate before paying, bound it
 with `maxAgeSeconds` (for example 600), so a verdict from last month can't stand in for today's. `retired` is true for a receipt signed by a key Settle Watch has since retired; it was valid when issued,
