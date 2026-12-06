@@ -29,9 +29,9 @@ When Claude is about to pay a 402 on its own, the check-before-paying skill runs
 
 A check never moves money and never pays the seller. It informs your decision about a payment you're about to make. Settle Watch can't see what a paid call delivers, and its data refreshes about every six hours, so treat a verdict as one input, not a guarantee. How grades and verdicts work: https://settlewatch.com/method.html
 
-## Limits and the paid check
+## Limits
 
-The connector's checks are free, up to 100 a day per session. The same verdict is also sold per call for $0.01 USDC on Base at `https://api.settlewatch.com/v1/check`, with a receipt signed by Settle Watch. The skill only uses the paid check if you ask for a signed record or run out of free checks, and only after telling you the cost, with a wallet you already use.
+The connector's checks are free, up to 100 a day per session. The plugin never pays for anything, never builds a payment and never asks you to sign one.
 
 ## Data
 

@@ -1,7 +1,7 @@
 {
   "name": "settle-watch",
   "displayName": "Settle Watch",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Check an x402, MPP or L402 seller before an agent pays it: does it answer reliably, do its payment terms match its listing, and is the address it asks you to pay one the seller has proven is theirs.",
   "author": {
     "name": "Settle Watch",
