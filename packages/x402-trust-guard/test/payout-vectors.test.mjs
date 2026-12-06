@@ -1,0 +1,70 @@
+// The shared payout-proof vectors (docs/payout-proof-vectors.json): chain family and n= (spec 3.1, 6.2) and the
+// signed forwarded list (3.2, 4.4). Each case runs through proofs.js decide(); then four deliberate breaks of the
+// rules must each fail exactly the cases written to catch them, so the vectors can't pass a verifier that
+// skips a rule.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { recoverMessageAddress } from "viem";
+import * as proofs from "../proofs.js";
+
+const doc = JSON.parse(readFileSync(new URL("../../../docs/payout-proof-vectors.json", import.meta.url), "utf8"));
+const verify = async (address, message, signature) =>
+  (await recoverMessageAddress({ message, signature })).toLowerCase() === address.toLowerCase();
+const run = (decide, c) => decide({ host: c.input.host, dns: c.input.dns, file: c.input.file,
+  payTo: c.input.quote.payTo, network: c.input.quote.network, verify });
+
+async function failures(decide) {
+  const failed = [];
+  for (const c of doc.cases) {
+    const got = await run(decide, c).catch(() => null);
+    const want = c.expected;
+    const same = got && got.outcome === want.outcome && got.forwarded_list === want.forwarded_list &&
+      (want.level === undefined || got.level === want.level);
+    if (!same) failed.push(c.id);
+  }
+  return failed;
+}
+
+test("vector file: 20 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 20);
+  const { privateKeyToAccount } = await import("viem/accounts");
+  for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
+});
+
+for (const c of doc.cases) {
+  test(`payout vector ${c.id}`, async () => {
+    const got = await run(proofs.decide, c);
+    assert.equal(got.outcome, c.expected.outcome, c.why);
+    assert.equal(got.forwarded_list, c.expected.forwarded_list);
+    if (c.expected.level) assert.equal(got.level, c.expected.level);
+  });
+}
+
+const SABOTAGE = {
+  // Every proof counts toward a mismatch, whatever its family (the rule before n=).
+  "no-family-rule": [["const inFamily = own.filter((p) => fam === null || p.family === null || p.family === fam);", "const inFamily = own;"],
+    ["algorand-quote-evm-only-proofs", "evm-quote-without-network"]],
+  // A host-wide relay pass: any address outside the host's set reads forwarded once a valid list exists.
+  "host-wide-relay": [['  return { outcome: "mismatch", forwarded_list: forwardedList };\n}',
+    '  return { outcome: forwardedList === "valid" ? "forwarded" : "mismatch", forwarded_list: forwardedList };\n}'],
+    ["relay-own-route-swapped"]],
+  // The forwarded list counts without its signature being checked.
+  "unsigned-list-counts": [["  const mine = own.find((p) => sameAddress(p.address, payTo));",
+    "  if (fw && Array.isArray(fw.addresses)) forwarded = fw.addresses;\n  const mine = own.find((p) => sameAddress(p.address, payTo));"],
+    ["forwarded-list-unsigned", "forwarded-list-tampered", "forwarded-list-unproven-signer", "forwarded-signer-only-in-file",
+      "forwarded-list-other-domain"]],
+  // The list's signer may be any wallet the file names, even when DNS decides.
+  "file-signer-over-dns": [["else if (!own.some((p) => sameAddress(p.address, fw.signer)))",
+    "else if (![...own, ...fileProofs].some((p) => sameAddress(p.address, fw.signer)))"],
+    ["forwarded-signer-only-in-file"]],
+};
+
+const src = readFileSync(new URL("../proofs.js", import.meta.url), "utf8");
+for (const [mode, [[from, to], expect]] of Object.entries(SABOTAGE)) {
+  test(`sabotage ${mode} fails exactly its cases`, async () => {
+    assert.equal(src.split(from).length, 2, `patch target for ${mode} found exactly once`);
+    const broken = await import("data:text/javascript;base64," + Buffer.from(src.replace(from, to)).toString("base64"));
+    assert.deepEqual((await failures(broken.decide)).sort(), [...expect].sort());
+  });
+}

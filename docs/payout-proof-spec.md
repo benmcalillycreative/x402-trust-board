@@ -54,6 +54,14 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
 | `a` | yes | The payout address, as it appears in `payTo`. |
 | `d` | with `s` | Issue date, `YYYY-MM-DD` (UTC), used in the signed message. |
 | `s` | no | Signature over the message in section 4, hex with `0x`. |
+| `n` | see below | The address's chain family: a CAIP-2 namespace (`eip155`, `solana`, `algorand`, ...). |
+
+- **`n`, the chain family.** Every new proof for an address that isn't a `0x` address SHOULD carry `n`. A
+  verifier infers the family in exactly one case, a `0x` address with 40 hex digits, which is `eip155`; for
+  anything else, only `n` says it. `n` MUST match `[-a-z0-9]{3,8}` (the CAIP-2 namespace grammar), and a
+  record whose `n` is `eip155` but whose `a` isn't a `0x` address is `malformed`. Records published before
+  `n` existed keep working as before (section 6.2). (Raised by GentechLabs and iris: a multi-chain seller's
+  forgotten Algorand address read `mismatch` against its EVM proofs.)
 
 - Fields are separated by `;`, keys are case-insensitive, whitespace around keys and values is ignored.
 - Verifiers MUST join a TXT record's character strings before parsing (signatures exceed 255 bytes).
@@ -104,9 +112,42 @@ domain's DNS.
 
 - `domain` MUST equal the host it is served from. A file covers only that host.
 - Entries MAY be bare strings (`"0xAbC…"`), meaning unsigned.
-- `network` is optional (CAIP-2) and informational.
+- `namespace` is an entry's chain family, the same as `n` in 3.1, and follows the same rules. `network`
+  (CAIP-2) is optional and informational; when an entry has `network` but no `namespace`, the part before
+  the colon is its family.
 - Verifiers MUST NOT follow redirects, SHOULD cap the response (64 KB is plenty), and SHOULD read at
   most 20 entries.
+
+#### Forwarded addresses (relays)
+
+A host that serves 402s on behalf of others (a marketplace or relay whose listings pay their publishers,
+not the host) quotes addresses it doesn't own and can't prove. It declares them in the same file, under one
+signature from a wallet the domain has already proven:
+
+```json
+{
+  "version": 1,
+  "domain": "relay.example",
+  "payTo": [{"address": "0xAbC…", "issued": "2026-11-04", "signature": "0x…"}],
+  "forwarded": {
+    "addresses": ["0x1111…", "0x2222…", "7xKX…"],
+    "issued": "2026-12-05",
+    "signer": "0xAbC…",
+    "signature": "0x…"
+  }
+}
+```
+
+- `signature` is the signer's signature over the message in section 4.4. `signer` MUST be an address the
+  domain proves at its deciding level: one of its DNS proofs when it publishes any, otherwise one of the
+  file's own `payTo` entries. Only `0x` signers are defined in this version (EIP-191, as in 4.1).
+- A forwarded list with no signature, a signature that doesn't verify for `signer`, or a `signer` the domain
+  doesn't prove MUST be ignored, as if absent. Verifiers SHOULD report why, as they do for a proof's
+  signature (6.2).
+- At most 256 addresses. A host's own addresses don't belong in the list; one that appears in both is the
+  host's own.
+- There is no host-wide "I am a relay" flag: a relay's own routes keep the full check, and only the
+  addresses in the signed list are treated differently (6.2). (Shape proposed by iris.)
 
 ## 4. The signed message
 
@@ -147,6 +188,24 @@ seller made the statement, so verifiers can show its age and sellers can re-issu
 Sellers are never required to re-sign an unchanged address, and verifiers MUST NOT downgrade a proof for
 its age alone (section 6.2).
 
+### 4.4 Forwarded list
+
+The `forwarded` list (3.2) is signed with EIP-191 `personal_sign` over:
+
+```
+x402 payout forwarding
+
+Domain: <domain, lowercase>
+Issued: <YYYY-MM-DD>
+Forwarded:
+<address>
+<address>
+```
+
+The addresses follow `Forwarded:` one per line, `0x` addresses in lower case and others exactly as quoted,
+with duplicates removed and sorted by their UTF-8 bytes, so signer and verifier build the same text whatever
+order the file lists them in. No trailing newline. `Issued` follows 4.3. Changing the list means re-signing it.
+
 ## 5. Verification levels
 
 From strongest to weakest:
@@ -178,7 +237,9 @@ Given a 402 response with `payTo = P` for a resource on host `H`:
 3. If `P` is in the proofs: proceed. Clients MAY show the level. Compare `0x` addresses case-insensitively
    (all 40 hex digits); compare other addresses as exact strings.
 4. If proofs exist and `P` is **not** among them: this is a **payout mismatch**. Clients SHOULD NOT pay
-   without explicit confirmation. Catalogs and monitors SHOULD flag the listing.
+   without explicit confirmation. Catalogs and monitors SHOULD flag the listing. Only proofs in `P`'s chain
+   family count here, and an address in the host's signed forwarded list is `forwarded`, not a mismatch
+   (6.2).
 
 Step 4 is the point of this spec: once a seller publishes a proof, a hijacked endpoint can no longer
 silently redirect payments.
@@ -219,9 +280,10 @@ there.
 | Outcome | When | What the client does |
 |---|---|---|
 | `verified` | A proof exists for the domain and lists `P` (level per section 5), and, for a verifier that keeps history, `P` is past the hold (section 7) | Pay. May show the level and the proof's `Issued` date |
-| `mismatch` | Proofs exist and `P` isn't in any of them, after the live re-check (6.1, step 3); or, for a verifier that keeps history only, `P` is listed but still inside the hold, reported with `held` | Don't pay without confirmation (step 4) |
+| `mismatch` | Proofs in `P`'s family exist and `P` isn't in any of them, nor in a valid forwarded list, after the live re-check (6.1, step 3); or, for a verifier that keeps history only, `P` is listed but still inside the hold, reported with `held` | Don't pay without confirmation (step 4) |
+| `forwarded` | `P` isn't one of the host's own addresses, but is in its validly signed forwarded list (3.2) | Normal policy, as for `absent`. Never shown as `verified`: the host declares it pays this address on someone's behalf, which says nothing about who that is |
 | `malformed` | A `_x402-payto` record or file exists but can't be parsed or names another domain | Report it to the seller; decide as if `absent`. It never blocks on its own |
-| `absent` | No proof published | Normal policy. Not a verdict on the seller |
+| `absent` | No proof published, or none in `P`'s family | Normal policy. Not a verdict on the seller |
 | `unchecked` | The check didn't run or couldn't finish (offline, policy, DNS timeout) | Normal policy. Never reported as `absent` or `mismatch` |
 
 Every result also reports `history`, the verifier's mode: `none` when it had no record of the domain's
@@ -229,6 +291,16 @@ earlier addresses to consult, `local` when it kept its own, `monitor` when it co
 only appear with `local` or `monitor`. Two verifiers may then return different outcomes for the same address
 during a hold, and a consumer comparing them can tell "the address is in a hold" from "this verifier had no
 history to consult". (Raised by septagos.)
+
+**Chain family.** The proofs that count for `P` are those in `P`'s family. `P`'s family is the namespace of
+the quote's `network` (the part before the colon of a CAIP-2 id); when the quote has no CAIP-2 network, a
+`0x` address is `eip155` and anything else is unknown. A proof's family is its `n` (or `namespace`), else
+`eip155` for a `0x` address, else unknown. A proof of unknown family (an untagged non-`0x` record published
+before `n` existed) counts for every quote, which is the behaviour it had before; and a quote of unknown
+family counts every proof. So a seller that publishes only EVM proofs and quotes an Algorand address reads
+`absent` for that quote, not `mismatch`, while a swapped address in the same family as the seller's proofs
+still reads `mismatch`. Which proofs exist is decided before families are compared: when the domain publishes
+any DNS proof, file entries don't count for any family (section 6, step 1).
 
 `absent` must never be treated as `mismatch`: proofs are opt-in, and blocking the sellers who haven't
 published one would stop anyone from adopting them. `unchecked` must never be reported as `verified`.
@@ -307,6 +379,9 @@ Exceptions verifiers should handle:
   at once. A proof binds an address to whoever runs the domain; it says nothing about whether that party is
   honest, which is what the rest of the board's record is for.
 - There is no expiry field: a stale proof is removed, not timed out.
+- A relay's forwarded list changes with its listings. Each change is a new signed list (4.4); there is no
+  hold for forwarded addresses, because `forwarded` never counts as `verified`. Verifiers with history MAY
+  alert watchers when the list changes.
 
 ## 8. Security considerations
 
@@ -329,6 +404,17 @@ Exceptions verifiers should handle:
   API server. Receiving x402 payments never needs that key (the facilitator settles to the address), so it
   belongs off the request path entirely: cold storage, a hardware wallet or a multisig. Signing a proof is a
   one-time, offline step, repeated only when rotating.
+- **Forwarded lists:** a list signed by a wallet the domain proves can't be extended by someone who only
+  controls the web server, because they don't hold that wallet. A relay that keeps the signing wallet on the
+  server gets nothing from the list: whoever takes the server can sign their own address into it, and it reads
+  `forwarded` instead of `mismatch`. This is the same limit as any site-signed proof, and the re-signing that
+  churning listings need is pressure to put the key online. Binding each publisher's address to its own domain
+  (payee-domain binding, x402-foundation/wg-identity#36) is the end state; the signed list is an interim that
+  keeps `mismatch` working on the relay's own routes.
+- **Quoting an unproven family:** the family rule means a quote in a family the seller has no proof for reads
+  `absent`. Someone who controls the server can switch a route to such a family with their own address and
+  get `absent` rather than `mismatch`. Sellers close this by publishing a proof for every family they quote
+  (tagged, per 3.1); verifiers with history SHOULD alert when a host starts quoting a family it didn't before.
 - **Replay across domains:** the signed message names the domain; a signature for `a.com` does not
   verify for `b.com`.
 - **Lookalike domains:** proofs bind an address to a domain, not to a brand. Clients still need to call
@@ -346,6 +432,11 @@ Exceptions verifiers should handle:
    [verify page](https://settlewatch.com/verify.html).
 
 ### 9.1 Implementations
+
+Shared test vectors for the chain-family rule, `n`, and the forwarded list:
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (20 cases, real EIP-191 signatures from test keys whose
+seeds are public). x402-trust-guard runs them, along with four deliberate breaks of the rules that must each fail
+exactly the cases written to catch them.
 
 Verifiers:
 

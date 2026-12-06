@@ -50,7 +50,32 @@ export function joinTxt(data) {
   return parts.length ? parts.join("") : String(data);
 }
 
-const ADDRESS = /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/; // EVM, or Solana (base58)
+const EVM = /^0x[0-9a-fA-F]{40}$/;
+const LEGACY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;      // untagged non-EVM records predate n= and were Solana (base58)
+const TAGGED = /^[-.%a-zA-Z0-9]{1,128}$/;            // CAIP-10 account address, when n= names the family
+const NAMESPACE = /^[-a-z0-9]{3,8}$/;                // CAIP-2 namespace
+
+/**
+ * An address's chain family (spec 6.2): its tag when it has one, eip155 for a 0x address, else null (unknown).
+ * For a quote, pass its CAIP-2 network: the part before the colon decides.
+ */
+export function familyOf(address, tag) {
+  if (tag) return tag;
+  return EVM.test(String(address || "")) ? "eip155" : null;
+}
+export function quoteFamily(payTo, network) {
+  const n = String(network || "");
+  return n.includes(":") ? n.slice(0, n.indexOf(":")) : familyOf(payTo, null);
+}
+
+/** One address with its optional family tag -> null if usable, else why not (spec 3.1, 3.2). */
+function badAddress(a, n) {
+  if (!a) return "no address";
+  if (n !== undefined && n !== null && !NAMESPACE.test(n)) return "bad namespace";
+  if (n === "eip155" && !EVM.test(a)) return "eip155 tag on a non-0x address";
+  if (EVM.test(a)) return null;
+  return (n ? TAGGED : LEGACY).test(a) ? null : "unrecognised address";
+}
 
 /** One TXT record -> a proof, { malformed: true } for an x402payto1 record that can't be used, or null. */
 export function parseRecord(text, domain) {
@@ -60,8 +85,84 @@ export function parseRecord(text, domain) {
     if (i > 0) f[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim();
   }
   if (f.v !== "x402payto1") return null; // some other TXT record at that name
-  if (!f.a || !ADDRESS.test(f.a)) return { malformed: true };
-  return { domain, address: f.a, issued: f.d || null, signature: f.s || null };
+  const n = f.n === undefined ? null : f.n.toLowerCase();
+  if (badAddress(f.a, n === null ? undefined : n)) return { malformed: true };
+  return { domain, address: f.a, issued: f.d || null, signature: f.s || null, family: familyOf(f.a, n) };
+}
+
+/** The forwarded list's signed message (spec 4.4). */
+export function forwardedMessage(domain, issued, addresses) {
+  const list = [...new Set(addresses.map((a) => (EVM.test(a) ? a.toLowerCase() : a)))].sort();
+  return `x402 payout forwarding\n\nDomain: ${norm(domain)}\nIssued: ${issued}\nForwarded:\n${list.join("\n")}`;
+}
+
+const sameAddress = (a, b) => (EVM.test(a) && EVM.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b);
+
+/**
+ * The whole decision of spec 6 and 6.2 for one quote, from proofs already in hand (no fetching, no cache, no
+ * history): the reference the shared vectors (docs/payout-proof-vectors.json) are checked against.
+ *   dns      TXT record texts found for the host and its parents ([] = a clean answer with no record)
+ *   file     the parsed /.well-known/x402-payto.json, or null
+ *   verify   async (address, message, signature) => true | false | null
+ * Returns { outcome, level?, signature?, forwarded_list }.
+ */
+export async function decide({ host, dns = [], file = null, payTo, network = null, verify = null }) {
+  const h = norm(host);
+  const check = async (address, msg, sig) => {
+    if (!sig) return "none";
+    if (!verify) return "unverifiable";
+    try {
+      const ok = await verify(address, msg, sig);
+      return ok === true ? "valid" : ok === false ? "invalid" : "unverifiable";
+    } catch { return "unverifiable"; }
+  };
+  let malformed = false;
+  const dnsProofs = [];
+  for (const text of dns) {
+    const r = parseRecord(text, h);
+    if (!r) continue;
+    if (r.malformed) { malformed = true; continue; }
+    dnsProofs.push({ ...r, source: "dns" });
+  }
+  const fileOk = file && typeof file === "object" && norm(file.domain) === h;
+  if (file && !fileOk) malformed = true;
+  const fileProofs = [];
+  if (fileOk) {
+    for (const e of (Array.isArray(file.payTo) ? file.payTo : []).slice(0, 20)) {
+      const entry = typeof e === "string" ? { address: e } : e || {};
+      const ns = entry.namespace ?? (typeof entry.network === "string" && entry.network.includes(":")
+        ? entry.network.slice(0, entry.network.indexOf(":")) : undefined);
+      if (badAddress(entry.address, ns)) { malformed = true; continue; }
+      fileProofs.push({ domain: h, address: entry.address, issued: entry.issued || null, signature: entry.signature || null,
+        family: familyOf(entry.address, ns), source: "site" });
+    }
+  }
+  // DNS decides when it exists (spec 6, step 1); file entries then don't count for any family.
+  const own = dnsProofs.length ? dnsProofs : fileProofs;
+  for (const p of own) {
+    p.signatureStatus = p.issued ? await check(p.address, message(p.domain, p.address, p.issued), p.signature)
+      : p.signature ? "unverifiable" : "none";
+    p.level = p.signatureStatus === "valid" ? `${p.source}_signed` : p.source;
+  }
+  // The forwarded list counts only under a signature from a wallet the domain proves at its deciding level.
+  let forwardedList = "none", forwarded = [];
+  const fw = fileOk ? file.forwarded : null;
+  if (fw && typeof fw === "object") {
+    const addrs = Array.isArray(fw.addresses) ? fw.addresses.filter((a) => typeof a === "string") : [];
+    if (addrs.length > 256 || !fw.issued || !fw.signature || !EVM.test(String(fw.signer || ""))) forwardedList = "invalid";
+    else if (!own.some((p) => sameAddress(p.address, fw.signer))) forwardedList = "unproven-signer";
+    else {
+      forwardedList = await check(fw.signer, forwardedMessage(h, fw.issued, addrs), fw.signature);
+      if (forwardedList === "valid") forwarded = addrs;
+    }
+  }
+  const mine = own.find((p) => sameAddress(p.address, payTo));
+  if (mine) return { outcome: "verified", level: mine.level, signature: mine.signatureStatus, forwarded_list: forwardedList };
+  if (forwarded.some((a) => sameAddress(a, payTo))) return { outcome: "forwarded", forwarded_list: forwardedList };
+  const fam = quoteFamily(payTo, network);
+  const inFamily = own.filter((p) => fam === null || p.family === null || p.family === fam);
+  if (!inFamily.length) return { outcome: malformed && !own.length ? "malformed" : "absent", forwarded_list: forwardedList };
+  return { outcome: "mismatch", forwarded_list: forwardedList };
 }
 
 /**
@@ -120,7 +221,7 @@ export class ProofCache {
         const key = norm(rec.address);
         if (proofs.get(key) === "dns_signed") continue;
         proofs.set(key, signature === "valid" ? "dns_signed" : "dns");
-        details.set(key, { signature, issued: rec.issued });
+        details.set(key, { signature, issued: rec.issued, family: rec.family ?? null });
       }
     }
     const now = this.now();
@@ -142,11 +243,20 @@ export class ProofCache {
    * "unverifiable", never "invalid").
    * fresh: true skips the cache (still rate-limited per domain).
    */
-  async check(host, payTo, { fresh = false } = {}) {
+  async check(host, payTo, { fresh = false, network = null } = {}) {
     if (!payTo || !dnsNames(host).length) return { status: "none", outcome: "absent" };
     const none = (e) => ({ status: "none", outcome: e.malformed ? "malformed" : "absent" });
-    const match = (e) => ({ status: "match", outcome: "verified", level: e.proofs.get(norm(payTo)),
-      ...(e.details?.get(norm(payTo)) || {}) });
+    const match = (e) => {
+      const { family: _f, ...d } = e.details?.get(norm(payTo)) || {};
+      return { status: "match", outcome: "verified", level: e.proofs.get(norm(payTo)), ...d };
+    };
+    // Only proofs in the quote's chain family count toward a mismatch (spec 6.2); untagged non-EVM proofs
+    // and quotes of unknown family count everywhere, as before the rule.
+    const fam = quoteFamily(payTo, network);
+    const inFamily = (e) => [...e.proofs.keys()].some((a) => {
+      const f = e.details?.get(a)?.family ?? null;
+      return fam === null || f === null || f === fam;
+    });
     const key = norm(host);
     try {
       let entry = this.entries.get(key);
@@ -158,11 +268,13 @@ export class ProofCache {
       }
       if (!entry.proofs.size) return none(entry);
       if (entry.proofs.has(norm(payTo))) return match(entry);
+      if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true };
       if (!rechecked && canRefetch) {
         entry = await this.load(host); // the only path that pays for a live lookup
         rechecked = true;
         if (entry.proofs.has(norm(payTo))) return match(entry);
         if (!entry.proofs.size) return none(entry);
+        if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true };
       }
       return { status: "mismatch", outcome: "mismatch", proven: [...entry.proofs.keys()], rechecked };
     } catch (e) {

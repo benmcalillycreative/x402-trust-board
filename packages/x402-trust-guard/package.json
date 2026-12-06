@@ -57,7 +57,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test test/guard.test.mjs test/manifest.test.mjs"
+    "test": "node --test test/guard.test.mjs test/manifest.test.mjs test/payout-vectors.test.mjs"
   },
   "devDependencies": {
     "@noble/post-quantum": "0.6.1",

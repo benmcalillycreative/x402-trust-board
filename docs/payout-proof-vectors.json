@@ -1,0 +1,562 @@
+{
+  "name": "x402 payout proof vectors",
+  "version": "1.0.0",
+  "spec": "docs/payout-proof-spec.md, sections 3.1 (n=), 3.2 (forwarded), 4.4 and 6.2 (chain family, forwarded)",
+  "notes": "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host ([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
+  "keys": [
+    {
+      "name": "seller",
+      "private_key": "0xb14bcbee50285449739f50055268b07996c52711d54efa7d43819d52edcf2058",
+      "address": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391"
+    },
+    {
+      "name": "relay",
+      "private_key": "0x2db750b485cab70b29ccb6f5c465f48d8d29da4fc02c55654abc06c759112e6e",
+      "address": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039"
+    },
+    {
+      "name": "thief",
+      "private_key": "0x5e8a4eb089e8967a26dd6091343a9cf2161c748cd8941b57a1bd86f60cf726e7",
+      "address": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06"
+    },
+    {
+      "name": "publisher-1",
+      "private_key": "0x753671a0cc5d4d6883c94d7df90272657362d998f1cb18d3a6193d13c5dd0313",
+      "address": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628"
+    },
+    {
+      "name": "publisher-2",
+      "private_key": "0xffb996993f2ed8d43688c564a8cac521ace0b668bd9fdf0be4ae84b4d46daf9e",
+      "address": "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+    }
+  ],
+  "cases": [
+    {
+      "id": "evm-own-address",
+      "why": "The seller's signed EVM proof lists the quoted address.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "dns_signed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "evm-swapped-address",
+      "why": "Same family as the proof, address not in it: the case the proof exists for.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "algorand-quote-evm-only-proofs",
+      "why": "Only EVM proofs, and the quote is on Algorand: no proof in its family, so absent, not mismatch.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI",
+          "network": "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "absent",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "algorand-tagged-proof",
+      "why": "A record tagged n=algorand proves the Algorand address (unsigned: non-EVM signatures aren't defined here).",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI",
+          "network": "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b",
+          "v=x402payto1; a=6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI; n=algorand; d=2026-12-05"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "dns",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "algorand-tagged-proof-other-address",
+      "why": "An Algorand proof exists and the quoted Algorand address isn't in it.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "LCRDY3LYAANTVS3XRHEHWHGXRTRRTPFP2FRWPFPCJ5WJHHZTHXQTLXXXXQ",
+          "network": "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b",
+          "v=x402payto1; a=6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI; n=algorand; d=2026-12-05"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "legacy-untagged-solana-record",
+      "why": "An untagged non-EVM record from before n= counts for every family, as it did before: today's result.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "LCRDY3LYAANTVS3XRHEHWHGXRTRRTPFP2FRWPFPCJ5WJHHZTHXQTLXXXXQ",
+          "network": "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b",
+          "v=x402payto1; a=Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru; d=2026-12-05"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "evm-quote-without-network",
+      "why": "No CAIP-2 network on the quote: a 0x address is eip155, and only a Solana-tagged proof exists.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": null
+        },
+        "dns": [
+          "v=x402payto1; a=Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru; n=solana; d=2026-12-05"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "absent",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "solana-tagged-proof",
+      "why": "A tagged Solana record proves the Solana quote.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru",
+          "network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+        },
+        "dns": [
+          "v=x402payto1; a=Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru; n=solana; d=2026-12-05"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "dns",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "eip155-tag-on-non-0x",
+      "why": "n=eip155 on an address that isn't 0x is malformed; with no other record, decide as if absent.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru; n=eip155"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "malformed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "bad-namespace-tag",
+      "why": "n= that isn't a CAIP-2 namespace is malformed.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; n=Not A Namespace"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "malformed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "forwarded-address",
+      "why": "A publisher's address in the relay's list, signed by the relay's DNS-proven wallet.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x6a5f710b047ed4ab85cf0c51ebe8720c77327b93c719e1af52763fb1e9427ca55fcb44f8979e1b7c8d197d14416fd5163366830e6b43d1b23494292e7eae387c1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "forwarded",
+        "forwarded_list": "valid"
+      }
+    },
+    {
+      "id": "forwarded-list-any-order",
+      "why": "The list is signed sorted (4.4), so the file may list it in any order.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x328d94a717d8f39584740af0d9053bb1e31473ea",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA",
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x6a5f710b047ed4ab85cf0c51ebe8720c77327b93c719e1af52763fb1e9427ca55fcb44f8979e1b7c8d197d14416fd5163366830e6b43d1b23494292e7eae387c1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "forwarded",
+        "forwarded_list": "valid"
+      }
+    },
+    {
+      "id": "relay-own-route-swapped",
+      "why": "An address in neither the relay's own proofs nor its signed list: still mismatch, no host-wide relay pass.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x6a5f710b047ed4ab85cf0c51ebe8720c77327b93c719e1af52763fb1e9427ca55fcb44f8979e1b7c8d197d14416fd5163366830e6b43d1b23494292e7eae387c1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "valid"
+      }
+    },
+    {
+      "id": "relay-own-address",
+      "why": "The relay's own address reads as before, whatever the list says.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA",
+              "0x31a99085BEde4143EfB6F3019FbC7e14a6491039"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x02e02301627c39df72712f4f97f330a22a61d701c7c6fceafdb332541ac5675039af75133c672130f6ffca578504b2addb74b96b31f843ed6acb5ba0040fb7011b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "dns_signed",
+        "forwarded_list": "valid"
+      }
+    },
+    {
+      "id": "forwarded-list-unsigned",
+      "why": "A forwarded list with no signature is ignored.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "invalid"
+      }
+    },
+    {
+      "id": "forwarded-list-tampered",
+      "why": "An address added after signing breaks the signature; the list is ignored.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA",
+              "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x6a5f710b047ed4ab85cf0c51ebe8720c77327b93c719e1af52763fb1e9427ca55fcb44f8979e1b7c8d197d14416fd5163366830e6b43d1b23494292e7eae387c1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "invalid"
+      }
+    },
+    {
+      "id": "forwarded-list-unproven-signer",
+      "why": "Signed by a wallet the domain doesn't prove (someone with only the web server): ignored.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+            "signature": "0x0ef362a520a2d91c13d7a88763d7f3e31fc91ddd0010175cf03e82f8e5a8523f10a0dad94b1b5f38f2d3356f6e976f200468fc1c969ccb86289dfa69aa9282471b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "unproven-signer"
+      }
+    },
+    {
+      "id": "forwarded-signer-only-in-file",
+      "why": "With DNS proofs, a signer the file lists but DNS doesn't isn't proven at the deciding level.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [
+            {
+              "address": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+              "issued": "2026-12-05",
+              "signature": "0x4ac157c0f7e40daf50883633ec7d7a947ec9e6ffe1427c74ecad5d2f9b225977486bc07d91b9be3856b04f2fb9a73b90eca0fc36198a6f2a7fe8cf43df260a341b"
+            }
+          ],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+            "signature": "0x5a2d72eeec970f7de8223467c7eac45d18f8c49bcf6b1ed7faae9cae5ef5d0df6c6c2a1e0e813b7bbafe5281c8db257f17093d9874d697ea09f53fc65d809edb1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "unproven-signer"
+      }
+    },
+    {
+      "id": "forwarded-file-only-relay",
+      "why": "No DNS proof: the file's own signed entry is the deciding level, so its wallet can sign the list.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+          "network": "eip155:8453"
+        },
+        "dns": [],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [
+            {
+              "address": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+              "issued": "2026-12-05",
+              "signature": "0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+            }
+          ],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x6a5f710b047ed4ab85cf0c51ebe8720c77327b93c719e1af52763fb1e9427ca55fcb44f8979e1b7c8d197d14416fd5163366830e6b43d1b23494292e7eae387c1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "forwarded",
+        "forwarded_list": "valid"
+      }
+    },
+    {
+      "id": "forwarded-list-other-domain",
+      "why": "A list signed for another domain doesn't verify here.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x55b2c07632549f0033f2c6cc3dfb75f919d6083ae0010f86a86aa8781991e6da14fa3b33e8c17b8b2011b827513b5f54c48544f5a0ca69fcc9b6b56d6ccffc5e1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "invalid"
+      }
+    }
+  ]
+}

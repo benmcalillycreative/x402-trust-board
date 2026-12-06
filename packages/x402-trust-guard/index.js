@@ -140,7 +140,7 @@ export function trustGuardHook(opts = {}) {
       const result = verdict(target, seller, payTo, o.board);
       // The board's file says the address contradicts the seller's proof, or holds it as new: ask DNS live.
       if (o.dnsProofs && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
-        const live = await proofs.check(target.host, payTo, { fresh: true });
+        const live = await proofs.check(target.host, payTo, { fresh: true, network: req?.network });
         return reconcile(result, live);
       }
       return result;
@@ -190,7 +190,8 @@ export function trustGuardHook(opts = {}) {
     const payTo = selectedRequirements?.payTo;
     const target = parseTarget(url);
     // The seller's own DNS proof, read live (cached by TTL). A mismatch blocks without asking anyone else.
-    const live = o.dnsProofs && target ? await proofs.check(target.host, payTo) : null;
+    // The quote's network decides its chain family: only proofs in that family can make a mismatch (spec 6.2).
+    const live = o.dnsProofs && target ? await proofs.check(target.host, payTo, { network: selectedRequirements?.network }) : null;
     // The signed manifest, when asked for. Only a refusal (rollback below a floor, or a complete manifest
     // that leaves payTo out) stops a payment; anything it couldn't check falls back to the rest of the guard.
     let manifest = null;

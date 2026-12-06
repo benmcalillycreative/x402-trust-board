@@ -466,3 +466,20 @@ test("verifyReceipt: expect compares what the receipt names", async () => {
   const retiredKeys = { keys: [{ ...keys.keys[0], status: "retired" }] };
   assert.deepEqual(await verifyReceipt(signed, { keys: retiredKeys }), { valid: true, reason: "signed with a retired key", retired: true });
 });
+
+test("live DNS check: only proofs in the quote's chain family can make a mismatch (spec 6.2)", async () => {
+  const SOL = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru";
+  const recs = [`"v=x402payto1; a=${GOOD}"`];
+  const stub = async () => new Response(JSON.stringify({ Status: 0,
+    Answer: recs.map((data) => ({ name: "_x402-payto.fam.example", type: 16, TTL: 300, data })) }));
+  const pc = new ProofCache({ fetch: stub, doh: "https://doh.test/q" });
+  assert.equal((await pc.check("fam.example", SOL, { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" })).outcome, "absent",
+    "EVM-only proofs say nothing about a Solana quote");
+  assert.equal((await pc.check("fam.example", SWAP, { network: "eip155:8453" })).outcome, "mismatch", "same family: still caught");
+  assert.equal((await pc.check("fam.example", SWAP)).outcome, "mismatch", "no network: a 0x quote is eip155");
+  recs.push(`"v=x402payto1; a=${SOL}; n=solana"`);
+  const pc2 = new ProofCache({ fetch: stub, doh: "https://doh.test/q" });
+  assert.equal((await pc2.check("fam.example", SOL, { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" })).outcome, "verified");
+  assert.equal((await pc2.check("fam.example", "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+    { network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" })).outcome, "mismatch", "a tagged Solana proof covers Solana quotes");
+});
