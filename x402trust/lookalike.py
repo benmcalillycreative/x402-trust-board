@@ -24,7 +24,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
-from . import db
+from . import db, psl
 
 NEW_DAYS = 14
 ESTABLISHED_DAYS = 30
@@ -42,20 +42,19 @@ CREATE TABLE IF NOT EXISTS lookalikes (
 
 SHARED = ("workers.dev", "onrender.com", "run.app", "railway.app", "vercel.app", "netlify.app", "fly.dev",
           "amazonaws.com", "code.run", "herokuapp.com", "pages.dev", "github.io", "replit.app", "duckdns.org")
-TWO_PART_TLDS = {"co.uk", "com.au", "co.jp", "com.br", "co.in", "co.nz", "com.mx", "co.za", "com.sg"}
 FOLD = [("rn", "m"), ("vv", "w"), ("cl", "d"), ("0", "o"), ("1", "l"), ("i", "l"), ("3", "e"), ("5", "s"),
         ("4", "a"), ("7", "t"), ("8", "b"), ("-", ""), ("_", "")]
 GENERIC_LABELS = {"api", "app", "www", "mcp", "x402", "pay", "agent", "agents", "data", "test", "demo", "dev"}
 
 
 def registrable(host):
+    """The registrable domain by the Public Suffix List (psl.py). On a platform the list doesn't cover, the whole
+    host, so two customers of one platform never count as the same domain."""
     host = (host or "").lower().split(":")[0]
     if host.endswith(SHARED):
-        return host
-    parts = host.split(".")
-    if len(parts) >= 3 and ".".join(parts[-2:]) in TWO_PART_TLDS:
-        return ".".join(parts[-3:])
-    return ".".join(parts[-2:])
+        suffix, private = psl.public_suffix(host)
+        return (psl.registrable(host) or host) if private else host
+    return psl.registrable(host) or host
 
 
 def label(host):

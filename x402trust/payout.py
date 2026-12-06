@@ -46,7 +46,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, db, netguard
+from . import config, db, netguard, psl
 from .ethsig import hexbytes, keccak256, personal_hash, recover_address
 from .parse import norm_addr
 from .probe import NoRedirect
@@ -58,6 +58,8 @@ ERC6492_SUFFIX = bytes.fromhex("64926492" * 8)
 
 # Hosting platforms where many unrelated people share one parent domain. A DNS
 # record on a parent like onrender.com proves nothing about a customer's subdomain.
+# The Public Suffix List's private section is the main source (psl.py); this list
+# stays on top for platforms it covers only in part or not at all.
 SHARED_SUFFIXES = {
     "workers.dev", "pages.dev", "onrender.com", "vercel.app", "netlify.app", "fly.dev",
     "up.railway.app", "railway.app", "herokuapp.com", "github.io", "hf.space", "sslip.io",
@@ -65,8 +67,6 @@ SHARED_SUFFIXES = {
     "duckdns.org", "ngrok.app", "ngrok-free.app", "replit.app", "repl.co", "deno.dev",
     "supabase.co", "firebaseapp.com", "web.app", "elestio.app", "base44.app",
 }
-# Country-style suffixes: stop before them when walking up to parent domains.
-TWO_PART_SUFFIXES = {"co.uk", "org.uk", "com.au", "net.au", "co.jp", "com.br", "co.nz", "co.in", "com.mx"}
 
 LEVELS = {"dns_signed": 4, "site_signed": 3, "dns": 2, "site": 1, "manifest": 0}
 MANIFEST = "/.well-known/x402"  # the service manifest many x402 sellers already publish
@@ -252,11 +252,14 @@ def dns_names(host):
         return []  # an IP address or bare name has no DNS of its own to check
     if any(h == s or h.endswith("." + s) for s in SHARED_SUFFIXES):
         return []
+    suffix, shared = psl.public_suffix(h)
+    if shared or h == suffix:
+        return []
     labels = h.split(".")
     names = []
-    for i in range(len(labels) - 1):
+    for i in range(len(labels)):
         name = ".".join(labels[i:])
-        if name in TWO_PART_SUFFIXES:
+        if name == suffix:
             break
         names.append(name)
     return names

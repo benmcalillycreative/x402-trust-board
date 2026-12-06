@@ -16,6 +16,7 @@
     "index.d.ts",
     "verdict.js",
     "proofs.js",
+    "psl.js",
     "limits.js",
     "expect.js",
     "sanctions.js",

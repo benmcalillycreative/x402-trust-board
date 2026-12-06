@@ -7,13 +7,17 @@
 // hammer DNS. A legitimate rotation passes the re-check; a swapped address on a compromised server
 // fails it, because the attacker can't change the domain's DNS.
 
+import PSL from "./psl.js";
+
 export const DOH = "https://cloudflare-dns.com/dns-query";
 export const MAX_SECONDS = 86400;
 export const MIN_SECONDS = 60;
 export const RECHECK_SECONDS = 60;
 
 // Hosting platforms where many unrelated people share one parent domain: a record there proves nothing
-// about a customer's subdomain (spec 3.1). Same list as the board's x402trust/payout.py.
+// about a customer's subdomain (spec 3.1). The Public Suffix List's private section is the main source; this
+// short list stays on top as a safety net for platforms the list covers only in part (amazonaws.com) or not
+// at all. Same list as the board's x402trust/payout.py.
 export const SHARED_SUFFIXES = [
   "workers.dev", "pages.dev", "onrender.com", "vercel.app", "netlify.app", "fly.dev",
   "up.railway.app", "railway.app", "herokuapp.com", "github.io", "hf.space", "sslip.io",
@@ -21,20 +25,58 @@ export const SHARED_SUFFIXES = [
   "duckdns.org", "ngrok.app", "ngrok-free.app", "replit.app", "repl.co", "deno.dev",
   "supabase.co", "firebaseapp.com", "web.app", "elestio.app", "base44.app",
 ];
-const TWO_PART = ["co.uk", "org.uk", "com.au", "net.au", "co.jp", "com.br", "co.nz", "co.in", "com.mx"];
-
 const norm = (a) => String(a || "").trim().toLowerCase();
 
-/** The host and its parents a DNS proof could sit on; empty for IPs and shared hosting. */
+let rules = null;
+function pslRules() {
+  if (!rules) {
+    rules = new Map();
+    for (const r of PSL.icann.split("\n")) rules.set(r, "icann");
+    for (const r of PSL.private.split("\n")) rules.set(r, "private");
+  }
+  return rules;
+}
+
+/**
+ * The public suffix of a host by the full Public Suffix List (ICANN and private sections): the longest matching
+ * rule, wildcards and exceptions included, else the last label. `private` is true when the rule comes from the
+ * private section (a hosting platform or similar, where customers don't run the parent's DNS).
+ */
+export function publicSuffix(host) {
+  const labels = norm(host).replace(/\.$/, "").split(".");
+  const r = pslRules();
+  for (let i = 0; i < labels.length; i++) {
+    const name = labels.slice(i).join(".");
+    if (r.has("!" + name)) return { suffix: labels.slice(i + 1).join("."), private: r.get("!" + name) === "private" };
+    if (r.has(name)) return { suffix: name, private: r.get(name) === "private" };
+    const wild = "*." + labels.slice(i + 1).join(".");
+    if (i + 1 < labels.length && r.has(wild)) return { suffix: name, private: r.get(wild) === "private" };
+  }
+  return { suffix: labels[labels.length - 1], private: false };
+}
+
+/** The registrable domain: the public suffix plus one label (null for a suffix itself or a bare name). */
+export function registrable(host) {
+  const h = norm(host).replace(/\.$/, "");
+  const { suffix } = publicSuffix(h);
+  if (!h.endsWith("." + suffix)) return null;
+  const rest = h.slice(0, -(suffix.length + 1)).split(".");
+  return `${rest[rest.length - 1]}.${suffix}`;
+}
+
+/** The host and its parents a DNS proof could sit on, stopping before the public suffix (spec 3.1); empty for
+ *  IPs, bare names and shared hosting. */
 export function dnsNames(host) {
   const h = norm(host).replace(/\.$/, "");
   if (!h.includes(".") || /^[0-9.]+$/.test(h) || h.includes(":")) return [];
   if (SHARED_SUFFIXES.some((s) => h === s || h.endsWith("." + s))) return [];
+  const { suffix, private: shared } = publicSuffix(h);
+  if (shared || h === suffix) return [];
   const labels = h.split(".");
   const out = [];
-  for (let i = 0; i < labels.length - 1; i++) {
+  for (let i = 0; i < labels.length; i++) {
     const name = labels.slice(i).join(".");
-    if (TWO_PART.includes(name)) break;
+    if (name === suffix) break;
     out.push(name);
   }
   return out;

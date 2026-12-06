@@ -4,7 +4,7 @@
 // skips a rule.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { recoverMessageAddress } from "viem";
 import * as proofs from "../proofs.js";
 
@@ -64,7 +64,14 @@ const src = readFileSync(new URL("../proofs.js", import.meta.url), "utf8");
 for (const [mode, [[from, to], expect]] of Object.entries(SABOTAGE)) {
   test(`sabotage ${mode} fails exactly its cases`, async () => {
     assert.equal(src.split(from).length, 2, `patch target for ${mode} found exactly once`);
-    const broken = await import("data:text/javascript;base64," + Buffer.from(src.replace(from, to)).toString("base64"));
-    assert.deepEqual((await failures(broken.decide)).sort(), [...expect].sort());
+    // Next to proofs.js, so the broken copy still finds ./psl.js; removed afterwards.
+    const file = new URL(`../.sabotage-${mode}-${process.pid}.mjs`, import.meta.url);
+    writeFileSync(file, src.replace(from, to));
+    try {
+      const broken = await import(file.href);
+      assert.deepEqual((await failures(broken.decide)).sort(), [...expect].sort());
+    } finally {
+      rmSync(file, { force: true });
+    }
   });
 }
