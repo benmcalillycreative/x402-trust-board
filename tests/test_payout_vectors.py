@@ -1,5 +1,5 @@
 """The shared payout-proof vectors (docs/payout-proof-vectors.json) through the board's payout.decide(): the
-same 22 cases x402-trust-guard runs through proofs.js decide(), so the board and the guard answer alike."""
+same 23 cases x402-trust-guard runs through proofs.js decide(), so the board and the guard answer alike."""
 
 import json
 import unittest

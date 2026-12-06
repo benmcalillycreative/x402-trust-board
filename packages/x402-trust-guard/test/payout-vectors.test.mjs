@@ -26,8 +26,8 @@ async function failures(decide) {
   return failed;
 }
 
-test("vector file: 22 cases, test keys match their addresses", async () => {
-  assert.equal(doc.cases.length, 22);
+test("vector file: 23 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 23);
   const { privateKeyToAccount } = await import("viem/accounts");
   for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
 });
@@ -56,7 +56,13 @@ const SABOTAGE = {
       "forwarded-list-other-domain", "forwarded-list-over-cap"]],
   // Sort the addresses as quoted, then lower-case them (4.4 is lower-case first).
   "sort-then-lower": [["const list = [...new Set(addresses.map((a) => (EVM.test(a) ? a.toLowerCase() : a)))].sort();",
-    "const list = [...new Set(addresses)].sort().map((a) => (EVM.test(a) ? a.toLowerCase() : a));"], ["forwarded-list-case-order"]],
+    "const list = [...new Set([...addresses].sort().map((a) => (EVM.test(a) ? a.toLowerCase() : a)))];"], ["forwarded-list-case-order"]],
+  // Remove duplicates before lower-casing, so a repeat in another case survives into the text.
+  "dedupe-then-lower": [["const list = [...new Set(addresses.map((a) => (EVM.test(a) ? a.toLowerCase() : a)))].sort();",
+    "const list = [...new Set(addresses)].map((a) => (EVM.test(a) ? a.toLowerCase() : a)).sort();"], ["forwarded-list-duplicate-address"]],
+  // Treat a repeated address as a malformed list.
+  "duplicates-invalid": [["if (addrs.length > 256 || !fw.issued",
+    "if (new Set(addrs.map((a) => a.toLowerCase())).size !== addrs.length || addrs.length > 256 || !fw.issued"], ["forwarded-list-duplicate-address"]],
   // No cap on the list's length.
   "no-cap": [["if (addrs.length > 256 || !fw.issued", "if (!fw.issued"], ["forwarded-list-over-cap"]],
   // The list's signer may be any wallet the file names, even when DNS decides.

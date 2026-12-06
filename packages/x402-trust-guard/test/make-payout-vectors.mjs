@@ -110,6 +110,10 @@ const CASE_A = "0xaB240eCC05997b7F8Deb5fD0F3c904b796a18377", CASE_B = "0xDf3912e
 add("forwarded-list-case-order", "Lower-case the 0x addresses before sorting: as quoted (checksummed) these sort the other way, and the signature only verifies over lower-then-sort.",
   { host: R, quote: { payTo: CASE_B, network: BASE }, dns: own, file: relayFile(await fwd(RELAY, R, [CASE_A, CASE_B])) },
   { outcome: "forwarded", forwarded_list: "valid" });
+add("forwarded-list-duplicate-address", "Duplicates are collapsed, not an error: the list repeats an address in another case, and the signature over the deduped text still verifies it.",
+  { host: R, quote: { payTo: addr(PUB1), network: BASE }, dns: own,
+    file: relayFile({ ...(await fwd(RELAY, R, list)), addresses: [...list, addr(PUB1).toLowerCase()] }) },
+  { outcome: "forwarded", forwarded_list: "valid" });
 
 const out = {
   name: "x402 payout proof vectors",

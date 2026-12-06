@@ -876,6 +876,39 @@
         "outcome": "forwarded",
         "forwarded_list": "valid"
       }
+    },
+    {
+      "id": "forwarded-list-duplicate-address",
+      "why": "Duplicates are collapsed, not an error: the list repeats an address in another case, and the signature over the deduped text still verifies it.",
+      "input": {
+        "host": "relay.example",
+        "quote": {
+          "payTo": "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xe9ded7fa50bee39f74a45cfc1f176342f7b79b70ad9abd8bfb3808eab03379245ed8d27ad668f7391cca48a48ea53831452c899a1478ede60ab072dcd838ad791b"
+        ],
+        "file": {
+          "version": 1,
+          "domain": "relay.example",
+          "payTo": [],
+          "forwarded": {
+            "addresses": [
+              "0x7Dd66ac023ED0a3AC24deE6eBbF14BDe3B6A7628",
+              "0x328d94A717d8F39584740Af0D9053Bb1E31473eA",
+              "0x7dd66ac023ed0a3ac24dee6ebbf14bde3b6a7628"
+            ],
+            "issued": "2026-12-05",
+            "signer": "0x31a99085BEde4143EfB6F3019FbC7e14a6491039",
+            "signature": "0x6a5f710b047ed4ab85cf0c51ebe8720c77327b93c719e1af52763fb1e9427ca55fcb44f8979e1b7c8d197d14416fd5163366830e6b43d1b23494292e7eae387c1b"
+          }
+        }
+      },
+      "expected": {
+        "outcome": "forwarded",
+        "forwarded_list": "valid"
+      }
     }
   ]
 }
