@@ -49,16 +49,31 @@ async function readAll(env, prefix) {
   return out;
 }
 
+// Wallets that pay every listing in a directory on a schedule (crawlers, sweeps). They do pay, but they aren't
+// choosing Settle Watch, so their checks are reported apart from paid demand. SWEEP_PAYERS is a comma list of
+// addresses (wrangler.toml). Applied when reading, so it also covers days counted before an address was added.
+const sweepSet = (env) => new Set(String(env.SWEEP_PAYERS || "").split(",").map((a) => a.trim().toLowerCase()).filter(Boolean));
+
 export async function stats(env) {
   const days = [];
+  const sweeps = sweepSet(env);
   if (env.SIGNUPS) {
     const paid = await readAll(env, "st:");
     const free = await readAll(env, "fr:");
     for (const day of new Set([...Object.keys(paid), ...Object.keys(free)])) {
       const rec = paid[day] || {};
       const f = free[day] || {};
-      const payers = Object.fromEntries(Object.entries(rec.payers || {}).map(([p, n]) => [short(p), n]));
-      days.push({ day, checks: rec.checks || 0, checks_usd: rec.checks_usd || 0,
+      let sweep = 0;
+      const kept = {};
+      for (const [p, n] of Object.entries(rec.payers || {})) {
+        if (sweeps.has(p.toLowerCase())) sweep += n; else kept[p] = n;
+      }
+      const checks = rec.checks || 0;
+      const perCheck = checks ? (rec.checks_usd || 0) / checks : 0;
+      const payers = Object.fromEntries(Object.entries(kept).map(([p, n]) => [short(p), n]));
+      days.push({ day, checks: Math.max(0, checks - sweep),
+        checks_usd: Math.round(Math.max(0, (rec.checks_usd || 0) - sweep * perCheck) * 1e6) / 1e6,
+        sweep_checks: sweep,
         plans: rec.plans || 0, plans_usd: rec.plans_usd || 0, payers,
         free: { check_payment: f.check_payment || 0, check_listing: f.check_listing || 0, callers: f.callers || 0 },
         own_checks: f.own || 0,
@@ -74,6 +89,7 @@ export async function stats(env) {
       usd: Math.round(d.reduce((s, x) => s + x.checks_usd + x.plans_usd, 0) * 100) / 100, payers: payers.size,
       free_checks: d.reduce((s, x) => s + x.free.check_payment + x.free.check_listing, 0),
       free_caller_days: d.reduce((s, x) => s + x.free.callers, 0),
+      sweep_checks: d.reduce((s, x) => s + x.sweep_checks, 0),
       partner_checks: d.reduce((s, x) => s + Object.values(x.partners).reduce((a, b) => a + b, 0), 0),
       own_checks: d.reduce((s, x) => s + x.own_checks, 0) };
   };
@@ -82,5 +98,7 @@ export async function stats(env) {
       "payers are shortened wallet addresses. free_checks counts free MCP tool calls; free_caller_days counts, per day, " +
       "the network addresses that made at least one (addresses aren't stored). Counting free calls began 2026-11-25. " +
       "own_checks counts Settle Watch's own calls through its connector (the owner's chats and testing), kept out of " +
-      "free_checks from 2026-12-05; before that they are mixed in. partner_checks counts checks through marketplace listings (Apify Store), which bill their own users." };
+      "free_checks from 2026-12-05; before that they are mixed in. partner_checks counts checks through marketplace listings (Apify Store) and platform pilots, by key. " +
+      "sweep_checks counts paid checks from wallets that pay every listing on a schedule (directory sweeps); they're kept " +
+      "out of checks, usd and payers." };
 }

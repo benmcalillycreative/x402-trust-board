@@ -14,11 +14,11 @@ import { createFacilitatorConfig, createAuthHeader } from "@coinbase/x402";
 import { declareDiscoveryExtension, bazaarResourceServerExtension } from "@x402/extensions/bazaar";
 import { parseTarget, verdict } from "./check.js";
 import { signups } from "./signups.js";
-import { mcp } from "./mcp.js";
+import { mcp, partnerOf } from "./mcp.js";
 import { openapi, wellKnown } from "./openapi.js";
 import { ICON_PNG_BASE64 } from "./icon.js";
 import { registerPlan, planRoute, decodeSettlement } from "./plan.js";
-import { countPaid, stats } from "./stats.js";
+import { countPaid, countFree, stats } from "./stats.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
 import { payerOf, publicKeys, signReceipt } from "./receipt.js";
@@ -319,7 +319,15 @@ app.use("/v1/check", async (c, next) => {
   if (settled) await countPaid(c.env, "checks", settled, priceOf(c.env)).catch(() => {});
 });
 
-app.use("/v1/check", (c, next) => paywall(c.env)(c, next));
+// Platform pilots and marketplace partners send their key (PARTNER_KEYS, see mcp.js) and skip the payment;
+// they're counted by name instead, and the receipt says which partner it was issued to.
+app.use("/v1/check", async (c, next) => {
+  const partner = c.get("target") ? partnerOf(c.env, c.req.header("authorization")) : null;
+  if (!partner) return paywall(c.env)(c, next);
+  c.set("partner", partner);
+  await countFree(c.env, "check_http", false, partner).catch(() => {});
+  return next();
+});
 
 app.get("/v1/check", async (c) => {
   const target = c.get("target");
@@ -347,7 +355,7 @@ app.get("/v1/check", async (c) => {
   const receipt = await signReceipt(c.env, {
     result, url: target.url, payTo,
     quote: { amount: c.req.query("amount") || null, network: c.req.query("network") || null, asset: c.req.query("asset") || null },
-    payer: payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),
+    payer: c.get("partner") ? `partner:${c.get("partner")}` : payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),
   }).catch(() => null);
   return c.json(receipt ? { ...result, receipt } : result);
 });

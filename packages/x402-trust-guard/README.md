@@ -50,6 +50,9 @@ without paying, and counts real payments on Base and Solana.
 - **`mode: "paid"`** (default): asks the check API, $0.01 per check, paid by your own client over x402.
   Each endpoint is checked at most once a day (`cacheSeconds`), so an agent calling a seller 500 times a day pays one cent.
 - **`mode: "free"`**: reads the board's public seller files and decides locally. Same verdicts, no payment.
+- **`apiKey: "..."`** (platforms): wallets, facilitators and agent toolkits on a
+  [Settle Watch platform pilot](https://settlewatch.com/platforms.html) get a key. Checks go to the check API
+  with signed receipts, and nothing is paid per check. Keep the key in your server's secrets.
 
 ## Options
 

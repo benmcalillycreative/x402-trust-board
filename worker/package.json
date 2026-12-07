@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/mcp.test.js test/check.test.js test/listing.test.js test/plan.test.js test/payee.test.js test/stats.test.js test/receipt.test.js test/demand.test.js",
+    "test": "node --test test/mcp.test.js test/check.test.js test/listing.test.js test/plan.test.js test/payee.test.js test/stats.test.js test/receipt.test.js test/demand.test.js test/partner-check.test.js",
     "e2e": "node test/e2e.mjs"
   },
   "dependencies": {

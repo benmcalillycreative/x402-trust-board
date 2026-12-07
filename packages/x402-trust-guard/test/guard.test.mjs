@@ -544,3 +544,25 @@ test("live check reads a relay's signed forwarded list before calling a mismatch
   assert.equal((await pc.check("relay.example", SWAP, { network: "eip155:8453" })).outcome, "mismatch", "the relay's own routes keep the check");
   assert.equal(reconcile({ verdict: "ok", reasons: [], pay_to: { address: pub } }, r).verdict, "ok");
 });
+
+test("partner mode: a platform key asks the check API without paying, and passes the key only there", async () => {
+  const seen = [];
+  const fake = async (url, init = {}) => {
+    seen.push({ url: String(url), auth: new Headers(init.headers).get("authorization") });
+    const u = new URL(url);
+    const verdict = u.searchParams.get("url").endsWith("/bad") ? "avoid" : "ok";
+    return new Response(JSON.stringify({ verdict, reasons: verdict === "avoid" ? ["payout wallet switched"] : [],
+      receipt: { checked: { url: u.searchParams.get("url"), pay_to: u.searchParams.get("payTo") }, paid_by: "partner:test" } }),
+      { headers: { "content-type": "application/json" } });
+  };
+  const receipts = [];
+  const hook = trustGuardHook({ apiKey: "pk-test", api: "https://api.test", fetch: fake, dnsProofs: false,
+    onReceipt: (r) => receipts.push(r.paid_by) });
+  const args = (path) => ({ paymentRequired: { resource: { url: `https://seller.example${path}` } }, selectedRequirements: { payTo: GOOD } });
+  assert.equal(await hook(args("/good")), undefined);
+  assert.equal((await hook(args("/bad"))).abort, true);
+  assert.equal(seen.length, 2);
+  assert.ok(seen.every((s) => s.url.startsWith("https://api.test/v1/check?") && s.auth === "Bearer pk-test"));
+  assert.deepEqual(receipts, ["partner:test", "partner:test"]);
+  assert.throws(() => trustGuardHook({ mode: "partner" }), /needs `apiKey`/);
+});

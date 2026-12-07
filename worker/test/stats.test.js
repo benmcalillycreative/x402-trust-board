@@ -21,7 +21,7 @@ test("paid and free calls are counted apart and both show in stats", async () =>
   await countFree(env, "check_payment", false);
   await countFree(env, "check_listing", true);
   const s = await stats(env);
-  assert.deepEqual(s.last_7_days, { checks: 1, plans: 0, usd: 0.01, payers: 1, free_checks: 3, free_caller_days: 2, partner_checks: 0, own_checks: 0 });
+  assert.deepEqual(s.last_7_days, { checks: 1, plans: 0, usd: 0.01, payers: 1, free_checks: 3, free_caller_days: 2, sweep_checks: 0, partner_checks: 0, own_checks: 0 });
   assert.deepEqual(Object.keys(s.days[0].payers), ["0xa1d1...1978"], "shortened in plain ASCII");
   const keys = [...env.SIGNUPS.m.keys()].sort();
   assert.ok(keys[0].startsWith("fr:") && keys[1].startsWith("st:"), "free counts never share a record with payments");
@@ -68,4 +68,20 @@ test("calls through Settle Watch's own connector URL are counted apart from outs
   assert.equal(s.last_7_days.free_checks, 2, "an unknown tag is an ordinary outside call");
   assert.equal(s.last_7_days.own_checks, tag ? 1 : 0);
   assert.equal(s.last_7_days.free_caller_days, 1);
+});
+
+test("sweep wallets are reported apart from paid demand, including days counted before they were listed", async () => {
+  const sweep = "0xEDA6e1203f26d0e68a0D57C10317aE03A093d776";
+  const env = { SIGNUPS: kv() };
+  await countPaid(env, "checks", { payer: sweep }, "$0.01");
+  await countPaid(env, "checks", { payer: sweep }, "$0.01");
+  await countPaid(env, "checks", { payer: "0xA1D1000000000000000000000000000000001978" }, "$0.01");
+  const before = await stats(env);
+  assert.equal(before.last_7_days.checks, 3, "without the list, everything counts");
+  const s = await stats({ ...env, SWEEP_PAYERS: ` ${sweep.toLowerCase()} ,0xother` });
+  assert.equal(s.last_7_days.checks, 1);
+  assert.equal(s.last_7_days.payers, 1);
+  assert.equal(s.last_7_days.usd, 0.01);
+  assert.equal(s.last_7_days.sweep_checks, 2);
+  assert.deepEqual(Object.keys(s.days[0].payers), ["0xa1d1...1978"]);
 });

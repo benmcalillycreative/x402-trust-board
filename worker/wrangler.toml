@@ -18,6 +18,8 @@ preview_urls = false
 BOARD_URL = "https://settlewatch.com/"
 # Price per check, in USD (paid in USDC on Base). Change it and run `npx wrangler deploy`.
 PRICE = "$0.01"
+# Wallets that pay every listing on a schedule (directory sweeps): reported as sweep_checks, not as paid demand.
+SWEEP_PAYERS = "0xeda6e1203f26d0e68a0d57c10317ae03a093d776"
 
 # Set these with `npx wrangler secret put NAME` (never in this file):
 #   PAY_TO              your Base address that receives the $0.001 payments
