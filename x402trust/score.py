@@ -209,7 +209,9 @@ def catalog_terms(ep):
 
 BURN_ADDRESSES = {"0x0000000000000000000000000000000000000000",
                   "0x000000000000000000000000000000000000dead",
-                  "11111111111111111111111111111111"}
+                  "11111111111111111111111111111111",
+                  # XRPL's black-hole accounts (ACCOUNT_ZERO, ACCOUNT_ONE), lower-cased like every quote here
+                  "rrrrrrrrrrrrrrrrrrrrrholvtp", "rrrrrrrrrrrrrrrrrrrrbzbvji"}
 
 
 def _example(probe):

@@ -38,6 +38,14 @@ test("a partner key gets the answer and a receipt without paying; no key gets a 
     assert.equal(wrongKey.status, 402);
     const noKey = await app.fetch(new Request(`https://api.test/v1/check?${q}`), env, ctx);
     assert.equal(noKey.status, 402);
+    // XRPL quotes: an r-address (this one is too short to pass as Solana) on xrpl:0, priced in XRP.
+    const xq = "url=" + encodeURIComponent("https://seller.example/x") + "&payTo=rrrrrrrrrrrrrrrrrrrrBZbvji&network=xrpl:0&asset=XRP&amount=1000";
+    const xrpl = await app.fetch(new Request(`https://api.test/v1/check?${xq}`, { headers: { authorization: "Bearer pk-test-123" } }), env, ctx);
+    assert.equal(xrpl.status, 200);
+    assert.deepEqual((await xrpl.json()).receipt.checked, { url: "https://seller.example/x", pay_to: "rrrrrrrrrrrrrrrrrrrrBZbvji",
+      amount: "1000", network: "xrpl:0", asset: "XRP" });
+    const junk = await app.fetch(new Request(`https://api.test/v1/check?url=${encodeURIComponent("https://seller.example/x")}&payTo=r0OIl`, { headers: { authorization: "Bearer pk-test-123" } }), env, ctx);
+    assert.equal(junk.status, 400);
   } finally {
     globalThis.fetch = realFetch;
   }

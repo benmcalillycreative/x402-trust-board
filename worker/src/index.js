@@ -300,8 +300,8 @@ app.use("/v1/check", async (c, next) => {
   if (!target) return c.json({ error: "Pass the full https:// URL you're about to pay as ?url=" }, 400);
   const payTo = c.req.query("payTo");
   if (payTo && !/^0x[0-9a-fA-F]{40}$/.test(payTo) && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(payTo) &&
-      !/^0[23][0-9a-fA-F]{64}$/.test(payTo)) {
-    return c.json({ error: "payTo should be an 0x… or Solana address, or a Lightning node key (66 hex characters)" }, 400);
+      !/^r[1-9A-HJ-NP-Za-km-z]{24,34}$/.test(payTo) && !/^0[23][0-9a-fA-F]{64}$/.test(payTo)) {
+    return c.json({ error: "payTo should be an 0x…, Solana or XRPL (r…) address, or a Lightning node key (66 hex characters)" }, 400);
   }
   // The quote being paid, optional: named in the receipt so it can't vouch for a different payment.
   const amount = c.req.query("amount"), network = c.req.query("network"), asset = c.req.query("asset");

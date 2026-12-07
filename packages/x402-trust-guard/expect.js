@@ -23,7 +23,9 @@ export const USDC = {
 };
 
 // Addresses nobody can spend from: a payment there is gone, whatever the seller says.
-const BURN = new Set(["0x0000000000000000000000000000000000000000", "0x000000000000000000000000000000000000dead"]);
+const BURN = new Set(["0x0000000000000000000000000000000000000000", "0x000000000000000000000000000000000000dead",
+  // XRPL's black-hole accounts (ACCOUNT_ZERO, ACCOUNT_ONE), compared lower-cased like the rest
+  "rrrrrrrrrrrrrrrrrrrrrholvtp", "rrrrrrrrrrrrrrrrrrrrbzbvji"]);
 
 const lower = (x) => String(x ?? "").toLowerCase();
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return null; } };

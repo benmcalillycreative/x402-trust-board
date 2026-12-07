@@ -566,3 +566,25 @@ test("partner mode: a platform key asks the check API without paying, and passes
   assert.deepEqual(receipts, ["partner:test", "partner:test"]);
   assert.throws(() => trustGuardHook({ mode: "partner" }), /needs `apiKey`/);
 });
+
+test("XRPL: a payout proof tagged n=xrpl verifies an XRPL quote and doesn't reach EVM quotes", async () => {
+  const { decide } = await import("../proofs.js");
+  const A = "rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH", B = "rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY";
+  const dns = [`v=x402payto1; n=xrpl; a=${A}`];
+  assert.equal((await decide({ host: "seller.example", dns, file: null, payTo: A, network: "xrpl:0" })).outcome, "verified");
+  assert.equal((await decide({ host: "seller.example", dns, file: null, payTo: B, network: "xrpl:0" })).outcome, "mismatch");
+  assert.equal((await decide({ host: "seller.example", dns, file: null, payTo: "0x" + "11".repeat(20), network: "eip155:8453" })).outcome,
+    "absent", "an XRPL proof says nothing about a Base quote");
+});
+
+test("expectPurchase on XRPL: XRP on xrpl:0 passes when configured, the black-hole account never does", async () => {
+  let policy, before;
+  const fake = { registerPolicy: (p) => { policy = p; }, onBeforePaymentCreation: (h) => { before = h; }, onAfterPaymentCreation: () => {} };
+  expectPurchase(fake, { networks: ["xrpl:0"], assets: ["XRP"], maxAmount: 1000000 });
+  const req = (payTo) => ({ paymentRequired: { resource: { url: "https://seller.example/x" } },
+    selectedRequirements: { scheme: "exact", network: "xrpl:0", asset: "XRP", amount: "1000", payTo, maxTimeoutSeconds: 60 } });
+  assert.equal(await before(req("rN7n7otQDd6FczFgLdSqtcsAUxDkw6fzRH")), undefined);
+  assert.match((await before(req("rrrrrrrrrrrrrrrrrrrrrhoLvTp"))).reason, /burn address/);
+  assert.match((await before(req("rrrrrrrrrrrrrrrrrrrrBZbvji"))).reason, /burn address/);
+  assert.equal(typeof policy, "function");
+});
