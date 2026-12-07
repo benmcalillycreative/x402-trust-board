@@ -49,7 +49,32 @@ USD_STABLES_6DP = {
 }
 
 TESTNETS = {"eip155:84532", "eip155:11155111", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
-            "solana:EtWTRABZaYq6iMfeYKouRu166VLGtfcB", "lightning:testnet", "lightning:signet", "lightning:regtest"}
+            "solana:EtWTRABZaYq6iMfeYKouRu166VLGtfcB", "lightning:testnet", "lightning:signet", "lightning:regtest",
+            "xrpl:1", "xrpl:2"}
+
+# XRPL (CAIP-2 xrpl:0 is mainnet). XRP amounts are drops (asset "XRP"); issued tokens name a 40-hex currency
+# code plus the issuer in extra.issuer, with the amount as a decimal string. RLUSD is Ripple's dollar
+# stablecoin; its issuer is published at docs.ripple.com (token addresses). A token with the RLUSD code
+# from any other issuer is not RLUSD.
+XRPL_MAINNET = "xrpl:0"
+RLUSD_CODE = "524c555344000000000000000000000000000000"
+RLUSD_ISSUER = "rMxCKbEDwqr76QuheSUMdEGf4B9xJ8m5De"
+
+
+def is_rlusd(req):
+    if not isinstance(req, dict) or norm_network(req.get("network")) != XRPL_MAINNET:
+        return False
+    asset = norm_addr(req.get("asset"))
+    extra = req.get("extra") if isinstance(req.get("extra"), dict) else {}
+    return asset in (RLUSD_CODE, "rlusd") and extra.get("issuer") == RLUSD_ISSUER
+
+
+def rlusd_usd(amount):
+    try:
+        value = float(str(amount))
+    except ValueError:
+        return None
+    return round(value, 6) if value >= 0 and value == value and value != float("inf") else None
 
 # Lightning amounts are kept in millisatoshis (asset "msat"). Their dollar value needs a bitcoin price,
 # which the L402 crawl sets from its directory's own sats-and-dollars prices (crawl_l402.btc_price).
@@ -101,7 +126,7 @@ def pick_requirement(accepts):
         return (
             net in TESTNETS,
             not req.get("payTo"),  # MPP card options have no address to check; prefer one that does
-            norm_addr(req.get("asset")) not in USDC_ASSETS | USD_STABLES_6DP,
+            norm_addr(req.get("asset")) not in USDC_ASSETS | USD_STABLES_6DP and not is_rlusd(req),
             req.get("scheme") != "exact",
         )
     return sorted(accepts, key=rank)[0]
@@ -115,7 +140,7 @@ def requirement_fields(req):
     asset = req.get("asset")
     return {
         "amount": str(amount) if amount is not None else None,
-        "usd": to_usd(amount, asset),
+        "usd": rlusd_usd(amount) if is_rlusd(req) and amount is not None else to_usd(amount, asset),
         "network": norm_network(req.get("network")),
         "asset": asset,
         "pay_to": req.get("payTo"),
