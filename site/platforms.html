@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settle Watch for Platforms</title>
+<meta name="description" content="A check before every x402 or MPP payment your users make. 90-day free pilot for wallets, facilitators and agent toolkits.">
+<meta property="og:site_name" content="Settle Watch"><meta property="og:type" content="website">
+<meta property="og:title" content="Settle Watch for platforms">
+<meta property="og:description" content="A check before every x402 or MPP payment your users make: is the payee the seller's, does the price match, is the seller up. 90-day free pilot.">
+<meta property="og:image" content="https://settlewatch.com/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://settlewatch.com/og.png">
+<style>
+:root {
+  --bg:#f7f6f2; --panel:#ffffff; --ink:#1b1b18; --muted:#6b6a63; --line:#e4e2da;
+  --accent:#1f5f4a; --chip:#efede6; --good:#1f6b45; --goodbg:#e3f3ea; --red:#b3261e; --redbg:#fbe9e7;
+  --code:#f1efe8;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg:#141412; --panel:#1c1c19; --ink:#ecebe5; --muted:#9d9b92; --line:#2e2d29;
+  --accent:#6cc2a1; --chip:#262622; --good:#7fd6a6; --goodbg:#16301f; --red:#ff8a80; --redbg:#3a1c1a;
+  --code:#23231f;
+} }
+:root[data-theme="dark"] {
+  --bg:#141412; --panel:#1c1c19; --ink:#ecebe5; --muted:#9d9b92; --line:#2e2d29;
+  --accent:#6cc2a1; --chip:#262622; --good:#7fd6a6; --goodbg:#16301f; --red:#ff8a80; --redbg:#3a1c1a;
+  --code:#23231f;
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--ink);
+  font:15px/1.55 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width:760px; margin:0 auto; padding:28px 16px 64px; }
+a { color:var(--accent); }
+h1 { font-size:26px; margin:0 0 6px; letter-spacing:-.01em; }
+h2 { font-size:18px; margin:34px 0 8px; }
+h3 { font-size:15px; margin:22px 0 6px; }
+.sub { color:var(--muted); margin:0 0 22px; }
+.back { font-size:14px; display:inline-block; margin-bottom:14px; }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
+.steps { counter-reset:step; display:grid; gap:14px; }
+.step { position:relative; padding-left:40px; }
+.step::before { counter-increment:step; content:counter(step); position:absolute; left:0; top:0;
+  width:26px; height:26px; border-radius:50%; background:var(--accent); color:var(--panel);
+  display:grid; place-items:center; font-weight:700; font-size:13px; }
+label { display:block; font-weight:600; font-size:14px; margin:12px 0 4px; }
+.hint { color:var(--muted); font-size:13px; margin:2px 0 0; }
+input[type=text], input[type=date], select, textarea {
+  width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--line);
+  background:var(--bg); color:var(--ink); font:14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; }
+textarea { min-height:70px; resize:vertical; }
+.row { display:flex; gap:10px; flex-wrap:wrap; }
+.row > div { flex:1 1 200px; }
+button { font:inherit; font-weight:600; padding:9px 14px; border-radius:8px; border:1px solid var(--accent);
+  background:var(--accent); color:var(--panel); cursor:pointer; }
+button.ghost { background:transparent; color:var(--accent); }
+button:disabled { opacity:.5; cursor:default; }
+pre { background:var(--code); border:1px solid var(--line); border-radius:8px; padding:12px;
+  overflow-x:auto; font:13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; margin:6px 0; white-space:pre-wrap; word-break:break-all; }
+code { font:13px ui-monospace, SFMono-Regular, Menlo, monospace; background:var(--code); padding:1px 4px; border-radius:4px; }
+.msg { font-size:13.5px; margin-top:8px; }
+.msg.ok { color:var(--good); } .msg.err { color:var(--red); }
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+.chip { font-size:12px; padding:2px 8px; border-radius:5px; background:var(--chip); color:var(--muted); }
+.chip.good { background:var(--goodbg); color:var(--good); }
+.chip.red { background:var(--redbg); color:var(--red); }
+.out { display:none; }
+.out.show { display:block; }
+table { width:100%; border-collapse:collapse; font-size:14px; }
+td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
+th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+.note { color:var(--muted); font-size:13.5px; }
+</style>
+<style>
+.list { margin:0; padding-left:20px; }
+.list li { margin:6px 0; }
+pre { background:var(--code); border:1px solid var(--line); border-radius:10px; padding:14px; overflow-x:auto; font-size:13px; line-height:1.5; }
+code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cta { display:inline-block; margin-top:10px; padding:10px 16px; border-radius:10px; background:var(--accent); color:var(--panel); text-decoration:none; font-weight:600; }
+.muted { color:var(--muted); }
+</style></head>
+<body><main>
+<a class="back" href="./">← Back to the board</a>
+<h1>Settle Watch for platforms</h1>
+<p class="sub">For wallets, facilitators and agent toolkits whose users pay x402 or MPP sellers. Settle Watch checks each
+payment before it's signed, so your users don't pay a hijacked payout address, a seller that's down, or a price that
+doesn't match the listing.</p>
+
+<h2>What a check catches</h2>
+<div class="panel">
+<ul class="list">
+  <li>A payout address that isn't the one the seller proved in its own DNS: the sign of a compromised server or proxy.</li>
+  <li>An endpoint that switched wallets or asks to be paid at a burn address.</li>
+  <li>A price far above the listing, a seller that's been failing for days, or a look-alike of a real seller.</li>
+  <li>With the library, also: a sanctioned payee, a retry that would sign a second payment, and a task that would go over its budget.</li>
+</ul>
+<p class="muted">Every answer can come with a receipt signed by Settle Watch, so you and your users have a record of what
+was checked before money moved. A check never moves money and can't see what a paid call delivers.</p>
+</div>
+
+<h2>The pilot: 90 days, free</h2>
+<div class="panel">
+<ul class="list">
+  <li>Checks for all of your users' payments, with the free-check limit lifted for your traffic.</li>
+  <li>Signed receipts on every check.</li>
+  <li>Help wiring it in: I'll write the integration with you, in your payment hook or as a pull request.</li>
+  <li>A short report each month on what the checks caught across your users.</li>
+</ul>
+<p>After 90 days we agree a monthly price based on your volume, or you stop. There's no contract and nothing to
+uninstall beyond the hook.</p>
+<a class="cta" href="mailto:ben@settlewatch.com?subject=Settle%20Watch%20platform%20pilot">Ask about a pilot</a>
+</div>
+
+<h2>How it plugs in</h2>
+<p>With the x402 client, it's one line, using the client's own before-payment hook:</p>
+<pre><code>import { withTrustGuard } from "x402-trust-guard";
+
+withTrustGuard(client); // checks each payment before it's signed; refuses on "avoid"</code></pre>
+<p>Not on JavaScript? The same verdict is one HTTP call (<code>/v1/check</code>) or an MCP tool
+(<code>check_payment</code> at <code>https://api.settlewatch.com/mcp</code>). Details:
+<a href="https://www.npmjs.com/package/x402-trust-guard">x402-trust-guard on npm</a> and the
+<a href="method.html">method and limits</a>.</p>
+
+<h2>Why it can be trusted</h2>
+<p>The payout check follows the payout-proof extension proposed to the x402 spec
+(<a href="https://github.com/x402-foundation/x402/pull/4524">x402#4524</a>), and independent implementations agree
+on its public test vectors. Settle Watch is independent: it isn't paid by the sellers it grades.</p>
+
+<p class="muted">Questions: <a href="mailto:ben@settlewatch.com">ben@settlewatch.com</a> · <a href="privacy.html">Privacy</a></p>
+</main></body></html>
