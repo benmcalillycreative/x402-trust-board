@@ -17,7 +17,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlsplit
 
-from . import config, db, netguard
+from . import config, db, history, netguard
 from .parse import norm_addr, parse_402, payee_name, pick_requirement, requirement_fields
 
 
@@ -130,6 +130,8 @@ def probe_one(row):
         latency = int((time.monotonic() - start) * 1000)
 
     result.update(status_code=status, latency_ms=latency)
+    if history.keep_raw():
+        result["_raw"] = history.raw_record(status, resp_headers, body)
     if status == 402:
         protocol, terms = parse_402(resp_headers, body)
         if not terms:
@@ -284,6 +286,7 @@ def run(conn=None, limit=None, log=print):
     conn.executescript(PAYEE_SCHEMA)
     counts = defaultdict(int)
     done = 0
+    raw = history.RawWriter() if history.keep_raw() else None
     with ThreadPoolExecutor(max_workers=config.PROBE_WORKERS) as pool:
         futures = {pool.submit(probe_one, r): r for r in rows}
         for fut in as_completed(futures):
@@ -293,10 +296,15 @@ def run(conn=None, limit=None, log=print):
                 res = {"resource": futures[fut]["resource"], "ts": db.now(), "protocol": "none",
                        "outcome": "inconclusive", "error": f"probe error: {type(exc).__name__}: {exc}"[:300]}
             counts[res["outcome"]] += 1
-            conn.execute(
+            cur = conn.execute(
                 f"INSERT INTO probes ({', '.join(COLUMNS)}) VALUES ({', '.join('?' * len(COLUMNS))})",
                 [res.get(c) for c in COLUMNS],
             )
+            if raw is not None:
+                try:
+                    raw.write(cur.lastrowid, res, res.get("_raw"))
+                except Exception:  # keeping the raw answer must never stop the probe run
+                    pass
             if res.get("payee_name"):
                 try:
                     conn.execute(
@@ -311,6 +319,8 @@ def run(conn=None, limit=None, log=print):
             if done % 2500 == 0:
                 log(f"  probed {done:,}/{len(rows):,}")
     conn.commit()
+    if raw is not None:
+        raw.close()
     summary = ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
     log(f"Probe done: {summary or 'nothing to probe'}")
     return dict(counts)

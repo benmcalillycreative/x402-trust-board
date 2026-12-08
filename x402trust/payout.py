@@ -94,6 +94,26 @@ CREATE TABLE IF NOT EXISTS payout_forwarded (
     issued      TEXT,
     PRIMARY KEY (host, address)
 );
+-- Every distinct proof record ever read (payout_proofs is rewritten on each read). Kept for good.
+CREATE TABLE IF NOT EXISTS payout_history (
+    host        TEXT NOT NULL,
+    source      TEXT NOT NULL,      -- site | dns | manifest | forwarded
+    domain      TEXT,
+    address     TEXT NOT NULL,
+    issued      TEXT,
+    signer      TEXT NOT NULL,
+    first_seen  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS payout_history_key ON payout_history
+    (host, source, address, COALESCE(issued, ''), signer);
+CREATE TRIGGER IF NOT EXISTS payout_history_proof AFTER INSERT ON payout_proofs BEGIN
+    INSERT OR IGNORE INTO payout_history VALUES (NEW.host, NEW.source, NEW.domain, NEW.address, NEW.issued,
+        NEW.signer, strftime('%Y-%m-%dT%H:%M:%SZ','now'));
+END;
+CREATE TRIGGER IF NOT EXISTS payout_history_forwarded AFTER INSERT ON payout_forwarded BEGIN
+    INSERT OR IGNORE INTO payout_history VALUES (NEW.host, 'forwarded', NULL, NEW.address, NEW.issued,
+        NEW.signer, strftime('%Y-%m-%dT%H:%M:%SZ','now'));
+END;
 CREATE TABLE IF NOT EXISTS payout_seen (
     host        TEXT NOT NULL,      -- every address a host's proof has counted, kept after it's gone
     address     TEXT NOT NULL,

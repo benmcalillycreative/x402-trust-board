@@ -34,6 +34,14 @@ DISCOVERY_URL = os.environ.get(
 DATA_DIR = Path(os.environ.get("X402T_DATA_DIR", Path.home() / "x402-trust-data"))
 DB_PATH = DATA_DIR / "trust.db"
 REPORT_DIR = DATA_DIR / "reports"
+# Keep each probe's raw answer (status, headers, capped body) in DATA_DIR/raw/<day>.jsonl.gz (history.py).
+KEEP_RAW = os.environ.get("X402T_KEEP_RAW", "1") == "1"
+# Daily off-site backup of the database and raw files to Cloudflare R2 (backup.py). All five must be set.
+BACKUP_R2_ACCOUNT = os.environ.get("X402T_BACKUP_R2_ACCOUNT", "")
+BACKUP_R2_BUCKET = os.environ.get("X402T_BACKUP_R2_BUCKET", "")
+BACKUP_R2_KEY_ID = os.environ.get("X402T_BACKUP_R2_KEY_ID", "")
+BACKUP_R2_SECRET = os.environ.get("X402T_BACKUP_R2_SECRET", "")
+BACKUP_PASSPHRASE = os.environ.get("X402T_BACKUP_PASSPHRASE", "")
 
 # Identify the crawler honestly so endpoint owners know who is knocking.
 CONTACT = os.environ.get("X402T_CONTACT", "")

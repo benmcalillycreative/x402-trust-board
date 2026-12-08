@@ -41,4 +41,7 @@ MAX=$(( ${X402T_CYCLE_MAX_HOURS:-5} * 3600 ))
   [ $RC -eq 0 ] || echo "cycle: x402trust run exited $RC (142 means it hit the ${X402T_CYCLE_MAX_HOURS:-5}h limit); publishing what's there"
   # Publish even after a failed step: the reports from the last good run beat a site that stops updating.
   ./publish.sh && echo "cycle: published $(date -u +%Y-%m-%dT%H:%MZ)"
+  # Once a day, an encrypted copy of the database goes off-site (backup.py). After publishing, so it never
+  # delays the board; capped at an hour.
+  limit 3600 /usr/bin/env python3 -m x402trust backup || echo "backup: didn't finish; it tries again next cycle"
 } >> "$LOG" 2>&1

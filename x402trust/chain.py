@@ -31,7 +31,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import config, db
+from . import config, db, history
 from .parse import norm_addr
 
 TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
@@ -257,6 +257,8 @@ def run(conn=None, log=print, budget_seconds=None):
         out_finished = False
 
     cutoff = ts_of(max(0, now_block - int((config.CHAIN_WINDOW_DAYS + 5) * 86400 / config.BASE_BLOCK_SECONDS)))
+    # Keep per-day totals before the transfers expire (history.py); whole days only, so none is counted in part.
+    cutoff = history.roll_up_base(conn, cutoff[:10])
     conn.execute("DELETE FROM chain_transfers WHERE ts < ?", (cutoff,))
     conn.execute("DELETE FROM chain_outgoing WHERE ts < ?", (cutoff,))
     conn.commit()

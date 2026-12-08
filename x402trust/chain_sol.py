@@ -24,7 +24,7 @@ import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import config, db
+from . import config, db, history
 
 CHAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
 USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
@@ -271,6 +271,7 @@ def run(conn=None, log=print, budget_seconds=None):
         limited = str(exc)
 
     cutoff = _iso(time.time() - (config.CHAIN_WINDOW_DAYS + 5) * 86400)
+    cutoff = history.roll_up_sol(conn, cutoff[:10])  # per-day totals first (history.py)
     conn.execute("DELETE FROM sol_txs WHERE ts < ?", (cutoff,))
     conn.commit()
     log(f"Solana payments: {len(owners):,} addresses, {fetched:,} transactions read"

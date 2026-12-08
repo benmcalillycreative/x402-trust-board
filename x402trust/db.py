@@ -87,6 +87,8 @@ def connect(path=None) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
     _migrate(conn)
+    from . import history  # needs the migrated endpoint columns (protocol, source)
+    history.migrate(conn)
     return conn
 
 
