@@ -87,11 +87,14 @@ def missing_settings():
 # ---- snapshot, compress, encrypt ---------------------------------------------------------------------------
 
 def snapshot(db_path, out_path):
-    """A consistent copy of a live SQLite database (the online backup API, not a file copy)."""
+    """A consistent copy of a live SQLite database (the online backup API, not a file copy).
+    One step (pages=-1): copying in chunks restarts from the beginning whenever a running cycle writes between
+    chunks, so with the board busy it may never finish. In WAL mode a single step reads one snapshot and doesn't
+    block the board's writes."""
     src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=60)
     dst = sqlite3.connect(out_path)
     try:
-        src.backup(dst, pages=4096)
+        src.backup(dst, pages=-1)
     finally:
         dst.close()
         src.close()
