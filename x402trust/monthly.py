@@ -156,7 +156,7 @@ def markdown(s, label, prev=None):
         f"# State of agent payments: {label}",
         "",
         f"*Settle Watch, data for the 30 days to {s['window']['to'][:10]}. Every listed endpoint is "
-        f"checked several times a day without paying; payments are counted on Base and Solana.*",
+        f"checked about once a day without paying; payments are counted on Base and Solana.*",
         "",
         "## The market in numbers",
         "",

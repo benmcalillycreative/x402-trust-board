@@ -451,7 +451,8 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 </style></head>
 <body><main>
 <h1>Settle Watch</h1>
-<p class="sub">Independent checks of the x402 Bazaar, Circle's Agent Marketplace, the MPP service directory and L402 services in 402 Index. Probed without paying. {crawl_line}</p>
+<p class="sub">An agent paying for an API can check what's true right this second. What it can't know is history: it sees a seller for one second, so it can't tell that the payout wallet changed this week, that the endpoint has been failing for days, or that the price no longer matches the listing. Settle Watch keeps that history for every listing in the x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 services in 402 Index, checking each one without paying, and answers one question before an agent pays: given everything seen so far, is this safe? It never holds or moves the payment. And the part about the wallet, you can confirm without trusting Settle Watch at all, because a seller's payout proof lives in the seller's own DNS.</p>
+<p class="muted">{crawl_line}</p>
 <div class="stats">
   <div class="stat"><b>{total:,}</b><span>endpoints listed</span></div>
   <div class="stat"><b>{n_hosts:,}</b><span>distinct services (hosts)</span></div>

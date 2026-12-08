@@ -2,7 +2,7 @@
 
 Check an agent-payable API before your agent pays it.
 
-[Settle Watch](https://settlewatch.com) is an independent monitor of APIs that AI agents pay per call over x402, MPP (Machine Payments Protocol) and L402. It probes every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 indexes several times a day, without paying, and reads the payout proof each seller publishes. This plugin lets Claude ask it one question before a payment goes out: is this seller answering reliably, do its payment terms match its listing, and is the address it wants paid one the seller has proven is theirs?
+An agent meets each seller for a moment; [Settle Watch](https://settlewatch.com) remembers them. It checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 indexes on a rolling schedule, about daily, without paying, and reads the payout proof each seller publishes in DNS. This plugin lets Claude ask, before a payment goes out, what that history says: has the seller's wallet or network changed, do its terms match its listing, has it been answering, and is the address it wants paid one the seller has proven is theirs. Settle Watch never holds or moves the payment; it only answers.
 
 ## What's included
 

@@ -49,7 +49,7 @@ function routes(env) {
       // ("check a seller before paying", "is it safe to pay"); the CDP limit is 500 characters.
       description:
         "Seller check before paying any x402, MPP or L402 endpoint: is it safe to pay? Pass the URL and the " +
-        "payTo from its 402. Settle Watch probes 98,000+ listed endpoints several times a day and returns ok, " +
+        "payTo from its 402. Settle Watch probes 98,000+ listed endpoints about daily, keeps their history, and returns ok, " +
         "caution, avoid or unknown with reasons: payout wallet switched from the listing, burn address, payTo " +
         "missing from the seller's DNS payout proof (hijacked server), overcharge, poor uptime. Signed receipt. " +
         "Never pays the seller. Not charged on bad input.",

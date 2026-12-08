@@ -450,7 +450,7 @@ def method_page():
 <p class="sub">What the board checks, what its answers mean, and what they can't promise.</p>
 <div class="card"><h2>What is checked</h2>
 <p>Every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402) is asked for its
-price several times a day <b>without paying</b>. The answer (network, amount, the address to pay) is compared with the
+price about once a day <b>without paying</b> (every cycle for endpoints someone watches). The answer (network, amount, the address to pay) is compared with the
 listing and with earlier answers. USDC payments to each service's payout addresses are counted on Base and Solana.
 Sellers can publish a signed <a href="verify.html">payout proof</a>.</p></div>
 <div class="card"><h2>Verdicts (check API, MCP tool and x402-trust-guard)</h2><ul>
@@ -575,18 +575,16 @@ def pro_page():
         '<li>Alerts when an endpoint stops answering, drops out of the Bazaar, falls below 99% over 30 days, or '
         'changes price or wallet</li></ul></div>'
         '<div class="card"><h2>Seller plan: $11.99 a month</h2>'
+        '<p>Settle Watch is uptime monitoring for the part of your API that takes payment, and it keeps the same '
+        'record buyers\' agents check before they pay you. That record is free on your seller page, and signing up for '
+        'free alerts moves every one of your endpoints onto every-cycle checks. The seller plan adds what the free tier '
+        'doesn\'t: a monthly report for each endpoint against Coinbase\'s 99% availability bar for featured listings, '
+        'with every failed check and what it returned, and a listing review that runs Coinbase\'s own validator across '
+        'all your routes and tells you what to fix and what to send Coinbase for your Agentic.Market card.</p>'
         '<p>Per seller: one domain and all of its endpoints. Paid in USDC on Base, a month at a time or up to a year '
-        'ahead. No invoices, no card, no subscription to cancel.</p><ul>'
-        '<li>Every one of your endpoints checked every cycle, not on the rotating sample, so your availability record '
-        'covers all of them</li>'
-        '<li>A monthly availability report per endpoint against Coinbase\'s bar for featured listings (99% over 30 days, '
-        '99.5% for priority), with every failed check and what it returned</li>'
-        '<li>A listing review: we run the listing check across all your routes, then tell you what to fix and what to '
-        'send Coinbase for your Agentic.Market card</li>'
-        '<li>Alerts to everyone on your team, and hands-on help with a signed payout proof</li>'
-        '</ul><p class="muted"><b>Grades are never for sale:</b> the plan '
-        'doesn\'t change how you are graded, only how often and how closely you are watched. The availability numbers '
-        'are the board\'s unpaid checks, a second opinion next to Coinbase\'s own probe.</p>'
+        'ahead. No invoices, no card, no subscription to cancel.</p>'
+        '<p class="muted"><b>Grades are never for sale:</b> the plan changes how much you\'re told, not how you\'re '
+        'graded. The availability numbers are the board\'s unpaid checks, a second opinion next to Coinbase\'s own probe.</p>'
         f'{form}</div>'
     )
     return page("For sellers: Settle Watch", body,

@@ -42,7 +42,7 @@ carries it as `payee_name`. Settle Watch checks both ways of proving a payout ad
 Price problems (asking well above the listing), flaky uptime, low grades and thin history come back as `caution`,
 which you can choose to block too (`onCaution: "block"`).
 
-The board checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory several times a day,
+The board checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory about once a day,
 without paying, and counts real payments on Base and Solana.
 
 ## Cost

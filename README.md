@@ -1,10 +1,13 @@
 # Settle Watch
 
-An independent referee for agent-payable endpoints: everything in Coinbase's x402 Bazaar, Circle's
-Agent Marketplace and the MPP (Machine Payments Protocol) service directory. Every 6 hours it:
+Settle Watch is a history of agent-payable endpoints: everything in Coinbase's x402 Bazaar, Circle's
+Agent Marketplace, the MPP (Machine Payments Protocol) directory and L402 services. An agent sees a seller
+for one second; the board sees it every day, so it can tell a payout wallet that changed this week, an
+endpoint that keeps failing, or a price that drifted from its listing. It never pays anyone and never
+holds or moves a payment. Every 6 hours it:
 
 1. **Crawls** the x402 Bazaar catalog (Coinbase's public discovery API) and records every listed endpoint. This happens once a day; the catalog is 66K+ listings and takes about 10 minutes to pull.
-2. **Probes** the 15,000 endpoints that have gone longest without a check (at most 100 per host), without paying. It asks for the resource, expects an HTTP 402 with payment terms, and records whether it answered, how fast, and whether the terms match the listing. At four cycles a day, real services get about two checks a day.
+2. **Probes** the 15,000 endpoints that have gone longest without a check (at most 100 per host), without paying. It asks for the resource, expects an HTTP 402 with payment terms, and records whether it answered, how fast, and whether the terms match the listing. Each endpoint gets about one check a day; endpoints someone has asked to be alerted about get one every cycle.
 3. **Scores** each endpoint 0–100 with a letter grade and plain-English flags.
 4. **Writes** a leaderboard page (the top 500 plus every red flag) and a `scores.json` export with everything.
 
@@ -70,7 +73,7 @@ Caps, because good uptime shouldn't hide terms an agent would regret paying:
 Chips on the leaderboard are red (would regret paying), amber (warning), or grey (information only).
 An endpoint needs 3 checks before it gets a grade.
 
-**Big hosts are sampled.** Each cycle checks at most 100 endpoints from any one host, so one host with 66,000 templated listings can't crowd out everyone else. Real services get about two checks a day; most of a giant host's listings stay ungraded.
+**Big hosts are sampled.** Each cycle checks at most 100 endpoints from any one host, so one host with 66,000 templated listings can't crowd out everyone else. Most endpoints get about one check a day; most of a giant host's listings stay ungraded.
 
 ## Owner notes
 

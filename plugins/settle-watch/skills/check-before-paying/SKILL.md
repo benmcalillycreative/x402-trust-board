@@ -5,7 +5,7 @@ description: Check an agent-payable API with Settle Watch before paying it. Use 
 
 # Check before paying
 
-Settle Watch is an independent monitor of agent-payable APIs. It probes every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 indexes several times a day without paying, and it reads each seller's published payout proof. For a URL about to be paid, and the address its 402 asks for, it answers `ok`, `caution`, `avoid` or `unknown` with reasons.
+An agent meets each seller for a moment; Settle Watch remembers them. It checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 indexes on a rolling schedule, about daily, without paying, and it reads each seller's published payout proof. The answer reflects that history: recent wallet or network changes, terms that drifted from the listing, and how reliably it answered over the past week. Settle Watch never holds or moves the payment. For a URL about to be paid, and the address its 402 asks for, it answers `ok`, `caution`, `avoid` or `unknown` with reasons.
 
 A check never moves money and never pays the seller. It informs a payment decision; the user still makes it.
 

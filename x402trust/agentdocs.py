@@ -22,7 +22,7 @@ def llms_txt(sellers=None, updated=None):
 > Independent monitor of paid x402, MPP and L402 endpoints, for AI agents that pay. Check an endpoint before
 > you pay it: is it up, does its live 402 ask for what its listing says, is the address it wants paid one
 > the seller has proven is theirs, and does it look like a copy of an established seller.{counts} listed in
-> Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402), checked several times a day
+> Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402), checked about daily
 > without paying{when}.
 
 {DATA_NOTE}

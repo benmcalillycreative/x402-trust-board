@@ -1,6 +1,6 @@
 # Settle Watch: check x402 payments before your agent pays
 
-An MCP server that tells your AI agent whether a paid x402, MPP or L402 endpoint is safe to pay, **before** the money moves. x402 payments settle in USDC and can't be reversed, and anyone can list a paid endpoint. Settle Watch independently checks every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402) several times a day, and this Actor gives your agent that record in one tool call.
+An MCP server that tells your AI agent whether a paid x402, MPP or L402 endpoint is safe to pay, **before** the money moves. x402 payments settle in USDC and can't be reversed, and anyone can list a paid endpoint. Settle Watch independently checks every endpoint listed in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and 402 Index (L402) about once a day and keeps each seller's history, and this Actor gives your agent that record in one tool call.
 
 ## What it checks
 
