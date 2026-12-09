@@ -14,7 +14,7 @@ An MCP server that tells your AI agent whether a paid x402, MPP or L402 endpoint
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `check_payment` | `url`: the paid URL your agent is about to pay; `payTo` (optional): the address (or Lightning node) from its 402 | A verdict, the reasons, and the details |
+| `check_payment` | `url`: the paid URL your agent is about to pay; `payTo` (optional): the address (or Lightning node) from its 402; `network` (optional): the network its 402 names, like `eip155:8453` | A verdict, the reasons, and the details. The answer names no wallet address except the one you asked about. |
 | `check_listing` | `url` of your own paid endpoint; `route_method` (GET or POST) | For sellers: why it is or isn't in Coinbase's Bazaar, with a fix for each problem |
 
 Verdicts:
