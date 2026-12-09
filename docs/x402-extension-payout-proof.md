@@ -115,7 +115,7 @@ Given a `PaymentRequired` with `payTo = P` for a resource on host `H`:
 
 | Outcome | When | Client action |
 |---|---|---|
-| `verified` | A proof lists `P` | Pay. MAY show the level and `Issued` date |
+| `verified` | A proof lists `P`. A verifier that keeps history adds `held` while `P` is inside the hold (below) | Pay, unless `held`: then SHOULD NOT pay without explicit confirmation. MAY show the level and `Issued` date |
 | `mismatch` | Proofs exist and `P` isn't in them, after a live re-check (step 3) | SHOULD NOT pay without explicit confirmation |
 | `malformed` | An `x402payto1` record or file exists but can't be parsed or names another domain | Decide as if `absent`; MAY report to the seller |
 | `absent` | No proof published | Normal policy. MUST NOT be treated as `mismatch` |
@@ -157,8 +157,9 @@ Levels, strongest first: `dns_signed`, `site_signed`, `dns`, `site`.
   compromise gives no warning to lower it first.
 - Verifiers that keep history (a monitor, or a client with persistent state) SHOULD remember the addresses a
   domain has proven, trust on first use, and hold a newly listed address for a period before it counts (for
-  example 72 hours), treating quotes of it as `mismatch` meanwhile and alerting anyone
-  watching the seller. A planned rotation never hits the hold.
+  example 72 hours), reporting quotes of it as `verified` with `held` meanwhile (bound to the domain, not yet
+  paid to) and alerting anyone watching the seller. A held address is not a failed binding: it MUST NOT be
+  reported as `mismatch`. A planned rotation never hits the hold.
 - A domain's first proof SHOULD be held the same way when it names an address the endpoint wasn't already
   quoting, since a hijacker could swap the address and publish a "first" proof in one move.
 

@@ -384,8 +384,9 @@ const liveFields = (live) => ({
 /**
  * Combine a verdict built from the board's data (refreshed every few hours) with a live DNS check.
  *   - The live proof lists the address, but the board's record of this seller doesn't (yet), or holds it as new:
- *     the address is inside the hold for new payout addresses (spec section 7), so "avoid", with
- *     pay_to.on_hold set. A seller who lists the new address first and waits out the hold never gets here.
+ *     the address is bound to the domain but inside the hold for new payout addresses (spec 6.2 and section 7).
+ *     It reads verified with held (pay_to.on_hold, not contradicts_seller_proof), and the hold is what stops
+ *     the payment: "avoid". A seller who lists the new address first and waits out the hold never gets here.
  *   - The board saw nothing wrong, but the live DNS proof doesn't list the address: "avoid".
  * The third argument is accepted and ignored (older callers passed a verdict rebuilder).
  */
@@ -395,9 +396,10 @@ export function reconcile(result, live) {
     ...liveFields(live) };
   const held = (result.seller?.payout?.held || []).map(norm).includes(norm(result.pay_to.address));
   if (live.status === "match" && (result.pay_to.contradicts_seller_proof || held)) {
-    out.pay_to.contradicts_seller_proof = true;
+    out.pay_to.contradicts_seller_proof = false;
+    out.pay_to.proven_by_seller = live.level;
     out.pay_to.on_hold = true;
-    out.reasons = out.reasons.filter((r) => r !== PROOF_REASON);
+    out.reasons = out.reasons.filter((r) => r !== PROOF_REASON && !r.startsWith("The seller's payout proof lists this address, but it's new"));
     if (!out.reasons.includes(HELD)) out.reasons.push(HELD);
     out.verdict = "avoid";
     return out;

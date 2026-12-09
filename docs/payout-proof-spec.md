@@ -269,7 +269,8 @@ A live DNS lookup should not sit in front of every payment. Clients SHOULD:
 3. When it **isn't**, look up DNS live (bypassing the cache) before deciding. An address swapped on a
    compromised server fails this re-check, because the attacker can't change the domain's DNS. An address
    that passes it but is new to the domain's record is still inside the hold (section 7): a verifier with
-   history (directly, or through a monitor) SHOULD treat it as on hold rather than verified. This is the only
+   history (directly, or through a monitor) SHOULD report it as `verified` with `held` and not pay on it until
+   the hold ends. This is the only
    path that pays for a round trip.
 4. Rate-limit those re-checks per domain (for example, at most one a minute), so a hostile server
    quoting random addresses can't make the client hammer DNS.
@@ -289,8 +290,8 @@ there.
 
 | Outcome | When | What the client does |
 |---|---|---|
-| `verified` | A proof exists for the domain and lists `P` (level per section 5), and, for a verifier that keeps history, `P` is past the hold (section 7) | Pay. May show the level and the proof's `Issued` date |
-| `mismatch` | Proofs in `P`'s family exist and `P` isn't in any of them, nor in a valid forwarded list, after the live re-check (6.1, step 3); or, for a verifier that keeps history only, `P` is listed but still inside the hold, reported with `held` | Don't pay without confirmation (step 4) |
+| `verified` | A proof exists for the domain and lists `P` (level per section 5). A verifier that keeps history reports `held` while `P` is still inside the hold (section 7) | Pay, unless `held`: then don't pay without confirmation (step 4). May show the level and the proof's `Issued` date |
+| `mismatch` | Proofs in `P`'s family exist and `P` isn't in any of them, nor in a valid forwarded list, after the live re-check (6.1, step 3). A listed address inside the hold is never a `mismatch` | Don't pay without confirmation (step 4) |
 | `forwarded` | `P` isn't one of the host's own addresses, but is in its validly signed forwarded list (3.2) | Normal policy, as for `absent`. Never shown as `verified`: the host declares it pays this address on someone's behalf, which says nothing about who that is |
 | `malformed` | A `_x402-payto` record or file exists but can't be parsed or names another domain | Report it to the seller; decide as if `absent`. It never blocks on its own |
 | `absent` | No proof published, or none in `P`'s family | Normal policy. Not a verdict on the seller |
@@ -377,9 +378,12 @@ Exceptions verifiers should handle:
 - Verifiers that keep history SHOULD remember the addresses a domain has proven (trust on first use, like
   SSH host keys) and hold a newly listed address for a while before it counts (Settle Watch: 72 hours),
   trusting the earlier ones meanwhile and alerting anyone watching the seller. This applies to DNS and the
-  file alike. A quote of a held address is reported as `mismatch` with `held` (section 6.2). A client with no
-  history can't apply the hold and reports `verified` for the same address; the two answers differ because
-  one verifier knows more, not because the rules conflict, and a stateless client gets the hold by checking
+  file alike. A quote of a held address is reported as `verified` with `held` (section 6.2): the address is
+  bound to the domain, and the hold, not a failed binding, is what stops the payment. (Changed 2026-12-08: it
+  was reported as `mismatch` with `held`, which a method that maps outcomes to bound / excluded would read as
+  excluded; raised on wg-identity #52.) A client with no history can't apply the hold and reports `verified`
+  without `held`; the two answers differ because one verifier knows more, not because the rules conflict,
+  and a stateless client gets the hold by checking
   against a monitor that keeps history. A planned rotation passes untouched: list the new address next to the old one, wait out the
   hold, switch `payTo`, then remove the old one.
 - A domain's first proof has no earlier proof to compare against, but a monitor may still have the

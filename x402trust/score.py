@@ -38,6 +38,7 @@ FLAG_TEXT = {
     "overcharge_10x": "Asks over 10× its listed price",
     "private_address": "Points at a private network address",
     "payout_mismatch": "Asks for payment to an address its own site doesn't list",
+    "payout_held": "Asks for payment to an address its payout proof lists, but only recently: it counts after a 72-hour hold",
     # warnings
     "overcharge_2x": "Asks 2–10× its listed price",
     "unlisted_wallet": "Pays to a wallet not in its listing",
@@ -78,7 +79,9 @@ FLAG_TEXT = {
 # Red = a confirmed danger to the payer's money: it would go somewhere it shouldn't. A price far above the
 # listing is a warning, not red: a stale listing explains it as often as a bad seller does, and the
 # payer sees the real price in the 402 before signing.
-RED_FLAGS = {"wallet_switched", "burn_address", "private_address", "payout_mismatch"}
+# payout_held is red because the hold is what stops the payment, but the address is bound to the domain, not
+# excluded (spec 6.2): it doesn't fail the grade the way a mismatch does.
+RED_FLAGS = {"wallet_switched", "burn_address", "private_address", "payout_mismatch", "payout_held"}
 GOOD_FLAGS = {"payout_verified_dns", "payout_verified"}
 WARN_FLAGS = {"overcharge_10x", "overcharge_2x", "unlisted_wallet", "payout_changed", "self_paid", "shared_wallet", "free_but_listed",
               "broken_terms", "dead", "gone", "flaky", "slow", "test_network_only", "lookalike", "instruction_text"}
@@ -155,6 +158,7 @@ class Context:
         self.payout = payout.load(conn)  # {host: {address: level}} from sellers' own proofs
         self.payout_family = payout.families(conn)  # {host: {address: chain family or None}}
         self.payout_forwarded = payout.forwarded(conn)  # {host: set(addresses)} from relays' signed lists
+        self.payout_held = payout.held(conn)  # {host: [address]} listed in a proof but still inside the hold
         try:
             self.onchain = chain.summaries(conn)  # {address: real USDC payments received on Base}
         except Exception:
@@ -264,6 +268,8 @@ def wallet_flags(ep, healthy, ctx):
         fam = payout.quote_family(latest_quote, network)
         strong = any(v != "manifest" and (fam is None or fams.get(a, payout.family_of(a)) in (None, fam))
                      for a, v in declared.items())
+        if level is None and latest_quote in getattr(ctx, "payout_held", {}).get(host, []):
+            return {"payout_held"}  # the proof lists it, but it's new: bound, held (spec 6.2, section 7)
         if level is None and strong and not fresh_each_time:
             return {"payout_mismatch"}
         if level is not None:
@@ -465,7 +471,7 @@ def score_endpoint(ep, probes, ctx):
     consistency = 1.0
     for flag, penalty in (
         ("wallet_switched", 1.0), ("burn_address", 1.0), ("payout_mismatch", 1.0), ("overcharge_10x", 0.8), ("overcharge_2x", 0.4),
-        ("unlisted_wallet", 0.4), ("shared_wallet", 0.3), ("payout_changed", 0.3), ("self_paid", 0.2),
+        ("unlisted_wallet", 0.4), ("shared_wallet", 0.3), ("payout_changed", 0.3), ("payout_held", 0.3), ("self_paid", 0.2),
         ("free_but_listed", 0.3), ("broken_terms", 0.3),
     ):
         if flag in flags:
@@ -482,7 +488,7 @@ def score_endpoint(ep, probes, ctx):
         adoption = min(1.0, math.log10(payers + 1) / 3)  # 1,000 payers = full marks
         score = round(100 * (0.50 * uptime + 0.15 * speed + 0.20 * consistency + 0.15 * adoption))
     # Good uptime shouldn't paper over terms an agent would regret paying.
-    if flags & {"overcharge_2x", "unlisted_wallet", "shared_wallet", "free_but_listed", "payout_changed"}:
+    if flags & {"overcharge_2x", "unlisted_wallet", "shared_wallet", "free_but_listed", "payout_changed", "payout_held"}:
         score = min(score, 69)
     if "overcharge_10x" in flags:
         score = min(score, 45)

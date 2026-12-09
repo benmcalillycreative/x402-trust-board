@@ -126,3 +126,13 @@ test("payToCheck: an address in the relay's signed forwarded list is forwarded, 
   assert.equal(payToCheck(relay, null, "0x" + "dd".repeat(20), "eip155:8453").contradicts_seller_proof, true,
     "the relay's own routes keep the full check");
 });
+
+test("an address the seller's proof lists but still holds is bound and held, not contradicted", () => {
+  const s = { ...seller([ep("https://api.example.com/x", "A", [], B)], [{ address: A, level: "dns_signed" }]),
+    payout: { proofs: [{ address: A, level: "dns_signed" }], held: [B] } };
+  const v = verdict(T("https://api.example.com/x"), s, B, "b");
+  assert.equal(v.verdict, "avoid");
+  assert.deepEqual([v.pay_to.on_hold, v.pay_to.contradicts_seller_proof], [true, false]);
+  assert.ok(v.reasons.some((r) => r.includes("72-hour hold")));
+  assert.ok(!v.reasons.some((r) => r.includes("isn't in the payout proof")));
+});

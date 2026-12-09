@@ -63,6 +63,13 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
   const proofs = all.some((p) => String(p.level || "").startsWith("dns"))
     ? all.filter((p) => String(p.level || "").startsWith("dns")) : all;
   const proof = proofs.find((p) => norm(p.address) === norm(payTo));
+  // Listed in the seller's proof but still inside the hold (section 7): bound to the domain, not contradicted.
+  // The hold, not a mismatch, is what stops the payment (spec 6.2).
+  if (!proof && (seller?.payout?.held || []).some((a) => norm(a) === norm(payTo))) {
+    return { address: payTo, proven_by_seller: null, on_hold: true,
+      matches_listing: endpoint?.listed_pay_to ? norm(endpoint.listed_pay_to) === norm(payTo) : null,
+      contradicts_seller_proof: false, history: "monitor" };
+  }
   // A relay's signed forwarded list (spec 3.2): a publisher's address it pays on their behalf. Never the
   // seller's own (so not proven_by_seller), and never a contradiction.
   if (!proof && (seller?.payout?.forwarded || []).some((a) => norm(a) === norm(payTo))) {
@@ -115,6 +122,12 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
   if (red.length) {
     v = "avoid";
     reasons.push(...red.map((f) => f.text));
+  }
+  if (pay?.on_hold) {
+    v = "avoid";
+    if (!red.some((f) => f.code === "payout_held")) reasons.push("The seller's payout proof lists this address, but it's new: payout addresses count only after a " +
+      "72-hour hold (a domain takeover looks exactly like a wallet change at first). If the seller changed wallets " +
+      "on purpose, it clears by itself.");
   }
   if (pay?.contradicts_seller_proof) {
     v = "avoid";

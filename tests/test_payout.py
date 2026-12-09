@@ -269,7 +269,11 @@ class FileRotationHold(unittest.TestCase):
         ep = {"host": "api.shop.com", "resource": "https://api.shop.com/x", "catalog_json": json.dumps(
             {"accepts": [{"scheme": "exact", "network": "eip155:8453", "amount": "1000", "payTo": OTHER}]})}
         self.assertEqual(wallet_flags(ep, [{"quoted_pay_to": OTHER, "quoted_network": "eip155:8453"}], c),
-                         {"payout_mismatch"})
+                         {"payout_mismatch"}, "a context that doesn't know the hold still refuses it")
+        c.payout_held = payout.held(self.conn, "2026-11-19T01:00:00Z")
+        flags = wallet_flags(ep, [{"quoted_pay_to": OTHER, "quoted_network": "eip155:8453"}], c)
+        self.assertEqual(flags, {"payout_held"}, "listed but inside the hold: bound and held, not a mismatch")
+        self.assertEqual(severity("payout_held"), "red", "the hold still stops the payment")
         later = payout.load(self.conn, "2026-11-22T00:00:01Z")["api.shop.com"]
         self.assertEqual(later, {OTHER: "site_signed"}, "after the hold the new address counts, the old one is gone")
         self.assertEqual(payout.held(self.conn, "2026-11-22T00:00:01Z"), {})
