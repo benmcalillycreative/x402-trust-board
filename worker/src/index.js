@@ -278,6 +278,10 @@ registerPlan(app, paywall);
 // Discovery documents for directories such as x402scan.
 app.get("/openapi.json", (c) => c.json(openapi(c.env, new URL(c.req.url).origin, priceOf(c.env))));
 app.get("/.well-known/x402", (c) => c.json(wellKnown(new URL(c.req.url).origin)));
+
+// Ownership tokens for directories that list this service (one per line; public by design, one-time use).
+app.get("/.well-known/x402list.txt", (c) =>
+  c.text("# x402-list.com listing ownership, requested 2026-12-09\nx402list-verify-or-hm9xgi8bYs6I_m7iPD4pUzcDB9j12eLD9yp91Rh4\n"));
 // Public keys for verifying paid-check receipts.
 app.get("/.well-known/settlewatch-keys.json", async (c) =>
   c.json(await publicKeys(c.env), 200, { "cache-control": "public, max-age=3600", "access-control-allow-origin": "*" }));
