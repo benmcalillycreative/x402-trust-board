@@ -280,14 +280,16 @@ test("proof cache reports the spec's outcomes and the signature status (spec 6.2
 });
 
 test("reconcile: an address the board holds as new stays blocked even when live DNS lists it", () => {
-  const held = { verdict: "ok", reasons: [], seller: { payout: { held: [NEW] } },
-    pay_to: { address: NEW, contradicts_seller_proof: false } };
+  // As verdict() builds it: the board holds NEW, so pay_to.on_hold (answers carry no address lists).
+  const held = { verdict: "avoid", reasons: [], seller: { payout: { held_addresses: 1 } },
+    pay_to: { address: NEW, contradicts_seller_proof: false, on_hold: true } };
   const out = reconcile(held, { status: "match", outcome: "verified", level: "dns_signed", signature: "valid" });
   assert.deepEqual([out.verdict, out.pay_to.on_hold], ["avoid", true]);
   // Bound to the domain, held (spec 6.2): not a contradiction of the proof. The hold is what stops the payment.
   assert.deepEqual([out.pay_to.contradicts_seller_proof, out.pay_to.proven_by_seller], [false, "dns_signed"]);
   assert.equal(out.reasons.filter((r) => /72-hour hold/.test(r)).length, 1);
-  const plain = reconcile({ ...held, seller: { payout: { held: [] } } }, { status: "match", outcome: "verified", level: "dns" });
+  const plain = reconcile({ ...held, verdict: "ok", pay_to: { address: NEW, contradicts_seller_proof: false } },
+    { status: "match", outcome: "verified", level: "dns" });
   assert.deepEqual([plain.verdict, plain.pay_to.proven_by_seller], ["ok", "dns"]);
 });
 

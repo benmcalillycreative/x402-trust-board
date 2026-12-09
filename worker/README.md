@@ -14,10 +14,12 @@ GET /v1/check?url=<the URL you're about to pay>&payTo=<the address its 402 asks 
   "verdict": "ok | caution | avoid | unknown",
   "reasons": ["..."],
   "endpoint": {"grade": "A", "score": 91, "uptime": 0.99, "p50_latency_ms": 210, "flags": []},
-  "seller": {"grade": "B", "payout": {"verified": true, "proofs": [...]}, "page": "..."},
+  "seller": {"grade": "B", "payout": {"verified": true, "best_level": "dns_signed", "proven_addresses": 1, "held_addresses": 0}, "page": "..."},
   "pay_to": {"proven_by_seller": "dns_signed", "matches_listing": true, "contradicts_seller_proof": false}
 }
 ```
+
+Answers never list the seller's addresses, only whether the one you asked about is proven, held or contradicted.
 
 - **avoid**: a red flag (wallet switched, burn address, payout mismatch) or the
   address you're about to pay contradicts the payout proof the seller published.

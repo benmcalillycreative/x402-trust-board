@@ -114,8 +114,11 @@ def seller_md(d):
                    f"{_pct(av.get('bar'))} bar Coinbase uses for featured listings ({av.get('history_days', 0)} days of history)")
     p = d.get("payout") or {}
     if p.get("verified"):
-        out.append(f"- Payout address: **verified** ({p.get('best_level')}). Addresses: "
-                   + ", ".join(f"`{x.get('address')}`" for x in p.get("proofs") or []))
+        # No addresses in text written for agents: an agent should check the address its 402 asks for, never
+        # pick one up from here as a place to pay. The seller's page and DNS hold them.
+        n = len(p.get("proofs") or [])
+        out.append(f"- Payout address: **verified** ({p.get('best_level')}), {n} address{'es' if n != 1 else ''} "
+                   "proven. To check the one a 402 asks for, use the check API or check_payment.")
     else:
         out.append("- Payout address: not proven by the seller (no DNS record or signed site file)")
     if p.get("held"):

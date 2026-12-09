@@ -92,6 +92,26 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
 }
 
 /**
+ * The seller's payout proofs without their addresses. An answer never names an address an agent could pay instead
+ * of the one it asked about: whether that address is proven, held or listed is in pay_to. Counts and levels say
+ * how strong the seller's proof is. The addresses themselves stay in the seller's public page and DNS.
+ */
+export function payoutSummary(payout) {
+  if (!payout) return null;
+  const proofs = payout.proofs || [];
+  return {
+    verified: payout.verified ?? null,
+    best_level: payout.best_level ?? null,
+    checked_at: payout.checked_at ?? null,
+    proven_addresses: proofs.length,
+    levels: [...new Set(proofs.map((p) => p.level).filter(Boolean))],
+    families: [...new Set(proofs.map((p) => p.family).filter(Boolean))],
+    held_addresses: (payout.held || []).length,
+    forwarded_addresses: (payout.forwarded || []).length,
+  };
+}
+
+/**
  * Build the answer. verdict is one of:
  *   ok       graded B or better, no warnings, nothing contradicts the payout address, data under a day old
  *   caution  warnings (including big price gaps), a low grade, little history, or stale data
@@ -188,7 +208,6 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
       p50_latency_ms: ep.p50_latency_ms,
       listed_usd: ep.listed_usd,
       network: ep.network,
-      listed_pay_to: ep.listed_pay_to,
       protocol: ep.protocol,
       listed_on: ep.listed_on,
       flags,
@@ -199,7 +218,7 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
       average_score: seller.average_score,
       endpoints_total: seller.endpoints_total,
       red_flag_endpoints: seller.red_flag_endpoints,
-      payout: seller.payout,
+      payout: payoutSummary(seller.payout),
       onchain: seller.onchain,
       page: seller.page,
     },

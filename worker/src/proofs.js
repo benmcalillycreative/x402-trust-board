@@ -394,7 +394,8 @@ export function reconcile(result, live) {
   if (!result || !result.pay_to || !live) return result;
   const out = { ...result, reasons: [...(result.reasons || [])], pay_to: { ...result.pay_to }, dns_live: live.status,
     ...liveFields(live) };
-  const held = (result.seller?.payout?.held || []).map(norm).includes(norm(result.pay_to.address));
+  // The answer no longer carries the held list (no addresses in answers); the verdict marks the quoted one.
+  const held = result.pay_to.on_hold === true;
   if (live.status === "match" && (result.pay_to.contradicts_seller_proof || held)) {
     out.pay_to.contradicts_seller_proof = false;
     out.pay_to.proven_by_seller = live.level;

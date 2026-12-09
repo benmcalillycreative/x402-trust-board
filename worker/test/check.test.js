@@ -136,3 +136,15 @@ test("an address the seller's proof lists but still holds is bound and held, not
   assert.ok(v.reasons.some((r) => r.includes("72-hour hold")));
   assert.ok(!v.reasons.some((r) => r.includes("isn't in the payout proof")));
 });
+
+test("an answer names no address but the one asked about", () => {
+  const s = { ...seller([ep("https://api.example.com/x", "A", [], A)], [{ address: A, level: "dns_signed", family: "eip155" }]),
+    payout: { verified: true, best_level: "dns_signed", proofs: [{ address: A, level: "dns_signed", family: "eip155" }], held: [B], forwarded: [] } };
+  const C = "0x" + "c3".repeat(20);
+  const v = verdict(T("https://api.example.com/x"), s, C, "b");
+  const text = JSON.stringify(v).toLowerCase();
+  assert.ok(text.includes(C.toLowerCase()));                      // the quoted address, echoed in pay_to
+  assert.ok(!text.includes(A.toLowerCase()) && !text.includes(B.toLowerCase()));
+  assert.deepEqual([v.seller.payout.proven_addresses, v.seller.payout.held_addresses, v.seller.payout.levels], [1, 1, ["dns_signed"]]);
+  assert.equal(v.pay_to.contradicts_seller_proof, true);
+});
