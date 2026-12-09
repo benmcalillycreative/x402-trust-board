@@ -70,3 +70,26 @@ test("a malformed session header is ignored and counted by IP", async () => {
   for (let i = 0; i < FREE_PER_DAY; i++) await run(env, call(i), { session: "not-ours" });
   assert.equal(refused(await run(env, call(1), { session: "not-ours" })), true);
 });
+
+test("the free check takes the 402's network, so an EVM-only seller's Solana address isn't read as a swap", async () => {
+  const SOL = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const EVMA = "0x" + "a1".repeat(20);
+  const seller = { host: "seller.example", grade: "A", generated_at: new Date().toISOString(),
+    payout: { proofs: [{ address: EVMA, level: "dns_signed", family: "eip155" }] },
+    endpoints: [{ resource: "https://seller.example/x", grade: "A", score: 90, listed_pay_to: SOL, flags: [] }] };
+  const ask = (args) => ({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "check_payment", arguments: args } });
+  const go = async (args) => {
+    const c = ctx({ SIGNUPS: kv() }, ask(args));
+    await mcp(c, async () => seller, null);
+    return c.res.obj.result.structuredContent;
+  };
+  const without = await go({ url: "https://seller.example/x", payTo: SOL });
+  assert.equal(without.verdict, "avoid");                      // spec 6.2: no network, unknown family, every proof counts
+  assert.ok(without.reasons.some((r) => r.includes("network wasn't given")));
+  const withNet = await go({ url: "https://seller.example/x", payTo: SOL, network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp" });
+  assert.notEqual(withNet.verdict, "avoid");
+  assert.equal(withNet.pay_to.contradicts_seller_proof, false);
+  const swapped = await go({ url: "https://seller.example/x", payTo: "0x" + "b2".repeat(20), network: "eip155:8453" });
+  assert.equal(swapped.verdict, "avoid");                      // a swapped address in the proof's own family still is
+  assert.ok(!swapped.reasons.some((r) => r.includes("network wasn't given")));
+});

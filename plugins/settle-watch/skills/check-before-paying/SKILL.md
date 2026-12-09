@@ -16,7 +16,7 @@ Check before every payment to a seller you haven't checked in this conversation,
 ## How to check
 
 1. **Get the exact URL and the payment address.** The URL is the one about to be paid, with its path. The address (`payTo`) comes from the 402 response: in x402 it's `accepts[].payTo` in the `PAYMENT-REQUIRED` header or body, in MPP the recipient in the challenge, and in L402 the payee node key from the invoice. If you can make an unpaid request, do it once and read the address from the 402; that request is free. If you can't, use the address the user gave you.
-2. **Call the Settle Watch connector's `check_payment` tool** with `url` and, when you have it, `payTo`. Always pass `payTo` when you know it: without it, Settle Watch can grade the seller but can't tell whether this particular address is the seller's.
+2. **Call the Settle Watch connector's `check_payment` tool** with `url` and, when you have them, `payTo` and `network` (the 402's CAIP-2 network, like `eip155:8453`). Always pass `payTo` when you know it: without it, Settle Watch can grade the seller but can't tell whether this particular address is the seller's.
 3. **Act on the verdict**, as below.
 
 If the connector isn't available, see "Without the connector" at the end.

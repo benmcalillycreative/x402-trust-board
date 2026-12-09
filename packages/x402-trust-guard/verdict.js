@@ -119,6 +119,13 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
   if (pay?.contradicts_seller_proof) {
     v = "avoid";
     reasons.push("The address you're about to pay isn't in the payout proof this seller published.");
+    // Spec 6.2: a quote with no CAIP-2 network and a non-0x address has no known family, so every proof counts.
+    // An agent that just left the network out would otherwise read an EVM-only seller's Solana address as a swap.
+    if (!network && !EVM.test(String(payTo || ""))) {
+      reasons.push("The 402's network wasn't given, so this non-0x address was compared with all of the seller's " +
+        "proofs, including EVM ones. Check again with the 402's network (like solana:… or xrpl:0): if the seller has " +
+        "no proof on that chain, it reads as unproven, not avoid.");
+    }
   }
   if (v !== "avoid") {
     if (warn.length) {
