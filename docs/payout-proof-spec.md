@@ -245,7 +245,9 @@ Given a 402 response with `payTo = P` for a resource on host `H`:
    payer back to the surface DNS exists to replace. (Raised by GentechLabs, with a measurement.)
 2. If no proofs exist: proceed under the client's normal policy. Absence proves nothing.
 3. If `P` is in the proofs: proceed. Clients MAY show the level. Compare `0x` addresses case-insensitively
-   (all 40 hex digits); compare other addresses as exact strings.
+   (all 40 hex digits); compare other addresses as exact strings. An address that matches a listed one only in
+   its leading and trailing characters, all a shortened display such as `0xabc…1234` shows, is a different
+   address: a mismatch, never verified.
 4. If proofs exist and `P` is **not** among them: this is a **payout mismatch**. Clients SHOULD NOT pay
    without explicit confirmation. Catalogs and monitors SHOULD flag the listing. Only proofs in `P`'s chain
    family count here, and an address in the host's signed forwarded list is `forwarded`, not a mismatch
@@ -433,6 +435,12 @@ Exceptions verifiers should handle:
   verify for `b.com`.
 - **Lookalike domains:** proofs bind an address to a domain, not to a brand. Clients still need to call
   the domain they meant to call.
+- **Addresses copied from transaction history:** a proof protects a client that checks the quoted `payTo` against
+  it, not an agent, cache or script that takes an address from past transfers. Address poisoning fills those
+  histories with look-alikes (same leading and trailing characters, often the same amount, sent minutes after a
+  real payment); a measurement on #4320 found them at 19 of 24 large sellers on Base. An address seen before is
+  not a verified one: payment destinations, including a seller's own payouts, SHOULD come from a proof or another
+  verifiable source.
 - **Privacy:** proofs publish an association between a domain and an address. That association is
   already public in every 402 response.
 - **Resolver trust:** verifiers SHOULD use DNSSEC-validating resolvers or DNS-over-HTTPS to a resolver
@@ -447,8 +455,8 @@ Exceptions verifiers should handle:
 
 ### 9.1 Implementations
 
-Shared test vectors for the chain-family rule, `n`, and the forwarded list:
-[`payout-proof-vectors.json`](payout-proof-vectors.json) (23 cases, real EIP-191 signatures from test keys whose
+Shared test vectors for the chain-family rule, `n`, the forwarded list and look-alike addresses:
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (24 cases, real EIP-191 signatures from test keys whose
 seeds are public). x402-trust-guard runs them, along with four deliberate breaks of the rules that must each fail
 exactly the cases written to catch them.
 

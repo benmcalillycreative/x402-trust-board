@@ -1,5 +1,5 @@
 // The shared payout-proof vectors (docs/payout-proof-vectors.json): chain family and n= (spec 3.1, 6.2) and the
-// signed forwarded list (3.2, 4.4). Each case runs through proofs.js decide(); then four deliberate breaks of the
+// signed forwarded list (3.2, 4.4). Each case runs through proofs.js decide(); then deliberate breaks of the
 // rules must each fail exactly the cases written to catch them, so the vectors can't pass a verifier that
 // skips a rule.
 import { test } from "node:test";
@@ -26,8 +26,8 @@ async function failures(decide) {
   return failed;
 }
 
-test("vector file: 23 cases, test keys match their addresses", async () => {
-  assert.equal(doc.cases.length, 23);
+test("vector file: 24 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 24);
   const { privateKeyToAccount } = await import("viem/accounts");
   for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
 });
@@ -63,6 +63,10 @@ const SABOTAGE = {
   // Treat a repeated address as a malformed list.
   "duplicates-invalid": [["if (addrs.length > 256 || !fw.issued",
     "if (new Set(addrs.map((a) => a.toLowerCase())).size !== addrs.length || addrs.length > 256 || !fw.issued"], ["forwarded-list-duplicate-address"]],
+  // Compare only what a shortened display shows (0xabc…1234): the first 3 hex digits after 0x and the last 4.
+  "shortened-compare": [["const sameAddress = (a, b) => (EVM.test(a) && EVM.test(b) ? a.toLowerCase() === b.toLowerCase() : a === b);",
+    "const sameAddress = (a, b) => (EVM.test(a) && EVM.test(b) ? a.slice(0, 5).toLowerCase() === b.slice(0, 5).toLowerCase() && a.slice(-4).toLowerCase() === b.slice(-4).toLowerCase() : a === b);"],
+    ["evm-lookalike-address"]],
   // No cap on the list's length.
   "no-cap": [["if (addrs.length > 256 || !fw.issued", "if (!fw.issued"], ["forwarded-list-over-cap"]],
   // The list's signer may be any wallet the file names, even when DNS decides.

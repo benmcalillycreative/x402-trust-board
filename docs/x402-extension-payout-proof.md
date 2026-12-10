@@ -174,6 +174,12 @@ Levels, strongest first: `dns_signed`, `site_signed`, `dns`, `site`.
   lock and 2FA remain the seller's first defense.
 - **Replay across domains:** the signed message names the domain.
 - **Lookalike domains:** a proof binds an address to a domain, not to a brand.
+- **Addresses copied from transaction history:** a proof protects a client that checks the quoted `payTo` against
+  it, not an agent, cache or script that takes an address from past transfers. Address poisoning fills those
+  histories with look-alikes (same leading and trailing characters, often the same amount, sent minutes after a
+  real payment); a measurement on #4320 found them at 19 of 24 large sellers on Base. An address seen before is
+  not a verified one: payment destinations, including a seller's own payouts, SHOULD come from a proof or another
+  verifiable source.
 - **Per-payment addresses:** sellers that quote a fresh address per payment can't use this extension as defined;
   verifiers SHOULD only flag a mismatch for an address that is stable across checks.
 - **Revocation lag:** after a seller removes an address, a client may still match it until its cached copy

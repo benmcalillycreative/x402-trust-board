@@ -34,6 +34,10 @@ add("evm-own-address", "The seller's signed EVM proof lists the quoted address."
 add("evm-swapped-address", "Same family as the proof, address not in it: the case the proof exists for.",
   { host: S, quote: { payTo: addr(THIEF), network: BASE }, dns: [await record(SELLER, S)], file: null },
   { outcome: "mismatch", forwarded_list: "none" });
+const LOOKALIKE = (addr(SELLER).slice(0, 5) + addr(THIEF).slice(5, 38) + addr(SELLER).slice(-4)).toLowerCase();
+add("evm-lookalike-address", "A look-alike of the proven address: same first 3 hex digits after 0x and same last 4, different in between (how address-poisoning copies are built, and all a shortened 0xabc…1234 display shows). Every hex digit is compared, so it is a mismatch, never verified.",
+  { host: S, quote: { payTo: LOOKALIKE, network: BASE }, dns: [await record(SELLER, S)], file: null },
+  { outcome: "mismatch", forwarded_list: "none" });
 add("algorand-quote-evm-only-proofs", "Only EVM proofs, and the quote is on Algorand: no proof in its family, so absent, not mismatch.",
   { host: S, quote: { payTo: ALGO_SELLER, network: ALGO_NET }, dns: [await record(SELLER, S)], file: null },
   { outcome: "absent", forwarded_list: "none" });
@@ -117,7 +121,7 @@ add("forwarded-list-duplicate-address", "Duplicates are collapsed, not an error:
 
 const out = {
   name: "x402 payout proof vectors",
-  version: "1.0.0",
+  version: "1.1.0",
   spec: "docs/payout-proof-spec.md, sections 3.1 (n=), 3.2 (forwarded), 4.4 and 6.2 (chain family, forwarded)",
   notes: "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host " +
     "([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; " +

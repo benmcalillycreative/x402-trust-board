@@ -1,6 +1,6 @@
 {
   "name": "x402 payout proof vectors",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "spec": "docs/payout-proof-spec.md, sections 3.1 (n=), 3.2 (forwarded), 4.4 and 6.2 (chain family, forwarded)",
   "notes": "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host ([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
   "keys": [
@@ -58,6 +58,25 @@
         "host": "seller.example",
         "quote": {
           "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "evm-lookalike-address",
+      "why": "A look-alike of the proven address: same first 3 hex digits after 0x and same last 4, different in between (how address-poisoning copies are built, and all a shortened 0xabc…1234 display shows). Every hex digit is compared, so it is a mismatch, never verified.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0f463ef6a9ffd946e4cff9e91194cfe9c56c391",
           "network": "eip155:8453"
         },
         "dns": [
