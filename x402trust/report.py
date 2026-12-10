@@ -49,9 +49,19 @@ def load(conn):
     return out
 
 
+# Shown in every bulk data file. The proofs themselves are public DNS; what's protected is the board's own
+# collection, so republishing it as a dataset needs permission, while using it (with credit) doesn't.
+DATA_TERMS = ("Free to use, including commercially, with credit to Settle Watch (settlewatch.com). "
+              "Not to be republished, mirrored or resold as a dataset, in whole or in substantial part, "
+              "without permission. Provided as is, with no warranty.")
+DATA_TERMS_URL = "https://settlewatch.com/privacy.html#data"
+
+
 def export_json(rows, path):
     payload = {
         "generated_at": db.now(),
+        "terms": DATA_TERMS,
+        "terms_url": DATA_TERMS_URL,
         "window_days": config.SCORE_WINDOW_DAYS,
         "endpoints": [
             {
@@ -577,7 +587,8 @@ def run(conn=None, log=print):
     export_json(rows, json_path)
     if onchain:
         (config.REPORT_DIR / "onchain.json").write_text(json.dumps(
-            {"generated_at": db.now(), "window_days": config.CHAIN_WINDOW_DAYS, "chain": "eip155:8453",
+            {"generated_at": db.now(), "terms": DATA_TERMS, "terms_url": DATA_TERMS_URL,
+             "window_days": config.CHAIN_WINDOW_DAYS, "chain": "eip155:8453",
              "chains": ["eip155:8453", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"],
              "asset": "USDC", "total_usd": round(onchain["total_usd"], 2), "hosts": onchain["hosts"]},
             separators=(",", ":")))
@@ -595,32 +606,29 @@ def run(conn=None, log=print):
 
 
 def payouts_export(conn):
-    """Every payout proof the board has found, with when it was last checked and when an
-    endpoint on that host last asked to be paid to each proven address. Meant for buyers'
-    clients: check freshness yourself, or better, verify the proof at call time (see how_to_verify)."""
+    """Every payout proof the board has found: the proof as the seller published it (source, domain,
+    address, issued date, signature status), nothing from the board's own probing or history. Meant
+    for buyers' clients, which should verify the proof at call time anyway (see how_to_verify)."""
     from . import payout
     conn.executescript(payout.SCHEMA)
-    checked = {h: t for h, t in conn.execute("SELECT host, checked_at FROM payout_checks")}
-    last_asked, original = {}, {}
-    for host, addr, ts, raw in conn.execute(
-            "SELECT e.host, lower(p.quoted_pay_to), MAX(p.ts), p.quoted_pay_to FROM probes p JOIN endpoints e USING (resource) "
-            "WHERE p.quoted_pay_to IS NOT NULL GROUP BY e.host, lower(p.quoted_pay_to)"):
-        last_asked[(host, addr)] = ts
-        original[addr] = raw
+    original = {}
+    for (raw,) in conn.execute("SELECT DISTINCT quoted_pay_to FROM probes WHERE quoted_pay_to IS NOT NULL"):
+        original.setdefault(raw.lower(), raw)
     # Proofs are stored lowercased for comparison. That's harmless for 0x addresses but breaks
     # base58 (Solana) ones, so give those back in the case the seller's own 402 uses.
     fix_case = lambda a: a if a.startswith("0x") else original.get(a.lower(), a)
     hosts = {}
     for host, source, domain, address, issued, signer in conn.execute(
             "SELECT host, source, domain, address, issued, signer FROM payout_proofs ORDER BY host"):
-        h = hosts.setdefault(host, {"host": host, "proofs_checked_at": checked.get(host), "proofs": []})
+        h = hosts.setdefault(host, {"host": host, "proofs": []})
         h["proofs"].append({
             "source": source, "domain": domain, "address": fix_case(address), "issued": issued,
             "signature": signer,  # wallet | contract | unsigned | invalid | unverifiable
-            "last_seen_asking": last_asked.get((host, address.lower())),
         })
     return {
         "generated_at": db.now(),
+        "terms": DATA_TERMS,
+        "terms_url": DATA_TERMS_URL,
         "how_to_verify": {
             "dns": f"TXT record at {payout.DNS_LABEL}<domain>",
             "site": f"https://<domain>{payout.WELL_KNOWN}",
@@ -630,7 +638,7 @@ def payouts_export(conn):
                     "time, without trusting this board. The DNS method doesn't depend on the API server, so a "
                     "compromised server alone can't forge it.",
             "checks": "The board re-reads proofs about once a day (DNS over HTTPS, so a changed record can lag by "
-                      "its TTL) and checks each endpoint's 402 about twice a day.",
+                      "its TTL) and checks each endpoint's 402 about once a day.",
         },
         "hosts": list(hosts.values()),
     }

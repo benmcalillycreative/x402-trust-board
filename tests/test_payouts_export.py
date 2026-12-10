@@ -16,7 +16,7 @@ class PayoutsExport(unittest.TestCase):
     def tearDown(self):
         config.DATA_DIR, config.DB_PATH = self.saved
 
-    def test_lists_proofs_with_freshness(self):
+    def test_lists_proofs_as_published_with_terms(self):
         c = self.conn
         addr = "0x" + "ab" * 20
         c.execute("INSERT INTO endpoints (resource, host, first_seen, last_seen, method, catalog_json) "
@@ -28,10 +28,13 @@ class PayoutsExport(unittest.TestCase):
         c.commit()
         out = report.payouts_export(c)
         self.assertIn("_x402-payto.", out["how_to_verify"]["dns"])
+        self.assertIn("credit to Settle Watch", out["terms"])
         [h] = out["hosts"]
-        self.assertEqual(h["proofs_checked_at"], "2026-11-17T09:00:00Z")
         self.assertEqual(h["proofs"][0]["signature"], "wallet")
-        self.assertEqual(h["proofs"][0]["last_seen_asking"], "2026-11-17T10:00:00Z")
+        self.assertEqual(h["proofs"][0]["issued"], "2026-11-12")
+        # Nothing from the board's own probing or history goes out in this file.
+        self.assertNotIn("proofs_checked_at", h)
+        self.assertNotIn("last_seen_asking", h["proofs"][0])
 
     def test_solana_addresses_keep_their_case(self):
         c = self.conn
@@ -44,7 +47,6 @@ class PayoutsExport(unittest.TestCase):
         c.commit()
         [h] = report.payouts_export(c)["hosts"]
         self.assertEqual(h["proofs"][0]["address"], sol)
-        self.assertEqual(h["proofs"][0]["last_seen_asking"], "2026-11-17T10:00:00Z")
 
 
 if __name__ == "__main__":

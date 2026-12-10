@@ -503,6 +503,11 @@ def privacy_page():
 <p>The board's pages are static files. Settle Watch adds no cookies, analytics or trackers to them. The data on them
 comes from public sources: marketplace listings, sellers' own unpaid 402 answers, public blockchains and the payout
 proofs sellers publish.</p></div>
+<div class="card" id="data"><h2>Using the data</h2>
+<p>The bulk files (<code>scores.json</code>, <code>onchain.json</code>, <code>payouts.json</code>) are free to use,
+including commercially, with credit to Settle Watch (settlewatch.com). Please don't republish, mirror or resell them as
+a dataset, in whole or in substantial part, without asking first: write to {mail}. They come as is, with no warranty.
+Payout proofs themselves are the sellers' own public DNS records and files, and anyone can read them directly.</p></div>
 <div class="card"><h2>Checks (MCP connector and check API)</h2>
 <p>A check sends Settle Watch the URL you are about to pay and, if you pass it, the payment address from its 402 answer.
 A listing check sends an endpoint URL and its HTTP method. Nothing is needed to identify you: there are no accounts and
