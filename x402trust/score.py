@@ -63,6 +63,8 @@ FLAG_TEXT = {
     "sibling_wallet": "Pays into another wallet this service lists",
     "network_changed": "Now asks for payment on a different network than its listing",
     "price_varies": "Price varies by request (within 2×)",
+    "listing_behind": "Raised its price and has held it steady; the listing still shows the earlier price "
+                      "(the Bazaar updates a listed price only after a sale at the new one)",
     "variable_price": "Variable pricing: charges after use, up to a ceiling",
     "needs_input": "Wants input before quoting a price",
     "redirects": "Listed URL redirects elsewhere",
@@ -357,7 +359,7 @@ def price_flags(ep, healthy):
     _, amounts, schemes = catalog_terms(ep)
     if schemes & VARIABLE_SCHEMES:
         return {"variable_price"}
-    ratios = []  # one per comparable quote, oldest first
+    ratios, quoted_amounts = [], []  # one per comparable quote, oldest first
     for p in healthy:
         if not p["quoted_amount"]:
             continue
@@ -371,6 +373,7 @@ def price_flags(ep, healthy):
             continue
         top = max(listed)
         ratios.append(1.0 if quoted in listed else (quoted / top if top else float("inf")))
+        quoted_amounts.append(quoted)
     # Flags describe what a buyer would pay now. If the latest quote is at or under the
     # listing, the seller has fixed it (or changed prices), so older quotes don't count.
     if not ratios or ratios[-1] <= 1:
@@ -378,11 +381,21 @@ def price_flags(ep, healthy):
     worst = max(ratios)
     if worst <= 1:
         return set()
+    # A seller that charged the listed price, then raised it and has asked the same new price on every
+    # check since, is ahead of its listing, not overcharging: the Bazaar only updates a listed price after
+    # a sale at the new one. Information, not a warning. A price that jumps around stays a warning.
+    raised_at = next((i for i in range(1, len(ratios)) if ratios[i] > 1 and ratios[i - 1] <= 1), None)
+    if raised_at is not None and all(r > 1 for r in ratios[raised_at:]) \
+            and len(ratios) - raised_at >= STEADY_QUOTES and len(set(quoted_amounts[raised_at:])) == 1:
+        return {"listing_behind"}
     if worst <= 2:
         return {"price_varies"}
     if worst <= 10:
         return {"overcharge_2x"}
     return {"overcharge_10x"}
+
+
+STEADY_QUOTES = 2  # checks at the same new price before a raise counts as steady
 
 
 ANSWER_PROTOCOL = {"v1": "x402", "v2": "x402", "mpp": "mpp", "l402": "l402"}
