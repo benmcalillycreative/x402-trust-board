@@ -552,7 +552,7 @@ def run(conn=None, hosts=None, log=print):
             save(conn, host, proofs, summary)
             found += bool(proofs)
     conn.commit()
-    log(f"Payout proofs: {found:,} hosts publish one")
+    log(f"Payout proofs: {found:,} of the {len(hosts):,} hosts re-checked this run publish one")
     return found
 
 
