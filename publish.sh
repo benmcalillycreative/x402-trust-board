@@ -82,6 +82,21 @@ if want cloudflare; then
   rm -f "$CF/CNAME" "$CF/.nojekyll"
   python3 ./split_scores.py "$CF" || { echo "Couldn't split scores.json; publishing without it."; rm -f "$CF/scores.json"; }
   find "$CF" -type f -size +25M -print -delete | sed 's/^/Too big for Cloudflare Pages, left out: /'
+  # Cloudflare Pages takes at most 20,000 files per deployment on the free plan (X402T_CF_MAX_FILES
+  # to change after an upgrade). Over it, leave out the per-seller .md copies first (agents can read
+  # seller/<host>.json), then the badges, rather than fail the whole publish.
+  MAX="${X402T_CF_MAX_FILES:-20000}"; ROOM=$((MAX - 200))
+  count() { find "$CF" -type f | wc -l | tr -d ' '; }
+  N=$(count)
+  if [ "$N" -gt "$ROOM" ]; then
+    find "$CF/seller" -type f -name '*.md' -delete 2>/dev/null || true
+    echo "Over Cloudflare's $MAX-file limit ($N files): left out the per-seller .md copies"; N=$(count)
+  fi
+  if [ "$N" -gt "$ROOM" ]; then
+    rm -rf "$CF/badge"
+    echo "Still over Cloudflare's $MAX-file limit ($N files): left out the seller badges"; N=$(count)
+  fi
+  echo "Cloudflare deployment: $N files (limit $MAX)"
   npx --yes wrangler@4.169.0 pages deploy "$CF" --project-name "${X402T_CF_PROJECT:-settlewatch}" \
       --branch main --commit-dirty=true >/dev/null \
     && echo "Published to Cloudflare Pages (${X402T_CF_PROJECT:-settlewatch})" \

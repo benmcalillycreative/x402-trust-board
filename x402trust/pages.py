@@ -820,6 +820,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     (outdir / "seller").mkdir(parents=True, exist_ok=True)
     (outdir / "badge").mkdir(parents=True, exist_ok=True)
     index = []
+    written = set()
     # Best-in-category ranks only sellers listed for CATEGORY_MIN_DAYS and not flagged as look-alikes.
     young_cut = (datetime.now(timezone.utc) - timedelta(days=CATEGORY_MIN_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     not_ranked = set()
@@ -840,10 +841,17 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(sj, separators=(",", ":")))
         (outdir / "seller" / f"{s}.md").write_text(agentdocs.seller_md(sj))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))
+        written.add(s)
         first = min((r.get("first_seen") or "9999" for r in hrows), default="9999")
         if looks or first > young_cut:
             not_ranked.add(s)
     index.sort(key=lambda t: (t[1]))
+    # Files for sellers that are no longer listed would otherwise pile up here forever (and count
+    # against the host's file limit): keep only this run's.
+    for sub, exts in (("seller", (".html", ".json", ".md")), ("badge", (".svg",))):
+        for f in (outdir / sub).iterdir():
+            if f.is_file() and f.suffix in exts and f.name[: -len(f.suffix)] not in written:
+                f.unlink()
     lis = "".join(
         f'<tr data-cat="{esc(cat)}"><td><a href="seller/{esc(s)}.html">{esc(s)}</a><br><span class="muted">{esc(n if n != s else "")}</span></td>'
         f'<td>{esc(categories.LABELS[cat])}</td>'
