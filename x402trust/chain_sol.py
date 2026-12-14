@@ -121,6 +121,24 @@ def _not_found(exc):
     return "-32020" in msg or ("transaction" in msg and "not found" in msg)
 
 
+def list_signatures(account, opts):
+    """getSignaturesForAddress. A node that doesn't know the `before` or `until` signature answers
+    -32020 "Transaction ... not found" (public nodes differ in how far back they keep, and the
+    stored `until` may have come from another node). Ask the other nodes; if none knows it,
+    return NOT_FOUND and let the caller list without it."""
+    misses = 0
+    while True:
+        try:
+            return rpc("getSignaturesForAddress", [account, opts]) or []
+        except RuntimeError as exc:
+            if not _not_found(exc):
+                raise
+            misses += 1
+            if misses >= len(set(config.SOL_RPC_URLS)):
+                return NOT_FOUND
+            _state["next"] += 1
+
+
 def get_transaction(signature):
     """getTransaction, coping with newer transaction formats. An RPC refuses a transaction whose
     version is above maxSupportedTransactionVersion ("Transaction version (1) is not supported ...").
@@ -236,13 +254,27 @@ def run(conn=None, log=print, budget_seconds=None):
                     continue
                 # List signatures from now back to the last fully processed one (or 30 days).
                 sigs, before, top = [], None, None
+                listed = True
                 while True:
                     opts = {"limit": PAGE}
                     if before:
                         opts["before"] = before
                     if newest:
                         opts["until"] = newest
-                    page = rpc("getSignaturesForAddress", [account, opts]) or []
+                    page = list_signatures(account, opts)
+                    if page is NOT_FOUND:
+                        missing += 1
+                        if newest and not before:
+                            # No node knows the stored stopping point: list the whole 30 days again
+                            # (transactions already read are skipped below) and forget that point.
+                            newest = None
+                            conn.execute("UPDATE sol_accounts SET newest_sig=NULL WHERE owner=? AND account=?",
+                                         (owner, account))
+                            conn.commit()
+                            sigs, top = [], None
+                            continue
+                        listed = False  # lost our place mid-list: try this account next cycle
+                        break
                     if top is None and page:
                         top = page[0]["signature"]
                     reached = False
@@ -256,6 +288,9 @@ def run(conn=None, log=print, budget_seconds=None):
                     if len(sigs) > config.SOL_MAX_TX:
                         break
                     before = page[-1]["signature"]
+                if not listed:
+                    out_of_time = True
+                    continue
                 if len(sigs) > config.SOL_MAX_TX:
                     conn.execute("UPDATE sol_accounts SET too_busy=1 WHERE owner=? AND account=?", (owner, account))
                     conn.commit()

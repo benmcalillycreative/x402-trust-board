@@ -253,3 +253,44 @@ class MissingTransactions(unittest.TestCase):
             self.assertIn("2 not served by any RPC", lines[-1])
         finally:
             config.DATA_DIR, config.DB_PATH = saved
+
+
+class UnknownStoppingPoint(unittest.TestCase):
+    """The stored newest signature came from another node; this node answers -32020 to `until`."""
+
+    def test_lists_without_it_and_forgets_it(self):
+        tmp = Path(tempfile.mkdtemp())
+        saved = (config.DATA_DIR, config.DB_PATH, chain_sol.rpc, config.SOL_RPC_URLS, chain_sol.tracked_owners)
+        config.DATA_DIR, config.DB_PATH = tmp, tmp / "trust.db"
+        config.SOL_RPC_URLS = ["http://only"]
+        try:
+            conn = db.connect()
+            conn.executescript(chain_sol.SCHEMA)
+            conn.execute("INSERT INTO sol_owners VALUES (?, ?)", ("OwnA", db.now()))
+            conn.execute("INSERT INTO sol_accounts (owner, account, newest_sig) VALUES (?, ?, ?)",
+                         ("OwnA", "AcctA", "unknown-to-this-node"))
+            conn.commit()
+            now = int(time.time())
+            seen = []
+
+            def fake(method, params):
+                if method == "getSignaturesForAddress":
+                    seen.append(dict(params[1]))
+                    if params[1].get("until") == "unknown-to-this-node":
+                        raise RuntimeError({"code": -32020,
+                                            "message": "Transaction unknown-to-this-node not found"})
+                    return [{"signature": "new1", "blockTime": now - 60, "err": None}]
+                return None
+            chain_sol.rpc = fake
+            chain_sol.tracked_owners = lambda c: ["OwnA"]
+            lines = []
+            out = chain_sol.run(conn, log=lines.append)
+            self.assertTrue(out["finished"])
+            self.assertEqual(seen[-1].get("until"), None)       # listed again without the unknown point
+            row = conn.execute("SELECT newest_sig, synced_at FROM sol_accounts").fetchone()
+            self.assertEqual(row[0], "new1")                    # a point this node knows
+            self.assertIsNotNone(row[1])
+            self.assertIn("1 not served by any RPC", lines[-1])
+        finally:
+            (config.DATA_DIR, config.DB_PATH, chain_sol.rpc, config.SOL_RPC_URLS,
+             chain_sol.tracked_owners) = saved
