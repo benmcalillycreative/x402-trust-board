@@ -112,19 +112,35 @@ def rpc(method, params):
 
 
 TX_VERSION = {"max": 0}
+NOT_FOUND = object()  # every RPC asked says it has no such transaction (yet)
+RECHECK_SECONDS = 2 * 86400  # a missing transaction younger than this is retried next cycle
+
+
+def _not_found(exc):
+    msg = str(exc).lower()
+    return "-32020" in msg or ("transaction" in msg and "not found" in msg)
 
 
 def get_transaction(signature):
     """getTransaction, coping with newer transaction formats. An RPC refuses a transaction whose
     version is above maxSupportedTransactionVersion ("Transaction version (1) is not supported ...").
     Ask again with the version it names (and remember it); a transaction that still can't be read is
-    skipped (None) rather than stopping the whole run."""
-    for _ in range(3):
+    skipped (None) rather than stopping the whole run. A node that answers "Transaction ... not found"
+    (-32020: it hasn't got it, or no longer keeps it) is asked again on the next RPC; if none has it,
+    NOT_FOUND comes back and the caller decides, so one missing transaction can't stop the run."""
+    misses = 0
+    for _ in range(3 + len(config.SOL_RPC_URLS)):
         try:
             return rpc("getTransaction", [signature, {"encoding": "jsonParsed",
                                                       "maxSupportedTransactionVersion": TX_VERSION["max"]}])
         except RuntimeError as exc:
             msg = str(exc)
+            if _not_found(exc):
+                misses += 1
+                if misses >= len(set(config.SOL_RPC_URLS)):
+                    return NOT_FOUND
+                _state["next"] += 1  # try another node
+                continue
             if "version" not in msg.lower() or "not supported" not in msg.lower():
                 raise
             m = re.search(r"version \(?(\d+)\)?", msg, re.I)
@@ -132,7 +148,7 @@ def get_transaction(signature):
             if wanted is None or wanted <= TX_VERSION["max"] or wanted > 10:
                 return None
             TX_VERSION["max"] = wanted
-    return None
+    return NOT_FOUND if misses else None
 
 
 def tracked_owners(conn):
@@ -192,7 +208,7 @@ def run(conn=None, log=print, budget_seconds=None):
     budget = budget_seconds if budget_seconds is not None else config.SOL_MAX_SECONDS
     since_t = time.time() - config.CHAIN_WINDOW_DAYS * 86400
     owners = tracked_owners(conn)
-    fetched = finished_n = 0
+    fetched = finished_n = missing = 0
     limited = None
     out_of_time = False
 
@@ -256,6 +272,12 @@ def run(conn=None, log=print, budget_seconds=None):
                     value, payer = 0, None
                     if s.get("err") is None:
                         tx = get_transaction(s["signature"])
+                        if tx is NOT_FOUND:
+                            missing += 1
+                            if (s.get("blockTime") or time.time()) > time.time() - RECHECK_SECONDS:
+                                complete = False  # listed but not served yet: read it next cycle
+                                continue
+                            tx = None  # still unreadable on every RPC after two days: not counted
                         value, payer = read_payment(tx, account) if tx else (0, None)
                         fetched += 1
                     conn.execute("INSERT OR IGNORE INTO sol_txs VALUES (?,?,?,?,?)",
@@ -275,6 +297,7 @@ def run(conn=None, log=print, budget_seconds=None):
     conn.execute("DELETE FROM sol_txs WHERE ts < ?", (cutoff,))
     conn.commit()
     log(f"Solana payments: {len(owners):,} addresses, {fetched:,} transactions read"
+        + (f"; {missing:,} not served by any RPC" if missing else "")
         + ("; more next cycle" if out_of_time else "") + (f"; stopped early: {limited}" if limited else ""))
     return {"owners": len(owners), "fetched": fetched, "finished": not out_of_time and not limited}
 

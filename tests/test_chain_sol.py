@@ -172,3 +172,84 @@ class TransactionVersions(unittest.TestCase):
         chain_sol.rpc = other
         with self.assertRaises(RuntimeError):
             chain_sol.get_transaction("s")
+
+
+class MissingTransactions(unittest.TestCase):
+    """A node that answers -32020 "Transaction ... not found" must not stop the whole run."""
+
+    def setUp(self):
+        self.saved = (chain_sol.rpc, config.SOL_RPC_URLS)
+        config.SOL_RPC_URLS = ["http://a", "http://b"]
+
+    def tearDown(self):
+        chain_sol.rpc, config.SOL_RPC_URLS = self.saved
+
+    def test_asks_every_rpc_then_reports_not_found(self):
+        calls = []
+
+        def missing(method, params):
+            calls.append(chain_sol._state["next"])
+            raise RuntimeError({"code": -32020, "message": f"Transaction {params[0]} not found"})
+        chain_sol.rpc = missing
+        self.assertIs(chain_sol.get_transaction("gone"), chain_sol.NOT_FOUND)
+        self.assertEqual(len(calls), 2)                    # one try per RPC
+        self.assertNotEqual(calls[0], calls[1])            # moved to the other node
+
+    def test_second_rpc_has_it(self):
+        n = {"i": 0}
+
+        def flaky(method, params):
+            n["i"] += 1
+            if n["i"] == 1:
+                raise RuntimeError({"code": -32020, "message": "Transaction x not found"})
+            return {"ok": True}
+        chain_sol.rpc = flaky
+        self.assertEqual(chain_sol.get_transaction("x"), {"ok": True})
+
+    def test_method_not_found_still_raises(self):
+        def broken(method, params):
+            raise RuntimeError({"code": -32601, "message": "Method not found"})
+        chain_sol.rpc = broken
+        with self.assertRaises(RuntimeError):
+            chain_sol.get_transaction("x")
+
+    def test_run_skips_the_missing_one_and_keeps_going(self):
+        tmp = Path(tempfile.mkdtemp())
+        saved = (config.DATA_DIR, config.DB_PATH)
+        config.DATA_DIR, config.DB_PATH = tmp, tmp / "trust.db"
+        try:
+            conn = db.connect()
+            conn.executescript(chain_sol.SCHEMA)
+            for owner, acct in (("OwnA", "AcctA"), ("OwnB", "AcctB")):
+                conn.execute("INSERT INTO sol_owners VALUES (?, ?)", (owner, db.now()))
+                conn.execute("INSERT INTO sol_accounts (owner, account) VALUES (?, ?)", (owner, acct))
+            conn.commit()
+            now = int(time.time())
+            sigs = {"AcctA": [{"signature": "fresh-missing", "blockTime": now - 60, "err": None},
+                              {"signature": "old-missing", "blockTime": now - 5 * 86400, "err": None}],
+                    "AcctB": [{"signature": "ok", "blockTime": now - 60, "err": None}]}
+
+            def fake(method, params):
+                if method == "getSignaturesForAddress":
+                    return sigs[params[0]]
+                if method == "getTransaction":
+                    if "missing" in params[0]:
+                        raise RuntimeError({"code": -32020, "message": f"Transaction {params[0]} not found"})
+                    return None
+                return None
+            chain_sol.rpc = fake
+            orig = chain_sol.tracked_owners
+            chain_sol.tracked_owners = lambda c: ["OwnA", "OwnB"]
+            lines = []
+            try:
+                chain_sol.run(conn, log=lines.append)
+            finally:
+                chain_sol.tracked_owners = orig
+            stored = {r[0] for r in conn.execute("SELECT sig FROM sol_txs")}
+            self.assertEqual(stored, {"old-missing", "ok"})   # old one written off, fresh one left to retry
+            synced = dict(conn.execute("SELECT account, synced_at FROM sol_accounts").fetchall())
+            self.assertIsNone(synced["AcctA"])                # not caught up while one is pending
+            self.assertIsNotNone(synced["AcctB"])             # the other seller still read
+            self.assertIn("2 not served by any RPC", lines[-1])
+        finally:
+            config.DATA_DIR, config.DB_PATH = saved
