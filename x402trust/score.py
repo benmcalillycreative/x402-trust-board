@@ -63,6 +63,8 @@ FLAG_TEXT = {
     "sibling_wallet": "Pays into another wallet this service lists",
     "network_changed": "Now asks for payment on a different network than its listing",
     "price_varies": "Price varies by request (within 2×)",
+    "payto_code_changed": "The code behind its payout address changed in the last week (EIP-7702 delegation or "
+                          "contract code): same address, new software controlling the money",
     "listing_behind": "Raised its price and has held it steady; the listing still shows the earlier price "
                       "(the Bazaar updates a listed price only after a sale at the new one)",
     "variable_price": "Variable pricing: charges after use, up to a ceiling",
@@ -161,6 +163,11 @@ class Context:
         self.payout_family = payout.families(conn)  # {host: {address: chain family or None}}
         self.payout_forwarded = payout.forwarded(conn)  # {host: set(addresses)} from relays' signed lists
         self.payout_held = payout.held(conn)  # {host: [address]} listed in a proof but still inside the hold
+        try:
+            from . import walletcode
+            self.code_changes = walletcode.recent_changes(conn)  # {address: change} in the last week
+        except Exception:
+            self.code_changes = {}
         try:
             self.onchain = chain.summaries(conn)  # {address: real USDC payments received on Base}
         except Exception:
@@ -355,6 +362,16 @@ def onchain_flags(healthy, ctx):
     return set()
 
 
+def code_flags(healthy, ctx):
+    """Information when the code behind the latest quoted payout address changed recently (walletcode.py).
+    Not a warning yet: wallet providers upgrade smart accounts for ordinary reasons. Buyers who pin an
+    address can use it to look again, which is the case the core spec's recipient checks describe."""
+    quotes = [p for p in healthy if p["quoted_pay_to"]]
+    if not quotes:
+        return set()
+    return {"payto_code_changed"} if norm_addr(quotes[-1]["quoted_pay_to"]) in getattr(ctx, "code_changes", {}) else set()
+
+
 def price_flags(ep, healthy):
     _, amounts, schemes = catalog_terms(ep)
     if schemes & VARIABLE_SCHEMES:
@@ -464,6 +481,7 @@ def score_endpoint(ep, probes, ctx):
 
     flags |= wallet_flags(ep, healthy, ctx)
     flags |= price_flags(ep, healthy)
+    flags |= code_flags(healthy, ctx)
 
     note = owner_notes.find(ctx.notes, ep["resource"], probes)
     if note and note["status"] == "retired":

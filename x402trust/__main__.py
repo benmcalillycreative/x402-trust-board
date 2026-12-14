@@ -218,6 +218,11 @@ def main(argv=None):
             chain.run(conn)
         except Exception as exc:  # a slow or failing RPC shouldn't stop the board
             print(f"On-chain payment check failed: {exc}", file=sys.stderr)
+        try:
+            from . import walletcode
+            walletcode.run(conn)  # the code behind each Base payout address, about once a day
+        except Exception as exc:
+            print(f"Payout address code check failed: {exc}", file=sys.stderr)
         if config.SOL_ENABLED:
             try:
                 chain_sol.run(conn)
