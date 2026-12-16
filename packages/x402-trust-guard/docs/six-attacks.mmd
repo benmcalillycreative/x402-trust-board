@@ -1,0 +1,22 @@
+%%{init: {"theme": "base", "themeVariables": {"background": "#ffffff", "primaryColor": "#f4f4f2", "primaryBorderColor": "#c9c9c4", "primaryTextColor": "#222222", "lineColor": "#8a8a86", "noteBkgColor": "#fdecea", "noteBorderColor": "#e8a49c", "noteTextColor": "#9a3328", "fontFamily": "Arial, Helvetica, sans-serif", "fontSize": "14px"}}}%%
+sequenceDiagram
+    participant A as Agent (buyer)
+    participant R as Resource server
+    participant F as Facilitator
+    A->>R: 1. GET /resource
+    Note over A,R: Malicious discovery
+    R->>A: 2. 402 + PAYMENT-REQUIRED
+    Note over A,R: Price manipulation
+    rect rgb(224, 244, 238)
+    A->>A: Buyer check, before signing (x402-trust-guard)
+    end
+    A->>R: 4. Retry + PAYMENT-SIGNATURE
+    Note over A,R: One payment, many outcomes
+    Note over A,R: Right payment, wrong item
+    R->>F: Verify, then settle (steps 5 to 11)
+    Note over R,F: Free shopping
+    rect rgb(224, 244, 238)
+    R->>R: Seller check, before delivering
+    end
+    R->>A: 12. 200 OK + resource
+    Note over A,R: Prompt injection

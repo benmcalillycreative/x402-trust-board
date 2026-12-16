@@ -65,12 +65,39 @@ withTrustGuard(client, {
   cacheSeconds: 86400,
   dnsProofs: true,       // read the seller's DNS payout proof live (cached by its TTL)
   onProofMismatch: "block", // "allow" only for sellers that quote a fresh address for every payment
+  onNewPayout: "block",  // a new address inside the 72-hour hold (see "Wallet changes" below)
+  newPayoutAllowUsd: 0,  // inside the hold, let payments up to this many dollars through
+  onNewPayoutReview: undefined, // inside the hold, ask a person about anything bigger
   manifests: false,      // also check the seller's signed payout manifest (see below)
   onResult: (r) => console.log(r.verdict, r.url, r.reasons),
 });
 ```
 
 `checkFree(url, payTo?)` checks one URL yourself, for free, and returns the full result.
+
+## Wallet changes: a waiting list
+
+When a seller adds a new wallet to its DNS proof, the guard holds that address for 72 hours before paying it,
+because a domain takeover looks exactly like a wallet change at first. Blocking every payment during the hold
+is safe but blunt. Ishween Kaur's model is three lists, allowed, blocked and waiting: a seller that changed
+something waits, small amounts still go through, and a person looks at anything bigger.
+
+```js
+withTrustGuard(client, {
+  newPayoutAllowUsd: 0.10,                 // up to 10 cents goes through during the hold
+  onNewPayoutReview: async ({ host, payTo, usd }) =>
+    askOnCall(`${host} wants $${usd} paid to a new wallet ${payTo}. Allow?`),   // true allows; anything else blocks
+  newPayoutReviewTimeoutMs: 120_000,       // no answer in two minutes blocks
+});
+```
+
+It only applies when the hold is the one thing wrong: the address is in the seller's proof, just new, and the
+endpoint has no other red flag. A switched or burn wallet, or an address the proof doesn't list, is blocked
+whatever these options say. Only USDC on the networks x402 pays on has a dollar value here, so any other asset
+goes to the reviewer (or is blocked without one). A payment let through is `caution`, so `onCaution: "block"`
+still stops it, and the result says how it was decided in `hold_decision`: `small_amount`, `reviewed`,
+`review_declined` or `blocked`. A seller that lists its new wallet first and switches after the hold never
+reaches any of this.
 
 ## When you can't reach the client (AgentKit)
 
@@ -182,6 +209,19 @@ must be current pass your own: `sanctioned: myAddressSet` or `sanctioned: (addr)
 ### Two rules from the 6 attacks talk
 
 Both come from Ishween Kaur's talk [6 Attacks on x402 Payments](https://sessionize.com/s/ishween-kaur/your-agent-just-paid-for-nothing-6-attacks-on-x402/188990).
+
+![Where each of the six attacks enters an x402 payment: malicious discovery on the first request, price manipulation on the 402, one payment with many outcomes and right payment with the wrong item on the signed retry, free shopping during verify and settle, and prompt injection on the delivered resource. A buyer check sits before signing and a seller check before delivering.](https://raw.githubusercontent.com/benmcalillycreative/x402-trust-board/main/packages/x402-trust-guard/docs/six-attacks.png)
+
+*Diagram after Ishween Kaur's, from [Your Agent Paid. That Does Not Mean It Should Have.](https://dev.to/dailycontext/your-agent-paid-that-does-not-mean-it-should-have-2dnd), used with her permission.*
+
+| Attack | Who can stop it | What this package does |
+|---|---|---|
+| Malicious discovery | Buyer | Flags sellers that copy an established seller's name or domain (`caution`), and checks the payout address against the seller's own DNS proof |
+| Price manipulation | Buyer | `expectPurchase` refuses a price, payee, network or host the agent didn't plan for; the board flags endpoints that ask more than they list |
+| One payment, many outcomes | Both | Buyer side: `reusePaymentOnRetry` resends the signed payment instead of signing a second. Seller side: accept each payment once |
+| Right payment, wrong item | Seller | Bind each payment to one item on the seller's server |
+| Free shopping | Seller | Settle before delivering. The board flags listings that are paid but answer for free |
+| Prompt injection | Buyer | `limitPayments` caps purchases per turn; `expectPurchase` keeps to the plan; the board flags listings that give agents instructions |
 
 ```js
 import { withTrustGuard, limitPayments, reusePaymentOnRetry } from "x402-trust-guard";

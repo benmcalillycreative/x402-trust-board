@@ -195,6 +195,57 @@ test("live DNS proof: an address new to the seller's proof is held (spec 7), unl
   dns = [];
 });
 
+test("held payout, waiting list: a small payment goes through, a larger one asks a person", async () => {
+  dns = [GOOD, NEW]; paid = [];
+  const seen = [];
+  // The fake 402 asks 1000 units of Base USDC: $0.001.
+  let pay = client({ mode: "free", newPayoutAllowUsd: 0.01, onResult: (r) => seen.push(r) });
+  assert.equal((await pay(`https://${HOST}/rotated`)).status, 200);
+  let r = seen.at(-1);
+  assert.deepEqual([r.verdict, r.hold_decision], ["caution", "small_amount"]);
+  assert.ok(r.reasons.some((x) => x.includes("within newPayoutAllowUsd")));
+
+  // Above the allowance: the reviewer decides, and only `true` lets it through.
+  const asked = [];
+  pay = client({ mode: "free", newPayoutAllowUsd: 0.0001, onResult: (r) => seen.push(r),
+    onNewPayoutReview: (info) => { asked.push(info); return true; } });
+  assert.equal((await pay(`https://${HOST}/rotated`)).status, 200);
+  assert.equal(seen.at(-1).hold_decision, "reviewed");
+  assert.equal(asked[0].usd, 0.001);
+  assert.equal(asked[0].payTo.toLowerCase(), NEW);
+  assert.equal(asked[0].host, HOST);
+
+  for (const review of [() => false, () => "yes", () => { throw new Error("pager down"); }]) {
+    pay = client({ mode: "free", newPayoutAllowUsd: 0.0001, onNewPayoutReview: review, onResult: (r) => seen.push(r) });
+    await assert.rejects(pay(`https://${HOST}/rotated`), /72-hour hold/);
+    assert.equal(seen.at(-1).hold_decision, "review_declined");
+  }
+  pay = client({ mode: "free", onNewPayoutReview: () => new Promise(() => {}), newPayoutReviewTimeoutMs: 50,
+    onResult: (r) => seen.push(r) });
+  await assert.rejects(pay(`https://${HOST}/rotated`), /72-hour hold/);
+  assert.ok(seen.at(-1).reasons.some((x) => x.includes("didn't answer")));
+
+  // Without a waiting list, the hold blocks as before.
+  pay = client({ mode: "free", onResult: (r) => seen.push(r) });
+  await assert.rejects(pay(`https://${HOST}/rotated`), /72-hour hold/);
+  assert.equal(seen.at(-1).hold_decision, "blocked");
+  assert.equal(paid.length, 2);
+  dns = [];
+});
+
+test("held payout: the waiting list never relaxes a payment that has another red flag", async () => {
+  dns = [GOOD, NEW]; paid = [];
+  const seen = [];
+  for (const opts of [{ onNewPayout: "allow" }, { newPayoutAllowUsd: 100 }, { onNewPayoutReview: () => true }]) {
+    const pay = client({ mode: "free", ...opts, onResult: (r) => seen.push(r) });
+    await assert.rejects(pay(`https://${HOST}/flagged`), /blocked a payment/);
+    assert.equal(seen.at(-1).verdict, "avoid");
+    assert.equal(seen.at(-1).hold_decision, undefined);
+  }
+  assert.deepEqual(paid, []);
+  dns = [];
+});
+
 test("proof cache: TTL, a live re-check only on a miss, rate-limited, shared hosting skipped", async () => {
   let t = 0, n = 0, files = 0, records = [GOOD];
   const f = async (url) => {

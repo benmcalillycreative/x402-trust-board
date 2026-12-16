@@ -16,7 +16,7 @@
 //
 // With `manifests: true` it also reads the seller's signed payout manifest (x402-foundation/x402#4564),
 // which adds a sequence floor so an old, retired address can't be restored. See manifest.js.
-import { parseTarget, verdict } from "./verdict.js";
+import { parseTarget, verdict, RED } from "./verdict.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
@@ -88,6 +88,13 @@ export function blockedBy(error) {
  *        (use "allow" only for sellers that quote a fresh address for every payment)
  * @param {"block"|"allow"} [opts.onNewPayout="block"]  the address is in the seller's proof but new, inside the
  *        72-hour hold (spec section 7). "allow" treats it as "caution" instead, so onCaution decides
+ * @param {number} [opts.newPayoutAllowUsd=0]  inside the hold, let a payment of at most this many dollars (USDC)
+ *        through as "caution" when the hold is the only problem. 0 lets none through
+ * @param {(info: {url: string, host: string, payTo: string, usd: number|null, network?: string, asset?: string,
+ *        result: object}) => Promise<boolean>|boolean} [opts.onNewPayoutReview]  inside the hold, for a payment
+ *        above newPayoutAllowUsd: ask a person. Only `true` lets it through; false, an error or no answer in
+ *        time blocks it
+ * @param {number} [opts.newPayoutReviewTimeoutMs=120000]  how long onNewPayoutReview may take
  * @param {boolean} [opts.manifests=false]  also check the seller's signed payout manifest (rollback profile,
  *        x402-foundation/x402#4564). Off by default while the profile is a proposal
  * @param {"block"|"allow"} [opts.onManifestRefusal="block"]  the manifest refuses this payTo: an old manifest
@@ -231,7 +238,7 @@ export function trustGuardHook(opts = {}) {
     if (!result) return;
     if (live && live.status !== "mismatch") result = reconcile(result, live);
     if (manifest) result = { ...result, manifest };
-    if (result.pay_to?.on_hold && result.verdict === "avoid" && o.onNewPayout === "allow") result = { ...result, verdict: "caution" };
+    if (result.verdict === "avoid" && holdIsTheOnlyStop(result)) result = await decideHeld(result, url, target, payTo, selectedRequirements);
     o.onResult?.(result);
     const block =
       result.verdict === "avoid" ||
@@ -239,7 +246,65 @@ export function trustGuardHook(opts = {}) {
       (result.verdict === "unknown" && o.onUnknown === "block");
     if (block) return { abort: true, reason: new PaymentBlocked(result).message };
   };
+
+  // A new payout address inside the 72-hour hold, with nothing else wrong: the waiting list (after Ishween
+  // Kaur's allow / block / waiting-list model). onNewPayout "allow" lets every such payment through as caution;
+  // otherwise a payment of at most newPayoutAllowUsd goes through, and a larger one asks onNewPayoutReview,
+  // which must answer exactly true in time. Anything else stays blocked. A payment let through stays
+  // "caution", so onCaution still applies.
+  async function decideHeld(result, url, target, payTo, req) {
+    const pass = (decision, why) => ({ ...result, verdict: "caution", hold_decision: decision, reasons: [...(result.reasons || []), why] });
+    if (o.onNewPayout === "allow") return { ...result, verdict: "caution", hold_decision: "allowed" };
+    const usd = usdOf(req);
+    const cap = Number(o.newPayoutAllowUsd) || 0;
+    if (cap > 0 && usd != null && usd <= cap) {
+      return pass("small_amount", `Let through during the hold: $${fmtUsd(usd)} is within newPayoutAllowUsd ($${fmtUsd(cap)}).`);
+    }
+    if (typeof o.onNewPayoutReview === "function") {
+      const ms = Number(o.newPayoutReviewTimeoutMs) || 120000;
+      let answer;
+      try {
+        answer = await Promise.race([
+          Promise.resolve(o.onNewPayoutReview({ url, host: target?.host, payTo, usd, network: req?.network, asset: req?.asset, result })),
+          new Promise((r) => setTimeout(() => r("timeout"), ms).unref?.()),
+        ]);
+      } catch (e) {
+        answer = `error: ${e?.message || e}`;
+      }
+      if (answer === true) return pass("reviewed", "Let through during the hold: onNewPayoutReview approved this payment.");
+      const why = answer === "timeout" ? `onNewPayoutReview didn't answer within ${ms / 1000} s.` : "onNewPayoutReview didn't approve it.";
+      return { ...result, hold_decision: "review_declined", reasons: [...(result.reasons || []), why] };
+    }
+    return { ...result, hold_decision: "blocked" };
+  }
 }
+
+// The hold is the only thing stopping this payment: the address is in the seller's proof (not contradicted),
+// it's just new, and no other red flag (switched or burn wallet, private address...) is on the endpoint.
+function holdIsTheOnlyStop(r) {
+  if (!r?.pay_to?.on_hold || r.pay_to.contradicts_seller_proof) return false;
+  return !(r.endpoint?.flags || []).some((f) => f.severity === RED && f.code !== "payout_held");
+}
+
+// USDC on the networks x402 pays on (6 decimals). Any other asset has no dollar value here, so the
+// small-amount allowance never applies to it.
+const USDC = new Set([
+  "eip155:8453|0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+  "eip155:84532|0x036cbd53842c5426634e7929541ec2318f3dcf7e",
+  "eip155:1|0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+  "eip155:137|0x3c499c542cef5e3811e1192ce70d8cc03d5c3359",
+  "eip155:42161|0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+  "eip155:10|0x0b2c639c533813f4aa9d7837caf62653d097ff85",
+  "eip155:43114|0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+  "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp|EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+]);
+function usdOf(req) {
+  const net = String(req?.network || "");
+  const asset = net.startsWith("eip155:") ? String(req?.asset || "").toLowerCase() : String(req?.asset || "");
+  if (!USDC.has(`${net}|${asset}`) || !/^[0-9]{1,30}$/.test(String(req?.amount ?? ""))) return null;
+  return Number(req.amount) / 1e6;
+}
+const fmtUsd = (n) => (n < 0.01 ? n.toFixed(6).replace(/0+$/, "") : n.toFixed(2));
 
 // The amount, network and asset of the requirement about to be paid, as /v1/check takes them.
 function quoteOf(req) {

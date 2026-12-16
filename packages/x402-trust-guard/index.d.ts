@@ -21,6 +21,8 @@ export interface CheckResult {
                  expires_at: string | null; parent_can_control: boolean | "unknown" | null };
   /** With `manifests: true`: the signed payout manifest check (x402-foundation/x402#4564). */
   manifest?: ManifestResult;
+  /** A new payout address inside the hold, with nothing else wrong: how the guard decided. */
+  hold_decision?: "allowed" | "small_amount" | "reviewed" | "review_declined" | "blocked";
 }
 export type ManifestOutcome = "verified" | "binding-mismatch" | "not-checked-cold-floor" | "refused-rollback" | "excluded" | "not-listed"
   | "refused-signature" | "refused-origin" | "refused-malformed" | "not-checked" | "absent";
@@ -68,6 +70,14 @@ export interface GuardOptions {
   onProofMismatch?: "block" | "allow";
   /** A new address inside the 72-hour hold (it is in the seller's proof, but recently). Default "block"; "allow" makes it "caution". */
   onNewPayout?: "block" | "allow";
+  /** Inside the hold, let a payment of at most this many dollars (USDC) through as "caution", when the hold is the only problem. Default 0 (none). */
+  newPayoutAllowUsd?: number;
+  /** Inside the hold, for a payment above newPayoutAllowUsd: ask a person. Only `true` lets it through; false, an error or no answer in time blocks it. */
+  onNewPayoutReview?: (info: {
+    url: string; host: string; payTo: string; usd: number | null; network?: string; asset?: string; result: CheckResult;
+  }) => boolean | Promise<boolean>;
+  /** How long onNewPayoutReview may take. Default 120000 (two minutes). */
+  newPayoutReviewTimeoutMs?: number;
   /** Also check the seller's signed payout manifest (rollback profile, x402-foundation/x402#4564). Default false. */
   manifests?: boolean;
   /** A manifest refusal: restored below a floor (refused-rollback), or a complete manifest without this payTo (excluded). Default "block". */
