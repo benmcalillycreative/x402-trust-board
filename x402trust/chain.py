@@ -25,6 +25,7 @@ much of a seller's income comes from distinct outside buyers rather than its own
 wallets it pays. Those numbers are private for now (`python -m x402trust buyers HOST`).
 """
 
+import http.client
 import json
 import time
 import urllib.request
@@ -153,7 +154,9 @@ def rpc(method, params):
                 _state["next"] += 1
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (OSError, http.client.HTTPException):
+            # OSError covers URLError, timeouts on every Python (socket.timeout isn't a
+            # TimeoutError before 3.10, as on macOS's own python3), resets and TLS errors.
             _state["cooldown"][url] = time.monotonic() + 60
             _state["next"] += 1
             continue

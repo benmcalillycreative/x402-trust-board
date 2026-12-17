@@ -294,3 +294,35 @@ class UnknownStoppingPoint(unittest.TestCase):
         finally:
             (config.DATA_DIR, config.DB_PATH, chain_sol.rpc, config.SOL_RPC_URLS,
              chain_sol.tracked_owners) = saved
+
+
+class NetworkErrors(unittest.TestCase):
+    """A read timeout on one RPC must not end the Solana step. Before Python 3.10 a socket
+    timeout ("The read operation timed out") is an OSError but not a TimeoutError."""
+
+    def test_old_style_socket_timeout_is_retried(self):
+        import http.client
+        import unittest.mock as mock
+
+        class OldTimeout(OSError):  # what socket.timeout is on Python 3.9
+            pass
+
+        for exc in (OldTimeout("The read operation timed out"), http.client.IncompleteRead(b"")):
+            calls = {"n": 0}
+
+            def fake(req, timeout=None):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise exc
+                import io
+
+                class Resp(io.BytesIO):
+                    def __enter__(self): return self
+                    def __exit__(self, *a): return False
+                return Resp(json.dumps({"jsonrpc": "2.0", "id": 1, "result": "ok"}).encode())
+
+            chain_sol._state.update({"last": 0.0, "next": 0, "cooldown": {}})
+            with mock.patch.object(config, "SOL_RPC_URLS", ["https://a.example", "https://b.example"]), \
+                    mock.patch.object(chain_sol.urllib.request, "urlopen", fake):
+                self.assertEqual(chain_sol.rpc("getHealth", []), "ok")
+            self.assertEqual(calls["n"], 2)

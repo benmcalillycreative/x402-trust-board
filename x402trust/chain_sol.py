@@ -16,6 +16,7 @@ in the window are skipped: a public RPC can't read them in reasonable time, and 
 numbers would mislead.
 """
 
+import http.client
 import json
 import re
 import time
@@ -95,7 +96,9 @@ def rpc(method, params):
             _state["cooldown"][url] = time.monotonic() + hold
             _state["next"] += 1
             continue
-        except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError):
+        except (OSError, http.client.HTTPException, ValueError):
+            # OSError covers URLError, timeouts on every Python (socket.timeout isn't a
+            # TimeoutError before 3.10, as on macOS's own python3), resets and TLS errors.
             _state["cooldown"][url] = time.monotonic() + 60
             _state["next"] += 1
             continue
