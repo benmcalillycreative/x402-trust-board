@@ -23,6 +23,7 @@ import { ProofCache, reconcile } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
 import { payerOf, publicKeys, signReceipt } from "./receipt.js";
 import { countDemand, demand } from "./demand.js";
+import { proofTest } from "./prooftest.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
@@ -292,6 +293,14 @@ app.all("/mcp", (c) => mcp(c, loadSeller, runListing));
 // Free for sellers: "why isn't my endpoint in the Bazaar?" Readable from the board's own pages.
 app.options("/v1/listing", (c) => cors(c, c.body(null, 204)));
 app.get("/v1/listing", async (c) => cors(c, await listingCheck(c)));
+
+// "Check my proof now" on the verify page: the seller's payout proof read live, free, no cache.
+app.options("/v1/proof-test", (c) => cors(c, c.body(null, 204)));
+app.get("/v1/proof-test", async (c) => {
+  const out = await proofTest({ domain: c.req.query("domain"), address: c.req.query("address"),
+    network: c.req.query("network") || null, verify: verifySig });
+  return cors(c, c.json(out, out.error ? 400 : 200, { "cache-control": "no-store" }));
+});
 
 // Reject bad input before the paywall, so nobody pays for a typo.
 app.use("/v1/check", async (c, next) => {

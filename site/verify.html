@@ -154,12 +154,21 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
       </div>
       <p class="note" id="dnsShared" style="display:none">This domain is on shared hosting, so a DNS record can't prove it's
         yours. Use the file instead.</p>
-      <p class="note">After you publish, the board picks it up within a day.<span class="contact-line"> Want it checked right away? Email <a href="mailto:__CONTACT__">__CONTACT__</a>.</span></p>
+      <p class="note">After you publish, use <a href="#check">Check it now</a> below. The board picks it up within a day.</p>
     </div>
     <p class="note" id="outWaiting">Your file and DNS record appear here once there's a signature.</p>
     <p class="note" id="nonEvmNote" style="display:none">Signatures are only defined for 0x… addresses so far, so this record is
       unsigned. It still binds the address to your domain through DNS (level <code>dns</code>).</p>
   </div>
+</div>
+
+<h2 id="check">Check it now</h2>
+<div class="card">
+  <p>Published your record or file? Check it right away. This reads your DNS and your
+    <code>/.well-known/x402-payto.json</code> live, the same way an agent's check does, and tells you what to fix.</p>
+  <p><button type="button" id="checkBtn">Check my proof</button></p>
+  <div class="msg" id="checkStatus" aria-live="polite"></div>
+  <p class="note" id="checkDetail"></p>
 </div>
 
 <h2>Show it: the payout verified badge</h2>
@@ -317,5 +326,28 @@ $("sign").onclick = async () => {
   }
 };
 render();
+
+// Check it now: the proof read live by the check API (no cache), with a plain answer.
+$("checkBtn").addEventListener("click", async () => {
+  const s = state();
+  const out = $("checkStatus"), detail = $("checkDetail");
+  if (!validDomain(s.domain) || !(validAddr(s.addr) || nonEvm(s.addr))) {
+    out.textContent = "Fill in the domain and payout address above first."; out.className = "msg err"; detail.textContent = ""; return;
+  }
+  out.textContent = "Checking..."; out.className = "msg"; detail.textContent = "";
+  const q = new URLSearchParams({ domain: s.domain, address: s.addr });
+  if (nonEvm(s.addr) && validNs(s.ns)) q.set("network", s.ns + ":" + "_");
+  try {
+    const r = await fetch("https://api.settlewatch.com/v1/proof-test?" + q.toString(), { cache: "no-store" }).then((x) => x.json());
+    if (r.error) { out.textContent = r.error; out.className = "msg err"; return; }
+    out.textContent = r.message;
+    out.className = "msg " + (r.outcome === "verified" || r.outcome === "forwarded" ? "ok" : "err");
+    const c = r.checked || {};
+    detail.textContent = "Looked at: " + (c.dns_names && c.dns_names.length ? c.dns_names.join(", ") + " (" + c.dns_records + " record" + (c.dns_records === 1 ? "" : "s") + ")" : "no DNS (shared hosting)") +
+      "; file: " + (c.file === "found" ? "found" : c.file === "none" ? "none" : c.file) + ".";
+  } catch (e) {
+    out.textContent = "Couldn't reach the checker just now. Try again in a minute."; out.className = "msg err";
+  }
+});
 </script>
 </body></html>
