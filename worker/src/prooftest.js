@@ -2,7 +2,7 @@
 // and says in plain words whether it works and what to fix. Same decision as every client (proofs.js decide),
 // read fresh: no cache, so a record published a minute ago shows up.
 
-import { DOH, dnsNames, joinTxt, decide } from "./proofs.js";
+import { DOH, dnsNames, joinTxt, decide, combineDnssec } from "./proofs.js";
 
 const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const ADDRESS = /^(0x[0-9a-fA-F]{40}|[-.%a-zA-Z0-9]{20,128})$/;
@@ -14,6 +14,7 @@ const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeou
 
 async function readDns(f, doh, names) {
   const texts = [];
+  const dnssec = [];
   let error = null;
   for (const name of names) {
     try {
@@ -22,12 +23,13 @@ async function readDns(f, doh, names) {
       if (!res.ok) throw new Error(`DNS-over-HTTPS returned HTTP ${res.status}`);
       const j = await res.json();
       if (j.Status !== 0 && j.Status !== 3) throw new Error(`DNS lookup failed (status ${j.Status})`);
+      dnssec.push(j.AD === true ? "validated" : j.AD === false ? "insecure" : "unknown");
       for (const a of j.Answer || []) if (a.type === 16) texts.push(joinTxt(a.data));
     } catch (e) {
       error = String(e.message || e);
     }
   }
-  return { texts, error };
+  return { texts, error, dnssec: combineDnssec(dnssec) };
 }
 
 async function readFile(f, host) {
@@ -77,11 +79,12 @@ export async function proofTest({ domain, address, network = null, verify = null
   if (!ADDRESS.test(addr)) return { error: "Enter the address your 402 asks to be paid at." };
   const net = network && NETWORK.test(network) ? network : null;
   const names = dnsNames(host);
-  const [{ texts, error: dnsError }, { file, status: fileStatus }] = await Promise.all([readDns(f, doh, names), readFile(f, host)]);
-  const r = await decide({ host, dns: texts, file, payTo: addr, network: net, verify });
+  const [{ texts, error: dnsError, dnssec }, { file, status: fileStatus }] = await Promise.all([readDns(f, doh, names), readFile(f, host)]);
+  const r = await decide({ host, dns: texts, file, payTo: addr, network: net, verify, dnssec: names.length ? dnssec : null });
   const shared = names.length === 0;
   return {
     domain: host, address: addr, outcome: r.outcome, level: r.level || null, signature: r.signature || null,
+    ...(r.dnssec ? { dnssec: r.dnssec } : {}),
     checked: { dns_names: names.map((n) => `_x402-payto.${n}`), dns_records: texts.length, ...(dnsError ? { dns_error: dnsError } : {}),
       file: fileStatus, shared_hosting: shared },
     message: advice(r, { shared, fileStatus, dnsCount: texts.length, dnsError }),
