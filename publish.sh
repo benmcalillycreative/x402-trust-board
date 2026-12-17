@@ -43,6 +43,8 @@ cp "$REPORTS/scores.json" "$SITE/scores.json"
 [ -f "$REPORTS/privacy.html" ] && cp "$REPORTS/privacy.html" "$SITE/privacy.html"
 [ -f "$REPORTS/listing.html" ] && cp "$REPORTS/listing.html" "$SITE/listing.html"
 [ -f "$REPORTS/proofs.html" ] && cp "$REPORTS/proofs.html" "$SITE/proofs.html"
+[ -f "$REPORTS/proven-share.html" ] && cp "$REPORTS/proven-share.html" "$SITE/proven-share.html"
+[ -f "$REPORTS/proven-share.json" ] && cp "$REPORTS/proven-share.json" "$SITE/proven-share.json"
 [ -f "$REPORTS/categories.html" ] && cp "$REPORTS/categories.html" "$SITE/categories.html"
 # Plain-text versions for AI agents (agentdocs.py).
 [ -f "$REPORTS/llms.txt" ] && cp "$REPORTS/llms.txt" "$SITE/llms.txt"

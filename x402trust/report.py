@@ -601,6 +601,17 @@ def run(conn=None, log=print):
         (config.REPORT_DIR / "payouts.json").write_text(json.dumps(payouts_export(conn), separators=(",", ":")))
     except Exception as exc:
         log(f"  (payouts.json skipped: {exc})")
+    try:
+        from . import pages, provenindex
+        today, series = provenindex.record(conn)
+        (config.REPORT_DIR / "proven-share.json").write_text(json.dumps(
+            provenindex.export(today, series, DATA_TERMS, DATA_TERMS_URL), separators=(",", ":")))
+        (config.REPORT_DIR / "proven-share.html").write_text(provenindex.page_html(today, series, pages.page, pages.esc))
+        if today:
+            log(f"Settle Watch Index: {provenindex.pct(today['share_proven'])} to proven payout addresses "
+                f"({today['addresses_paid_proven']} of {today['addresses_paid']} paid addresses)")
+    except Exception as exc:
+        log(f"  (proven-share skipped: {exc})")
     log(f"Report written: {html_path}")
     return html_path
 

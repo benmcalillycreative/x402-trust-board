@@ -344,7 +344,7 @@ $("checkBtn").addEventListener("click", async () => {
     out.className = "msg " + (r.outcome === "verified" || r.outcome === "forwarded" ? "ok" : "err");
     const c = r.checked || {};
     detail.textContent = "Looked at: " + (c.dns_names && c.dns_names.length ? c.dns_names.join(", ") + " (" + c.dns_records + " record" + (c.dns_records === 1 ? "" : "s") + ")" : "no DNS (shared hosting)") +
-      "; file: " + (c.file === "found" ? "found" : c.file === "none" ? "none" : c.file) + ".";
+      "; file: " + (c.file === "found" ? "found" : c.file === "none" ? "none" : "couldn't read it") + ".";
   } catch (e) {
     out.textContent = "Couldn't reach the checker just now. Try again in a minute."; out.className = "msg err";
   }
