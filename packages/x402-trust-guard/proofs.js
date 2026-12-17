@@ -82,9 +82,10 @@ export function dnsNames(host) {
   return out;
 }
 
-/** The signed message (spec section 4). */
-export const message = (domain, address, issued) =>
-  `x402 payout verification\n\nDomain: ${norm(domain)}\nPay-to: ${address.startsWith("0x") ? norm(address) : address}\nIssued: ${issued}`;
+/** The signed message (spec section 4). A network-scoped proof (c=, or a file entry's network) adds its Network line. */
+export const message = (domain, address, issued, network = null) =>
+  `x402 payout verification\n\nDomain: ${norm(domain)}\nPay-to: ${address.startsWith("0x") ? norm(address) : address}\n` +
+  (network ? `Network: ${network}\n` : "") + `Issued: ${issued}`;
 
 /** One DoH TXT answer's data -> the record text, joining its character strings (signatures exceed 255 bytes). */
 export function joinTxt(data) {
@@ -96,6 +97,18 @@ const EVM = /^0x[0-9a-fA-F]{40}$/;
 const LEGACY = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;      // untagged non-EVM records predate n= and were Solana (base58)
 const TAGGED = /^[-.%a-zA-Z0-9]{1,128}$/;            // CAIP-10 account address, when n= names the family
 const NAMESPACE = /^[-a-z0-9]{3,8}$/;                // CAIP-2 namespace
+const CAIP2 = /^([-a-z0-9]{3,8}):([-_a-zA-Z0-9]{1,32})$/; // CAIP-2 chain ID, for c= and a file entry's network
+
+/** Does a proof count for a quote on this network? A network-scoped proof counts only on its own network (spec 3.1). */
+export const appliesTo = (proof, network) => !proof.network || proof.network === (network || null);
+
+/** The weakest DNSSEC state across answers (spec 6.2): validated only when every answer was. */
+export function combineDnssec(states) {
+  if (!states.length) return "unknown";
+  if (states.includes("insecure")) return "insecure";
+  return states.every((x) => x === "validated") ? "validated" : "unknown";
+}
+const dnssecOf = (ad) => (ad === true ? "validated" : ad === false ? "insecure" : "unknown");
 
 /**
  * An address's chain family (spec 6.2): its tag when it has one, eip155 for a 0x address, else null (unknown).
@@ -128,8 +141,16 @@ export function parseRecord(text, domain) {
   }
   if (f.v !== "x402payto1") return null; // some other TXT record at that name
   const n = f.n === undefined ? null : f.n.toLowerCase();
-  if (badAddress(f.a, n === null ? undefined : n)) return { malformed: true };
-  return { domain, address: f.a, issued: f.d || null, signature: f.s || null, family: familyOf(f.a, n) };
+  // c= scopes the proof to one network; its namespace is the family, and an n= that disagrees is malformed.
+  let network = null;
+  if (f.c !== undefined) {
+    const m = CAIP2.exec(f.c);
+    if (!m || (n !== null && n !== m[1])) return { malformed: true };
+    network = f.c;
+  }
+  const tag = n ?? (network ? network.slice(0, network.indexOf(":")) : null);
+  if (badAddress(f.a, tag === null ? undefined : tag)) return { malformed: true };
+  return { domain, address: f.a, issued: f.d || null, signature: f.s || null, family: familyOf(f.a, tag), network };
 }
 
 /** The forwarded list's signed message (spec 4.4). */
@@ -166,7 +187,7 @@ export async function checkForwarded(domain, fw, proven, verify) {
  *   verify   async (address, message, signature) => true | false | null
  * Returns { outcome, level?, signature?, forwarded_list, history: "none" }.
  */
-export async function decide({ host, dns = [], file = null, payTo, network = null, verify = null }) {
+export async function decide({ host, dns = [], file = null, payTo, network = null, verify = null, dnssec = null }) {
   const h = norm(host);
   const check = async (address, msg, sig) => {
     if (!sig) return "none";
@@ -190,29 +211,37 @@ export async function decide({ host, dns = [], file = null, payTo, network = nul
   if (fileOk) {
     for (const e of (Array.isArray(file.payTo) ? file.payTo : []).slice(0, 20)) {
       const entry = typeof e === "string" ? { address: e } : e || {};
-      const ns = entry.namespace ?? (typeof entry.network === "string" && entry.network.includes(":")
-        ? entry.network.slice(0, entry.network.indexOf(":")) : undefined);
+      // A CAIP-2 network scopes the entry like c= (spec 3.2); a namespace that disagrees with it is malformed.
+      let scope = null;
+      let ns = entry.namespace;
+      if (typeof entry.network === "string" && entry.network.includes(":")) {
+        const m = CAIP2.exec(entry.network);
+        if (!m || (ns !== undefined && ns !== null && ns !== m[1])) { malformed = true; continue; }
+        scope = entry.network;
+        ns = ns ?? m[1];
+      }
       if (badAddress(entry.address, ns)) { malformed = true; continue; }
       fileProofs.push({ domain: h, address: entry.address, issued: entry.issued || null, signature: entry.signature || null,
-        family: familyOf(entry.address, ns), source: "site" });
+        family: familyOf(entry.address, ns), network: scope, source: "site" });
     }
   }
   // DNS decides when it exists (spec 6, step 1); file entries then don't count for any family.
   const own = dnsProofs.length ? dnsProofs : fileProofs;
   for (const p of own) {
-    p.signatureStatus = p.issued ? await check(p.address, message(p.domain, p.address, p.issued), p.signature)
+    p.signatureStatus = p.issued ? await check(p.address, message(p.domain, p.address, p.issued, p.network), p.signature)
       : p.signature ? "unverifiable" : "none";
     p.level = p.signatureStatus === "valid" ? `${p.source}_signed` : p.source;
   }
   // The forwarded list counts only under a signature from a wallet the domain proves at its deciding level.
   const { status: forwardedList, addresses: forwarded } =
     await checkForwarded(h, fileOk ? file.forwarded : null, own.map((p) => p.address), verify);
-  const H = { forwarded_list: forwardedList, history: "none" };
-  const mine = own.find((p) => sameAddress(p.address, payTo));
+  const H = { forwarded_list: forwardedList, history: "none", ...(dnssec ? { dnssec } : {}) };
+  // Only proofs that count for this quote's network (spec 3.1 c=, 6.2): a scoped proof is as if not published elsewhere.
+  const mine = own.find((p) => sameAddress(p.address, payTo) && appliesTo(p, network));
   if (mine) return { outcome: "verified", level: mine.level, signature: mine.signatureStatus, ...H };
   if (forwarded.some((a) => sameAddress(a, payTo))) return { outcome: "forwarded", ...H };
   const fam = quoteFamily(payTo, network);
-  const inFamily = own.filter((p) => fam === null || p.family === null || p.family === fam);
+  const inFamily = own.filter((p) => appliesTo(p, network) && (fam === null || p.family === null || p.family === fam));
   if (!inFamily.length) return { outcome: malformed && !own.length ? "malformed" : "absent", ...H };
   return { outcome: "mismatch", ...H };
 }
@@ -248,36 +277,42 @@ export class ProofCache {
     const answers = (j.Answer || []).filter((a) => a.type === 16);
     const ttl = Math.min(...(j.Answer || []).map((a) => a.TTL), ...(j.Authority || []).map((a) => a.TTL), MAX_SECONDS);
     const parsed = answers.map((a) => parseRecord(joinTxt(a.data), name)).filter(Boolean);
-    return { records: parsed.filter((r) => !r.malformed), malformed: parsed.some((r) => r.malformed), ttl };
+    return { records: parsed.filter((r) => !r.malformed), malformed: parsed.some((r) => r.malformed), ttl,
+      dnssec: dnssecOf(j.AD) };
   }
 
   async load(host) {
-    const proofs = new Map(); // address -> level
-    const details = new Map(); // address -> { signature, issued } (spec 6.2: signature status rides with the proof)
+    const proofs = new Map(); // address -> best level, across networks (the host's proven set, for forwarded lists)
+    const list = []; // every proof: { key, level, signature, issued, family, network } (spec 6.2: status rides with it)
+    const dnssec = [];
     let ttl = MAX_SECONDS;
     let malformed = false;
     for (const name of dnsNames(host)) {
       const r = await this.query(name);
       ttl = Math.min(ttl, r.ttl);
       malformed = malformed || r.malformed;
+      dnssec.push(r.dnssec);
       for (const rec of r.records) {
         let signature = rec.signature ? "unverifiable" : "none";
         if (rec.signature && rec.issued && this.verify) {
           try {
-            const ok = await this.verify(rec.address, message(rec.domain, rec.address, rec.issued), rec.signature);
+            const ok = await this.verify(rec.address, message(rec.domain, rec.address, rec.issued, rec.network), rec.signature,
+              { network: rec.network });
             // false only when the verifier is sure (it can check contract wallets); null means "can't tell here".
             if (ok === true) signature = "valid";
             else if (ok === false) signature = "invalid";
           } catch { /* unverifiable here; still a DNS proof */ }
         }
         const key = norm(rec.address);
-        if (proofs.get(key) === "dns_signed") continue;
-        proofs.set(key, signature === "valid" ? "dns_signed" : "dns");
-        details.set(key, { signature, issued: rec.issued, family: rec.family ?? null });
+        const level = signature === "valid" ? "dns_signed" : "dns";
+        if (proofs.get(key) !== "dns_signed") proofs.set(key, level);
+        list.push({ key, level, signature, issued: rec.issued, family: rec.family ?? null, network: rec.network ?? null });
       }
     }
+    // The strongest proof first, so a lookup finds a signed one before an unsigned one for the same address.
+    list.sort((a, b) => (a.level === "dns_signed" ? 0 : 1) - (b.level === "dns_signed" ? 0 : 1));
     const now = this.now();
-    const entry = { proofs, details, malformed, fetchedAt: now,
+    const entry = { proofs, list, dnssec: combineDnssec(dnssec), malformed, fetchedAt: now,
       until: now + Math.max(MIN_SECONDS, Math.min(ttl, MAX_SECONDS)) * 1000 };
     this.entries.set(norm(host), entry);
     return entry;
@@ -319,20 +354,20 @@ export class ProofCache {
   async check(host, payTo, { fresh = false, network = null } = {}) {
     // Every result reports the verifier's history mode (spec 6.2): this cache keeps no record of a domain's
     // earlier addresses, so "none". The board, which does, reports "monitor".
-    const H = { history: "none" };
-    if (!payTo || !dnsNames(host).length) return { status: "none", outcome: "absent", ...H };
-    const none = (e) => ({ status: "none", outcome: e.malformed ? "malformed" : "absent", ...H });
-    const match = (e) => {
-      const { family: _f, ...d } = e.details?.get(norm(payTo)) || {};
-      return { status: "match", outcome: "verified", level: e.proofs.get(norm(payTo)), ...d, ...H };
-    };
-    // Only proofs in the quote's chain family count toward a mismatch (spec 6.2); untagged non-EVM proofs
-    // and quotes of unknown family count everywhere, as before the rule.
+    const H0 = { history: "none" };
+    if (!payTo || !dnsNames(host).length) return { status: "none", outcome: "absent", ...H0 };
+    // dnssec (spec 6.2): whether the DNS answers this result rests on were validated. Changes no outcome.
+    const H = (e) => ({ ...H0, dnssec: e.dnssec || "unknown" });
+    const none = (e) => ({ status: "none", outcome: e.malformed ? "malformed" : "absent", ...H(e) });
+    // Only proofs that count for the quote's network (c=, spec 3.1) and, toward a mismatch, its chain family
+    // (spec 6.2); untagged non-EVM proofs and quotes of unknown family count everywhere, as before the rule.
+    const applicable = (e) => e.list.filter((p) => appliesTo(p, network));
+    const mine = (e) => applicable(e).find((p) => p.key === norm(payTo));
+    const match = (e, p) => ({ status: "match", outcome: "verified", level: p.level, signature: p.signature,
+      issued: p.issued, ...(p.network ? { network: p.network } : {}), ...H(e) });
     const fam = quoteFamily(payTo, network);
-    const inFamily = (e) => [...e.proofs.keys()].some((a) => {
-      const f = e.details?.get(a)?.family ?? null;
-      return fam === null || f === null || f === fam;
-    });
+    const inFamily = (e) => applicable(e).some((p) => fam === null || p.family === null || p.family === fam);
+    const elsewhere = (e) => ({ status: "none", outcome: "absent", other_families: true, ...H(e) });
     const key = norm(host);
     try {
       let entry = this.entries.get(key);
@@ -342,25 +377,26 @@ export class ProofCache {
         entry = await this.load(host);
         rechecked = true;
       }
-      if (!entry.proofs.size) return none(entry);
-      if (entry.proofs.has(norm(payTo))) return match(entry);
-      if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true, ...H };
+      if (!entry.list.length) return none(entry);
+      let p = mine(entry);
+      if (p) return match(entry, p);
+      if (!inFamily(entry)) return elsewhere(entry);
       if (!rechecked && canRefetch) {
         entry = await this.load(host); // the only path that pays for a live lookup
         rechecked = true;
-        if (entry.proofs.has(norm(payTo))) return match(entry);
-        if (!entry.proofs.size) return none(entry);
-        if (!inFamily(entry)) return { status: "none", outcome: "absent", other_families: true, ...H };
+        if ((p = mine(entry))) return match(entry, p);
+        if (!entry.list.length) return none(entry);
+        if (!inFamily(entry)) return elsewhere(entry);
       }
       // Before calling it a mismatch: is it in the host's signed forwarded list (a relay paying a publisher)?
       const fw = await this.forwardedFor(host, entry).catch(() => null);
       if (fw?.addresses.some((a) => sameAddress(a, payTo))) {
-        return { status: "none", outcome: "forwarded", forwarded_list: fw.status, ...H };
+        return { status: "none", outcome: "forwarded", forwarded_list: fw.status, ...H(entry) };
       }
-      return { status: "mismatch", outcome: "mismatch", proven: [...entry.proofs.keys()], rechecked,
-        ...(fw ? { forwarded_list: fw.status } : {}), ...H };
+      return { status: "mismatch", outcome: "mismatch", proven: [...new Set(applicable(entry).map((q) => q.key))], rechecked,
+        ...(fw ? { forwarded_list: fw.status } : {}), ...H(entry) };
     } catch (e) {
-      return { status: "error", outcome: "unchecked", error: String(e.message || e), ...H };
+      return { status: "error", outcome: "unchecked", error: String(e.message || e), ...H0 };
     }
   }
 }
@@ -377,6 +413,7 @@ export const withProof = (seller, proof) =>
 const liveFields = (live) => ({
   dns_outcome: live.outcome || null,
   ...(live.history ? { dns_history: live.history } : {}),
+  ...(live.dnssec ? { dns_dnssec: live.dnssec } : {}),
   ...(live.signature ? { dns_signature: live.signature } : {}),
   ...(live.issued ? { dns_issued: live.issued } : {}),
 });

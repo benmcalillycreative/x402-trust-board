@@ -69,7 +69,13 @@ class Signatures(unittest.TestCase):
         saved = payout._rpc
         payout._rpc = fake_rpc
         try:
-            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API)[0], "contract")
+            # Without c= the proof names no network, so a smart wallet's signature can't be checked (spec 4.1)...
+            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API)[0], "unverifiable")
+            self.assertEqual(calls, ["eth_getCode"])
+            calls.clear()
+            # ...and with it, it's checked on that network, and only there.
+            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API, "eip155:8453")[0],
+                             "contract")
         finally:
             payout._rpc = saved
         self.assertEqual(calls, ["eth_getCode", "eth_call"])
@@ -86,11 +92,15 @@ class Signatures(unittest.TestCase):
         saved = payout._rpc
         payout._rpc = fake_rpc
         try:
-            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API)[0], "contract")
+            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API, "eip155:4217")[0],
+                             "contract")
+            calls.clear()
+            # Scoped to Base, where it has no code: the Tempo deployment isn't asked.
+            self.assertEqual(payout.check_signature("api.example.com", OTHER, "2026-11-04", SIG_API, "eip155:8453")[0],
+                             "invalid")
         finally:
             payout._rpc = saved
-        self.assertEqual([m for m, _ in calls], ["eth_getCode", "eth_getCode", "eth_call"])
-        self.assertEqual(calls[-1][1], config.TEMPO_RPC_URL)
+        self.assertTrue(all(url == config.BASE_RPC_URL for _, url in calls))
 
     def test_mpp_recipient_is_checked_like_pay_to(self):
         # An MPP endpoint's recipient arrives as quoted_pay_to on Tempo; a DNS proof covers it the same way.
@@ -110,7 +120,7 @@ class Formats(unittest.TestCase):
                            "payTo": [{"address": ADDR, "issued": "2026-11-04", "signature": SIG_API}]})
         entries, problem = payout.parse_file(text, "api.example.com")
         self.assertEqual(problem, "")
-        self.assertEqual(entries, [("api.example.com", ADDR, "2026-11-04", SIG_API, "eip155")])
+        self.assertEqual(entries, [("api.example.com", ADDR, "2026-11-04", SIG_API, "eip155", None)])
 
     def test_file_for_another_host_is_rejected(self):
         text = json.dumps({"domain": "example.com", "payTo": [ADDR]})
@@ -119,7 +129,7 @@ class Formats(unittest.TestCase):
     def test_txt(self):
         rec = f"v=x402payto1; a={ADDR}; d=2026-11-04; s={SIG_ROOT}"
         self.assertEqual(payout.parse_txt([rec, "v=spf1 -all"], "example.com"),
-                         [("example.com", ADDR, "2026-11-04", SIG_ROOT, "eip155")])
+                         [("example.com", ADDR, "2026-11-04", SIG_ROOT, "eip155", None)])
 
     def test_dns_names_skip_shared_hosting(self):
         self.assertEqual(payout.dns_names("api.example.com"), ["api.example.com", "example.com"])
@@ -236,7 +246,7 @@ class DnsDecides(unittest.TestCase):
             payout.run(conn, hosts=["api.example.com"], log=lambda *_: None)
         self.assertEqual(payout.load(conn)["api.example.com"], {ADDR: "dns_signed"}, "yesterday's DNS proof stands")
         with mock.patch.object(payout, "fetch_file", return_value=(attacker_file, "")), \
-                mock.patch.object(payout, "fetch_txt", return_value=[]):  # a clean "no record" does let the file count
+                mock.patch.object(payout, "fetch_txt", return_value=([], "unknown")):  # a clean "no record" does let the file count
             proofs, _ = payout.check_host("api.example.com")
         self.assertEqual([p["address"] for p in proofs], [OTHER])
 

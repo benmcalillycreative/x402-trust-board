@@ -277,6 +277,31 @@ test("proof cache: TTL, a live re-check only on a miss, rate-limited, shared hos
   assert.equal(reconcile({ verdict: "ok", reasons: [], pay_to: { address: SWAP } }, { status: "error" }).verdict, "ok");
 });
 
+test("proof cache: a c= proof counts only on its network, and results say whether DNSSEC validated (spec 3.1, 6.2)", async () => {
+  let ad = true;
+  const f = async (url) => {
+    if (String(url).includes("/.well-known/")) return new Response("", { status: 404 });
+    return new Response(JSON.stringify({ Status: 0, AD: ad,
+      Answer: [{ type: 16, TTL: 600, data: `"v=x402payto1; a=${GOOD}; c=eip155:8453"` }] }));
+  };
+  let pc = new ProofCache({ fetch: f, doh: "https://doh.test/q", now: () => 0 });
+  let r = await pc.check("api.seller.example", GOOD, { network: "eip155:8453" });
+  assert.deepEqual([r.outcome, r.level, r.network, r.dnssec], ["verified", "dns", "eip155:8453", "validated"]);
+  r = await pc.check("api.seller.example", GOOD, { network: "eip155:10" });
+  assert.equal(r.outcome, "absent", "the seller's own address moved to another chain isn't verified there");
+  assert.equal((await pc.check("api.seller.example", SWAP, { network: "eip155:10" })).outcome, "absent");
+  assert.equal((await pc.check("api.seller.example", SWAP, { network: "eip155:8453" })).outcome, "mismatch");
+  assert.equal((await pc.check("api.seller.example", GOOD)).outcome, "absent", "a quote with no network");
+  ad = false;
+  pc = new ProofCache({ fetch: f, doh: "https://doh.test/q", now: () => 0 });
+  assert.equal((await pc.check("api.seller.example", GOOD, { network: "eip155:8453" })).dnssec, "insecure");
+  ad = undefined;
+  pc = new ProofCache({ fetch: f, doh: "https://doh.test/q", now: () => 0 });
+  assert.equal((await pc.check("api.seller.example", GOOD, { network: "eip155:8453" })).dnssec, "unknown");
+  assert.equal(reconcile({ verdict: "ok", reasons: [], pay_to: { address: GOOD } },
+    { status: "match", outcome: "verified", level: "dns", dnssec: "validated" }).dns_dnssec, "validated");
+});
+
 test("proof cache follows a CNAME at _x402-payto to records the seller keeps elsewhere (spec 3.1)", async () => {
   const f = async () => new Response(JSON.stringify({ Status: 0, Answer: [
     { name: "_x402-payto.seller.example.", type: 5, TTL: 120, data: "proofs.ops-team.example." },
@@ -643,4 +668,13 @@ test("expectPurchase on XRPL: XRP on xrpl:0 passes when configured, the black-ho
   assert.match((await before(req("rrrrrrrrrrrrrrrrrrrrrhoLvTp"))).reason, /burn address/);
   assert.match((await before(req("rrrrrrrrrrrrrrrrrrrrBZbvji"))).reason, /burn address/);
   assert.equal(typeof policy, "function");
+});
+
+test("board proofs scoped with c= count only on their network (spec 3.1, 6.2)", async () => {
+  const { payToCheck } = await import("../verdict.js");
+  const seller = { payout: { proofs: [{ address: GOOD, level: "dns_signed", family: "eip155", network: "eip155:8453" }] } };
+  assert.equal(payToCheck(seller, null, GOOD, "eip155:8453").proven_by_seller, "dns_signed");
+  assert.equal(payToCheck(seller, null, GOOD, "eip155:10").proven_by_seller, null, "not proven on another chain");
+  assert.equal(payToCheck(seller, null, SWAP, "eip155:10").contradicts_seller_proof, false, "and not contradicted there");
+  assert.equal(payToCheck(seller, null, SWAP, "eip155:8453").contradicts_seller_proof, true);
 });

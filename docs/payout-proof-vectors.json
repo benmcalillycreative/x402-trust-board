@@ -1,7 +1,7 @@
 {
   "name": "x402 payout proof vectors",
-  "version": "1.1.0",
-  "spec": "docs/payout-proof-spec.md, sections 3.1 (n=), 3.2 (forwarded), 4.4 and 6.2 (chain family, forwarded)",
+  "version": "1.2.0",
+  "spec": "docs/payout-proof-spec.md, sections 3.1 (n=, c=), 3.2 (forwarded, entry network), 4 and 4.4, and 6.2 (chain family, network scope, forwarded)",
   "notes": "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host ([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
   "keys": [
     {
@@ -240,6 +240,264 @@
           "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; n=Not A Namespace"
         ],
         "file": null
+      },
+      "expected": {
+        "outcome": "malformed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-own-network",
+      "why": "A proof scoped with c= to Base, signed over the message with its Network line, proves the address on Base.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "dns_signed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-other-network",
+      "why": "The same Base-scoped proof, and the quote moves the seller's own address to another EVM chain: as if no proof were published there, so absent, not verified.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:10"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "absent",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-quote-without-network",
+      "why": "A scoped proof can't apply to a quote that names no network.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": null
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "absent",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-swapped-same-network",
+      "why": "On the proof's own network, an address it doesn't list is a mismatch.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-swapped-other-network",
+      "why": "On another network, the scoped proof doesn't count toward a mismatch either.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:10"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "absent",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-beside-unscoped",
+      "why": "An unscoped proof still counts across the family, so a swapped address on another chain is a mismatch.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0x2E5463ef6A9fFD946e4cff9e91194cfe9c56ad06",
+          "network": "eip155:10"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b",
+          "v=x402payto1; a=0x31a99085BEde4143EfB6F3019FbC7e14a6491039; d=2026-12-05; s=0xad374f14089e56f29224c93a89bdbdbed5c029bedf6cbaa62d503b38af1ffd6e76f42b2b397bab852907ec53a5950f99ad40014269c4f253047f79b54add50861b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "mismatch",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scoped-signed-without-network-line",
+      "why": "c= is set but the signature is over the message without its Network line: the signature doesn't verify, so the proof stands unsigned.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=eip155:8453; d=2026-12-05; s=0xbaa20a5d31fec8f57c3559a4922b2e200ca7f955e591a43078e6dc60f6dc303b0c3db2212e577707c96ace23e387dcf4df898caf13b5360e5799c191d353715b1b"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "dns",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scope-family-disagrees",
+      "why": "n= names a different family from c=: malformed.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; n=solana; c=eip155:8453"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "malformed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "scope-not-caip2",
+      "why": "c= that isn't a CAIP-2 chain ID is malformed.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [
+          "v=x402payto1; a=0xb0F1dB8AeDF5043493c405347167611dD0F0C391; c=base"
+        ],
+        "file": null
+      },
+      "expected": {
+        "outcome": "malformed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "file-network-scoped-own",
+      "why": "A file entry's CAIP-2 network scopes it like c=, and its signature covers the Network line.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [],
+        "file": {
+          "version": 1,
+          "domain": "seller.example",
+          "payTo": [
+            {
+              "address": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+              "network": "eip155:8453",
+              "issued": "2026-12-05",
+              "signature": "0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "verified",
+        "level": "site_signed",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "file-network-scoped-other",
+      "why": "The same file entry, quoted on another network: absent.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:10"
+        },
+        "dns": [],
+        "file": {
+          "version": 1,
+          "domain": "seller.example",
+          "payTo": [
+            {
+              "address": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+              "network": "eip155:8453",
+              "issued": "2026-12-05",
+              "signature": "0xe42916fd27e2f19e496ca9a8ea0b1d9d6b58af959b4266f37c41197d84b3d83037caffebe9774f227af73878308557f3cd3101ad16ea3d956723a27c39bc65711b"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "outcome": "absent",
+        "forwarded_list": "none"
+      }
+    },
+    {
+      "id": "file-namespace-disagrees-network",
+      "why": "An entry whose namespace disagrees with its network is malformed.",
+      "input": {
+        "host": "seller.example",
+        "quote": {
+          "payTo": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+          "network": "eip155:8453"
+        },
+        "dns": [],
+        "file": {
+          "version": 1,
+          "domain": "seller.example",
+          "payTo": [
+            {
+              "address": "0xb0F1dB8AeDF5043493c405347167611dD0F0C391",
+              "namespace": "solana",
+              "network": "eip155:8453"
+            }
+          ]
+        }
       },
       "expected": {
         "outcome": "malformed",

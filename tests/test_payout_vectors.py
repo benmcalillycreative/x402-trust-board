@@ -13,7 +13,7 @@ DOC = json.loads((Path(__file__).resolve().parent.parent / "docs" / "payout-proo
 
 class SharedVectors(unittest.TestCase):
     def test_every_case(self):
-        with mock.patch.object(payout, "SIGNATURE_CHAINS", lambda: []):   # EOA signatures only; never a chain call
+        with mock.patch.object(payout, "SIGNATURE_RPCS", lambda: {}):   # EOA signatures only; never a chain call
             for c in DOC["cases"]:
                 i = c["input"]
                 with self.subTest(c["id"]):

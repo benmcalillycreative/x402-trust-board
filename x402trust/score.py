@@ -161,6 +161,7 @@ class Context:
         self.notes = owner_notes.load()
         self.payout = payout.load(conn)  # {host: {address: level}} from sellers' own proofs
         self.payout_family = payout.families(conn)  # {host: {address: chain family or None}}
+        self.payout_scope = payout.scopes(conn)  # {host: {address: networks}} for proofs scoped with c=
         self.payout_forwarded = payout.forwarded(conn)  # {host: set(addresses)} from relays' signed lists
         self.payout_held = payout.held(conn)  # {host: [address]} listed in a proof but still inside the hold
         try:
@@ -263,6 +264,13 @@ def wallet_flags(ep, healthy, ctx):
     fresh_each_time = len(all_quotes) >= 2 and len(set(all_quotes)) == len(all_quotes)
     if declared and ep["host"] not in ctx.rotating_hosts:
         host = (ep["host"] or "").split(":")[0]
+        try:
+            network = with_wallet[-1]["quoted_network"]
+        except (IndexError, KeyError):
+            network = None
+        # A proof scoped to one network (spec 3.1 c=) is as if not published for a quote on another network.
+        scope = getattr(ctx, "payout_scope", {}).get(host, {})
+        declared = {a: v for a, v in declared.items() if payout.applies(scope.get(a), network)}
         level = declared.get(latest_quote)
         if level is None and latest_quote in getattr(ctx, "payout_forwarded", {}).get(host, set()):
             return {"payout_forwarded"}  # a relay's signed list names it: not the host's own, not a mismatch
@@ -270,10 +278,6 @@ def wallet_flags(ep, healthy, ctx):
         # quote's chain family (spec 6.2): a multi-chain seller's EVM proofs say nothing about its Algorand
         # address. A general service manifest might just be out of date.
         fams = getattr(ctx, "payout_family", {}).get(host, {})
-        try:
-            network = with_wallet[-1]["quoted_network"]
-        except (IndexError, KeyError):
-            network = None
         fam = payout.quote_family(latest_quote, network)
         strong = any(v != "manifest" and (fam is None or fams.get(a, payout.family_of(a)) in (None, fam))
                      for a, v in declared.items())

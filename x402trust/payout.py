@@ -137,8 +137,10 @@ ANCHOR_DAYS = 30  # an earlier address only anchors the host if a check saw it t
 
 # ---------- proof checking ----------
 
-def message(domain, address, issued):
-    return MESSAGE.format(domain=domain.lower(), address=address.lower(), issued=issued)
+def message(domain, address, issued, network=None):
+    """The signed text (spec 4). A network-scoped proof (c=, or a file entry's network) adds a Network line."""
+    text = MESSAGE.format(domain=domain.lower(), address=address.lower(), issued=issued)
+    return text.replace("\nIssued: ", f"\nNetwork: {network}\nIssued: ") if network else text
 
 
 FORWARD_HEADER = "x402 payout forwarding\n\nDomain: {domain}\nIssued: {issued}\nForwarded:"
@@ -146,6 +148,16 @@ EVM = re.compile(r"0x[0-9a-fA-F]{40}")
 LEGACY = re.compile(r"[1-9A-HJ-NP-Za-km-z]{32,44}")     # untagged non-EVM records predate n= and were Solana
 TAGGED = re.compile(r"[-.%a-zA-Z0-9]{1,128}")           # CAIP-10 account address, when n= names the family
 NAMESPACE = re.compile(r"[-a-z0-9]{3,8}")               # CAIP-2 namespace
+CAIP2 = re.compile(r"([-a-z0-9]{3,8}):([-_a-zA-Z0-9]{1,32})")  # CAIP-2 chain ID, for c= and a file entry's network
+# The chains the board can ask a contract wallet whether it signed (ERC-1271), by CAIP-2 chain ID.
+def SIGNATURE_RPCS():
+    return {k: v for k, v in (("eip155:8453", config.BASE_RPC_URL), ("eip155:4217", config.TEMPO_RPC_URL)) if v}
+
+
+def applies(scope, network):
+    """Does a proof count for a quote on this network? scope is the set of networks it's scoped to (spec 3.1 c=),
+    or None for an unscoped proof, which counts across its family."""
+    return scope is None or (network or None) in scope
 MAX_FORWARDED = 256
 
 
@@ -222,10 +234,6 @@ def _rpc(method, params, url=None):
     return out.get("result")
 
 
-def SIGNATURE_CHAINS():
-    return [(n, u) for n, u in (("Base", config.BASE_RPC_URL), ("Tempo", config.TEMPO_RPC_URL)) if u]
-
-
 def _erc1271_valid(address, msg_hash, signature, url=None):
     """Ask a smart-contract wallet whether it signed this hash. None if there's no contract at the
     address on this chain, so the caller can try the next one."""
@@ -239,8 +247,9 @@ def _erc1271_valid(address, msg_hash, signature, url=None):
     return result.lower().startswith("0x1626ba7e")
 
 
-def check_signature(domain, address, issued, signature):
-    """(signer, detail): wallet / contract when the signature checks out."""
+def check_signature(domain, address, issued, signature, network=None):
+    """(signer, detail): wallet / contract when the signature checks out. A contract wallet is asked only on the
+    network the proof names (spec 4.1): never on a chain a quote picked."""
     if not signature:
         return "unsigned", ""
     if not re.fullmatch(r"0x[0-9a-fA-F]{40}", address or ""):
@@ -250,19 +259,34 @@ def check_signature(domain, address, issued, signature):
     sig = hexbytes(signature)
     if not sig:
         return "invalid", "signature is not hex"
-    msg_hash = personal_hash(message(domain, address, issued))
+    msg_hash = personal_hash(message(domain, address, issued, network))
     if len(sig) == 65 and recover_address(msg_hash, sig) == address.lower():
         return "wallet", ""
     if sig.endswith(ERC6492_SUFFIX):
         return "unverifiable", "smart wallet not deployed yet (ERC-6492); deploy it or sign with a regular wallet"
-    # A smart wallet is checked on the chain it lives on: Base for x402, Tempo for MPP payees.
-    for name, url in SIGNATURE_CHAINS():
-        try:
-            ok = _erc1271_valid(address, msg_hash, sig, url)
-        except Exception as exc:  # RPC trouble: try again tomorrow rather than call it invalid
-            return "unverifiable", f"couldn't reach {name} to check a smart-wallet signature: {exc}"[:200]
-        if ok:
-            return "contract", ""
+    # A smart wallet is checked on the network its proof names, and only there (spec 4.1): without one, the
+    # same address on another chain could be undeployed or someone else's, so there's nothing safe to ask.
+    if not network:
+        # Asking a chain whether the address is a contract at all is safe; asking it to validate isn't. An address
+        # with no code on any chain here is an ordinary wallet whose signature doesn't match: invalid.
+        for name, url in SIGNATURE_RPCS().items():
+            try:
+                code = _rpc("eth_getCode", [address, "latest"], url)
+            except Exception as exc:
+                return "unverifiable", f"couldn't reach {name} to see whether this is a smart wallet: {exc}"[:200]
+            if code not in (None, "0x", "0x0"):
+                return "unverifiable", ("a smart wallet's signature is checked only on the network its proof names: "
+                                        "add c= (for example c=eip155:8453) to the record")
+        return "invalid", "signature doesn't match this address and message"
+    url = SIGNATURE_RPCS().get(network)
+    if not url:
+        return "unverifiable", f"no RPC here to check a smart-wallet signature on {network}"
+    try:
+        ok = _erc1271_valid(address, msg_hash, sig, url)
+    except Exception as exc:  # RPC trouble: try again tomorrow rather than call it invalid
+        return "unverifiable", f"couldn't reach {network} to check a smart-wallet signature: {exc}"[:200]
+    if ok:
+        return "contract", ""
     return "invalid", "signature doesn't match this address and message"
 
 
@@ -287,12 +311,17 @@ def parse_file(text, host):
             address = str(item["address"])
             tag = item.get("namespace")
             net = item.get("network")
-            if tag is None and isinstance(net, str) and ":" in net:
-                tag = net.split(":", 1)[0]
+            scope = None
+            if isinstance(net, str) and ":" in net:  # a CAIP-2 network scopes the entry like c= (spec 3.2)
+                m = CAIP2.fullmatch(net)
+                if not m or (tag is not None and tag != m.group(1)):
+                    bad += 1
+                    continue
+                scope, tag = net, (tag if tag is not None else m.group(1))
             if bad_address(address, tag):
                 bad += 1
                 continue
-            out.append((domain, address, item.get("issued"), item.get("signature"), family_of(address, tag)))
+            out.append((domain, address, item.get("issued"), item.get("signature"), family_of(address, tag), scope))
     problem = "" if out else "no addresses listed"
     if bad:
         problem = (problem + "; " if problem else "") + f"{bad} unusable entr{'y' if bad == 1 else 'ies'}"
@@ -349,9 +378,15 @@ def parse_txt(records, domain):
             fields[k.strip().lower()] = v.strip()
         if fields.get("v") == "x402payto1" and fields.get("a"):
             tag = fields["n"].lower() if "n" in fields else None
+            scope = None
+            if "c" in fields:  # c= scopes the proof to one network; its namespace is the family (spec 3.1)
+                m = CAIP2.fullmatch(fields["c"])
+                if not m or (tag is not None and tag != m.group(1)):
+                    continue  # malformed
+                scope, tag = fields["c"], (tag if tag is not None else m.group(1))
             if bad_address(fields["a"], tag):
                 continue  # malformed: decide as if absent (spec 6.2)
-            out.append((domain, fields["a"], fields.get("d"), fields.get("s"), family_of(fields["a"], tag)))
+            out.append((domain, fields["a"], fields.get("d"), fields.get("s"), family_of(fields["a"], tag), scope))
     return out
 
 
@@ -398,8 +433,9 @@ def fetch_file(host, path=WELL_KNOWN):
         return None, str(exc)[:120]
 
 
-def fetch_txt(name):
-    """TXT records for a name, via DNS-over-HTTPS (the standard library has no DNS client)."""
+def fetch_txt(name, with_dnssec=False):
+    """TXT records for a name, via DNS-over-HTTPS (the standard library has no DNS client). with_dnssec: also
+    return validated | insecure | unknown from the resolver's AD bit (spec 6.2)."""
     url = config.DOH_URL + "?" + urllib.parse.urlencode({"name": name, "type": "TXT"})
     req = urllib.request.Request(url, headers={"Accept": "application/dns-json",
                                                "User-Agent": config.USER_AGENT})
@@ -415,6 +451,9 @@ def fetch_txt(name):
     for ans in data.get("Answer") or []:
         if ans.get("type") == 16:
             out.append("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', ans.get("data", ""))) or ans.get("data", ""))
+    if with_dnssec:
+        ad = data.get("AD")
+        return out, ("validated" if ad is True else "insecure" if ad is False else "unknown")
     return out
 
 
@@ -438,10 +477,11 @@ def check_host(host):
     named = parse_manifest(mtext) if mtext else []
     if named:
         notes.append(f"x402 manifest: {len(named)} address(es)")
-        proofs += [("manifest", host, a, None, None, family_of(a)) for a in named]
+        proofs += [("manifest", host, a, None, None, family_of(a), None) for a in named]
+    dnssec = {}
     for name in dns_names(host):
         try:
-            records = fetch_txt(DNS_LABEL + name)
+            records, dnssec[name] = fetch_txt(DNS_LABEL + name, with_dnssec=True)
         except Exception as exc:
             notes.append(f"dns {name}: lookup failed ({str(exc)[:60]})")
             dns_failed = True
@@ -451,10 +491,11 @@ def check_host(host):
             notes.append(f"dns {name}: {len(entries)} record(s)")
             proofs += [("dns",) + e for e in entries]
     checked = []
-    for source, domain, address, issued, signature, family in proofs:
-        signer, detail = check_signature(domain, address, issued, signature)
+    for source, domain, address, issued, signature, family, scope in proofs:
+        signer, detail = check_signature(domain, address, issued, signature, scope)
         checked.append({"source": source, "domain": domain, "address": norm_addr(address),
-                        "issued": issued, "signer": signer, "detail": detail, "family": family})
+                        "issued": issued, "signer": signer, "detail": detail, "family": family, "network": scope,
+                        "dnssec": dnssec.get(domain) if source == "dns" else None})
     if dns_failed:
         notes.append("DNS unchecked: kept the previous result")
         return None, "; ".join(notes)
@@ -466,7 +507,7 @@ def check_host(host):
         notes.append(f"forwarded list: {status}" + (f" ({len(addrs)} addresses)" if addrs else ""))
     for a in addrs:
         checked.append({"source": "forwarded", "domain": host, "address": norm_addr(a), "issued": fw.get("issued"),
-                        "signer": fw.get("signer", "").lower(), "detail": "", "family": family_of(a)})
+                        "signer": fw.get("signer", "").lower(), "detail": "", "family": family_of(a), "network": None})
     return checked, "; ".join(notes)
 
 
@@ -518,14 +559,28 @@ def save(conn, host, proofs, summary, now=None):
     _migrate(conn)
     conn.execute("DELETE FROM payout_proofs WHERE host=?", (host,))
     conn.execute("DELETE FROM payout_forwarded WHERE host=?", (host,))
+    # One row per (source, address): an address scoped to several networks keeps them all (space-separated), and
+    # an unscoped proof of the same address makes the row family-wide (network NULL).
+    scopes = {}
+    for p in proofs:
+        k = (p["source"], p["address"])
+        if k in scopes and scopes[k] is None:
+            continue
+        scopes[k] = None if not p.get("network") else (scopes.get(k) or set()) | {p["network"]}
     for p in proofs:
         if p["source"] == "forwarded":
             conn.execute("INSERT OR REPLACE INTO payout_forwarded VALUES (?,?,?,?)",
                          (host, p["address"], p["signer"], p["issued"]))
             continue
-        conn.execute("INSERT OR REPLACE INTO payout_proofs (host, source, domain, address, issued, signer, detail, family) "
-                     "VALUES (?,?,?,?,?,?,?,?)",
-                     (host, p["source"], p["domain"], p["address"], p["issued"], p["signer"], p["detail"], p.get("family")))
+        scope = scopes.get((p["source"], p["address"]))
+        prev = conn.execute("SELECT signer FROM payout_proofs WHERE host=? AND source=? AND address=?",
+                            (host, p["source"], p["address"])).fetchone()
+        if prev and level_of(p["source"], prev[0]) and not level_of(p["source"], p["signer"]):
+            continue  # keep the stronger of two records for the same address
+        conn.execute("INSERT OR REPLACE INTO payout_proofs (host, source, domain, address, issued, signer, detail, family, "
+                     "network, dnssec) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                     (host, p["source"], p["domain"], p["address"], p["issued"], p["signer"], p["detail"], p.get("family"),
+                      " ".join(sorted(scope)) if scope else None, p.get("dnssec")))
         level = level_of(p["source"], p["signer"])
         if level:
             conn.execute(
@@ -562,6 +617,12 @@ def _migrate(conn):
     if "family" not in cols:  # chain family (spec 3.1 n=), added Dec 2026
         conn.execute("ALTER TABLE payout_proofs ADD COLUMN family TEXT")
         conn.commit()
+    if "network" not in cols:  # network scope (spec 3.1 c=): space-separated CAIP-2 IDs, NULL = family-wide
+        conn.execute("ALTER TABLE payout_proofs ADD COLUMN network TEXT")
+        conn.commit()
+    if "dnssec" not in cols:  # validated | insecure | unknown for a DNS proof's answer (spec 6.2)
+        conn.execute("ALTER TABLE payout_proofs ADD COLUMN dnssec TEXT")
+        conn.commit()
 
 
 def families(conn):
@@ -571,6 +632,24 @@ def families(conn):
     out = {}
     for host, address, family in conn.execute("SELECT host, address, family FROM payout_proofs"):
         out.setdefault(host, {})[address] = family or family_of(address)
+    return out
+
+
+def scopes(conn):
+    """{host: {address: set of CAIP-2 networks}} for proofs scoped with c= (spec 3.1); an address missing here is
+    family-wide. DNS decides when it exists, so a DNS row's scope wins over a file row's."""
+    _migrate(conn)
+    out, dns = {}, set()
+    for host, source, address, network in conn.execute(
+            "SELECT host, source, address, network FROM payout_proofs ORDER BY source = 'dns'"):
+        if source == "dns":
+            dns.add((host, address))
+        elif (host, address) in dns:
+            continue
+        if network:
+            out.setdefault(host, {})[address] = set(network.split())
+        else:
+            out.setdefault(host, {}).pop(address, None)
     return out
 
 
@@ -705,21 +784,23 @@ def decide(host, dns=(), file=None, pay_to=None, network=None):
             malformed = True
     own = [("dns",) + e for e in dns_entries] if dns_entries else [("site",) + e for e in file_entries]
     proven = []
-    for source, domain, address, issued, signature, family in own:
-        signer, _ = check_signature(domain, address, issued, signature)
+    for source, domain, address, issued, signature, family, scope in own:
+        signer, _ = check_signature(domain, address, issued, signature, scope)
         level = level_of(source, signer)
-        proven.append({"address": address, "family": family, "level": level, "source": source})
+        proven.append({"address": address, "family": family, "level": level, "source": source,
+                       "scope": {scope} if scope else None})
     fw = file.get("forwarded") if isinstance(file, dict) and str(file.get("domain") or "").lower() == host else None
     status, addrs = check_forwarded(host, fw, [p["address"] for p in proven if p["level"]])
     same = lambda a, b: a.lower() == b.lower() if EVM.fullmatch(a or "") and EVM.fullmatch(b or "") else a == b
     base = {"forwarded_list": status, "history": "none"}
-    mine = next((p for p in proven if same(p["address"], pay_to)), None)
+    # Only proofs that count for this quote's network (spec 3.1 c=): a scoped proof is as if not published elsewhere.
+    mine = next((p for p in proven if same(p["address"], pay_to) and applies(p["scope"], network)), None)
     if mine:
         return {"outcome": "verified", "level": mine["level"] or mine["source"], **base}
     if any(same(a, pay_to) for a in addrs):
         return {"outcome": "forwarded", **base}
     fam = quote_family(pay_to, network)
-    in_family = [p for p in proven if fam is None or p["family"] is None or p["family"] == fam]
+    in_family = [p for p in proven if applies(p["scope"], network) and (fam is None or p["family"] is None or p["family"] == fam)]
     if not in_family:
         return {"outcome": "malformed" if malformed and not proven else "absent", **base}
     return {"outcome": "mismatch", **base}

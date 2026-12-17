@@ -26,8 +26,8 @@ async function failures(decide) {
   return failed;
 }
 
-test("vector file: 24 cases, test keys match their addresses", async () => {
-  assert.equal(doc.cases.length, 24);
+test("vector file: 36 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 36);
   const { privateKeyToAccount } = await import("viem/accounts");
   for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
 });
@@ -43,7 +43,8 @@ for (const c of doc.cases) {
 
 const SABOTAGE = {
   // Every proof counts toward a mismatch, whatever its family (the rule before n=).
-  "no-family-rule": [["const inFamily = own.filter((p) => fam === null || p.family === null || p.family === fam);", "const inFamily = own;"],
+  "no-family-rule": [["const inFamily = own.filter((p) => appliesTo(p, network) && (fam === null || p.family === null || p.family === fam));",
+    "const inFamily = own.filter((p) => appliesTo(p, network));"],
     ["algorand-quote-evm-only-proofs", "evm-quote-without-network"]],
   // A host-wide relay pass: any address outside the host's set reads forwarded once a valid list exists.
   "host-wide-relay": [['  return { outcome: "mismatch", ...H };\n}',
@@ -74,6 +75,17 @@ const SABOTAGE = {
     "await checkForwarded(h, fileOk ? file.forwarded : null, [...own, ...fileProofs].map((p) => p.address), verify);"],
     ["forwarded-signer-only-in-file"]],
 };
+
+// Network scope (3.1 c=, 6.2): a scoped proof counts everywhere, as if c= weren't there.
+SABOTAGE["no-network-scope"] = [["export const appliesTo = (proof, network) => !proof.network || proof.network === (network || null);",
+  "export const appliesTo = () => true;"],
+  ["scoped-other-network", "scoped-quote-without-network", "scoped-swapped-other-network", "file-network-scoped-other"]];
+// The signed message leaves out the Network line (spec 4).
+SABOTAGE["message-without-network"] = [['(network ? `Network: ${network}\\n` : "")', '""'],
+  ["scoped-own-network", "scoped-signed-without-network-line", "file-network-scoped-own"]];
+// c= that disagrees with n= or isn't CAIP-2 is read as unscoped instead of malformed.
+SABOTAGE["lenient-scope"] = [["if (!m || (n !== null && n !== m[1])) return { malformed: true };", "if (!m || (n !== null && n !== m[1])) { f.c = undefined; } else"],
+  ["scope-family-disagrees", "scope-not-caip2"]];
 
 const src = readFileSync(new URL("../proofs.js", import.meta.url), "utf8");
 for (const [mode, [[from, to], expect]] of Object.entries(SABOTAGE)) {

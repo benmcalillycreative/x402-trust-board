@@ -1,5 +1,5 @@
-// Builds docs/payout-proof-vectors.json: shared cases for spec sections 3.1 (n=), 3.2 (forwarded list),
-// 4.4 and 6.2 (chain family, forwarded). Signatures come from fixed test keys whose seeds are public on purpose.
+// Builds docs/payout-proof-vectors.json: shared cases for spec sections 3.1 (n=, c=), 3.2 (forwarded list, entry
+// network), 4 and 4.4 (signed messages) and 6.2 (chain family, network scope, forwarded). Signatures come from fixed test keys whose seeds are public on purpose.
 // Run: node test/make-payout-vectors.mjs (from packages/x402-trust-guard)
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -18,7 +18,9 @@ const ALGO_SELLER = "6IXPRMSYQBZSP2KIPH6BQ7MP4XN7VP6MWGHCLLF52K5R4IYCPA74TU2MTI"
 const ALGO_OTHER = "LCRDY3LYAANTVS3XRHEHWHGXRTRRTPFP2FRWPFPCJ5WJHHZTHXQTLXXXXQ";
 const SOL_SELLER = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru";
 
-const sign = (a, domain) => a.account.signMessage({ message: message(domain, addr(a), ISSUED) });
+const sign = (a, domain, net = null) => a.account.signMessage({ message: message(domain, addr(a), ISSUED, net) });
+const OPT = "eip155:10";
+const scoped = async (a, domain, net, sigNet = net) => `v=x402payto1; a=${addr(a)}; c=${net}; d=${ISSUED}; s=${await sign(a, domain, sigNet)}`;
 const record = async (a, domain, extra = "") => `v=x402payto1; a=${addr(a)}; d=${ISSUED}; s=${await sign(a, domain)}${extra}`;
 const fwd = async (signer, domain, addresses, issued = ISSUED) =>
   ({ addresses, issued, signer: addr(signer), signature: await signer.account.signMessage({ message: forwardedMessage(domain, issued, addresses) }) });
@@ -64,6 +66,46 @@ add("eip155-tag-on-non-0x", "n=eip155 on an address that isn't 0x is malformed; 
   { outcome: "malformed", forwarded_list: "none" });
 add("bad-namespace-tag", "n= that isn't a CAIP-2 namespace is malformed.",
   { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; n=Not A Namespace`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+
+// ---- network scope: c= and a file entry's network (3.1, 3.2, 4, 6.2)
+add("scoped-own-network", "A proof scoped with c= to Base, signed over the message with its Network line, proves the address on Base.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [await scoped(SELLER, S, BASE)], file: null },
+  { outcome: "verified", level: "dns_signed", forwarded_list: "none" });
+add("scoped-other-network", "The same Base-scoped proof, and the quote moves the seller's own address to another EVM chain: as if no proof were published there, so absent, not verified.",
+  { host: S, quote: { payTo: addr(SELLER), network: OPT }, dns: [await scoped(SELLER, S, BASE)], file: null },
+  { outcome: "absent", forwarded_list: "none" });
+add("scoped-quote-without-network", "A scoped proof can't apply to a quote that names no network.",
+  { host: S, quote: { payTo: addr(SELLER), network: null }, dns: [await scoped(SELLER, S, BASE)], file: null },
+  { outcome: "absent", forwarded_list: "none" });
+add("scoped-swapped-same-network", "On the proof's own network, an address it doesn't list is a mismatch.",
+  { host: S, quote: { payTo: addr(THIEF), network: BASE }, dns: [await scoped(SELLER, S, BASE)], file: null },
+  { outcome: "mismatch", forwarded_list: "none" });
+add("scoped-swapped-other-network", "On another network, the scoped proof doesn't count toward a mismatch either.",
+  { host: S, quote: { payTo: addr(THIEF), network: OPT }, dns: [await scoped(SELLER, S, BASE)], file: null },
+  { outcome: "absent", forwarded_list: "none" });
+add("scoped-beside-unscoped", "An unscoped proof still counts across the family, so a swapped address on another chain is a mismatch.",
+  { host: S, quote: { payTo: addr(THIEF), network: OPT }, dns: [await scoped(SELLER, S, BASE), await record(RELAY, S)], file: null },
+  { outcome: "mismatch", forwarded_list: "none" });
+add("scoped-signed-without-network-line", "c= is set but the signature is over the message without its Network line: the signature doesn't verify, so the proof stands unsigned.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [await scoped(SELLER, S, BASE, null)], file: null },
+  { outcome: "verified", level: "dns", forwarded_list: "none" });
+add("scope-family-disagrees", "n= names a different family from c=: malformed.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; n=solana; c=${BASE}`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+add("scope-not-caip2", "c= that isn't a CAIP-2 chain ID is malformed.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; c=base`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+const scopedFile = async (net) => ({ version: 1, domain: S, payTo: [{ address: addr(SELLER), network: net, issued: ISSUED, signature: await sign(SELLER, S, net) }] });
+add("file-network-scoped-own", "A file entry's CAIP-2 network scopes it like c=, and its signature covers the Network line.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [], file: await scopedFile(BASE) },
+  { outcome: "verified", level: "site_signed", forwarded_list: "none" });
+add("file-network-scoped-other", "The same file entry, quoted on another network: absent.",
+  { host: S, quote: { payTo: addr(SELLER), network: OPT }, dns: [], file: await scopedFile(BASE) },
+  { outcome: "absent", forwarded_list: "none" });
+add("file-namespace-disagrees-network", "An entry whose namespace disagrees with its network is malformed.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [],
+    file: { version: 1, domain: S, payTo: [{ address: addr(SELLER), namespace: "solana", network: BASE }] } },
   { outcome: "malformed", forwarded_list: "none" });
 
 // ---- forwarded list (3.2, 4.4, 6.2)
@@ -121,8 +163,8 @@ add("forwarded-list-duplicate-address", "Duplicates are collapsed, not an error:
 
 const out = {
   name: "x402 payout proof vectors",
-  version: "1.1.0",
-  spec: "docs/payout-proof-spec.md, sections 3.1 (n=), 3.2 (forwarded), 4.4 and 6.2 (chain family, forwarded)",
+  version: "1.2.0",
+  spec: "docs/payout-proof-spec.md, sections 3.1 (n=, c=), 3.2 (forwarded, entry network), 4 and 4.4, and 6.2 (chain family, network scope, forwarded)",
   notes: "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host " +
     "([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; " +
     "a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",

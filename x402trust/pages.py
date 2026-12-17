@@ -416,8 +416,12 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             "best_level": level,
             # family: the proof's chain family (spec 3.1 n=), null for an untagged non-EVM proof. Only proofs in a
             # quote's family can contradict it (spec 6.2).
+            # network: set when the proof is scoped to one network (spec 3.1 c=): it counts only for quotes there.
+            # An address scoped to several networks appears once per network.
             "proofs": [{"address": p["address"], "level": p["level"],
-                        **({"family": p["family"]} if p.get("family") else {})} for p in proofs],
+                        **({"family": p["family"]} if p.get("family") else {}),
+                        **({"network": n} if n else {})}
+                       for p in proofs for n in (sorted(p["networks"]) if p.get("networks") else [None])],
             # When the board last read this seller's DNS record and payout file (at most daily). Clients that
             # want fresher than that read DNS themselves, as x402-trust-guard does by default.
             "checked_at": checked_at,
@@ -812,10 +816,12 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     checked = dict(conn.execute("SELECT host, checked_at FROM payout_checks").fetchall())
     holding = payout.held(conn)
     fams = payout.families(conn)
+    nets = payout.scopes(conn)
     fwd = payout.forwarded(conn)
     proofs = defaultdict(list)
     for host, address, lv in ((h, a, l) for h, m in levels.items() for a, l in m.items()):
-        proofs[host].append({"address": address, "level": lv, "family": fams.get(host, {}).get(address)})
+        proofs[host].append({"address": address, "level": lv, "family": fams.get(host, {}).get(address),
+                             "networks": nets.get(host, {}).get(address)})
     all_notes = notes.load()
     chain = {h["host"]: h for h in (onchain_hosts or [])}
     (outdir / "seller").mkdir(parents=True, exist_ok=True)

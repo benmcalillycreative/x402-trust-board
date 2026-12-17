@@ -60,8 +60,10 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
   if (!payTo) return null;
   const all = seller?.payout?.proofs || [];
   // DNS decides when it exists: a hijacked web server can rewrite its own proof file, not the DNS.
-  const proofs = all.some((p) => String(p.level || "").startsWith("dns"))
+  const deciding = all.some((p) => String(p.level || "").startsWith("dns"))
     ? all.filter((p) => String(p.level || "").startsWith("dns")) : all;
+  // A proof scoped to one network (spec 3.1 c=) is as if not published for a quote on any other network.
+  const proofs = deciding.filter((p) => !p.network || p.network === (network || null));
   const proof = proofs.find((p) => norm(p.address) === norm(payTo));
   // Listed in the seller's proof but still inside the hold (section 7): bound to the domain, not contradicted.
   // The hold, not a mismatch, is what stops the payment (spec 6.2).
@@ -106,6 +108,7 @@ export function payoutSummary(payout) {
     proven_addresses: proofs.length,
     levels: [...new Set(proofs.map((p) => p.level).filter(Boolean))],
     families: [...new Set(proofs.map((p) => p.family).filter(Boolean))],
+    networks: [...new Set(proofs.map((p) => p.network).filter(Boolean))],
     held_addresses: (payout.held || []).length,
     forwarded_addresses: (payout.forwarded || []).length,
   };
