@@ -436,7 +436,8 @@ body {{ margin:0; background:var(--bg); color:var(--ink);
 main {{ max-width:1100px; margin:0 auto; padding:28px 16px 60px; }}
 h1 {{ font-size:26px; margin:0 0 4px; letter-spacing:-.01em; }}
 .sub {{ color:var(--muted); margin:0 0 22px; font-size:14px; }}
-.pitch {{ font-size:19px; font-weight:600; margin:2px 0 14px; letter-spacing:-.005em; }}
+.pitch {{ font-size:19px; font-weight:600; margin:2px 0 4px; letter-spacing:-.005em; }}
+.pitch2 {{ font-size:14.5px; margin:0 0 14px; max-width:760px; }}
 .start {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:10px; margin:0 0 18px; }}
 .way {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; min-width:0; }}
 .way b {{ display:block; font-size:14px; margin-bottom:2px; }}
@@ -499,10 +500,11 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 <body><main>
 <h1>Settle Watch</h1>
 <p class="pitch">Check an x402 seller before your agent pays it.</p>
+<p class="pitch2">Built on payout proofs: sellers publish their payout wallet in their own DNS, so a hijacked server can't send your agent's payment somewhere else. Plus weeks of history on every listing.</p>
 <div class="start">
   <div class="way"><b>In Claude, Cursor or any MCP client</b><span>Add the connector, free, no key:</span><code>https://api.settlewatch.com/mcp</code></div>
   <div class="way"><b>In your agent's code</b><span><code>npm install x402-trust-guard</code>, then one line on your x402 client. It stops the payment when the seller looks unsafe:</span><code>withTrustGuard(client);</code></div>
-  <p class="more"><a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">Guard docs</a> · <a href="method.html">What it checks, and what it can't</a> · <a href="verify.html">Sellers: prove your payout wallet</a></p>
+  <p class="more"><a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">Guard docs</a> · <a href="method.html">What it checks, and what it can't</a> · <a href="verify.html">Sellers: prove your payout wallet</a><br>Guides: <a href="verify-x402-seller.html">verify a seller before paying</a> · <a href="x402-payout-proof.html">what a payout proof is</a> · <a href="x402-payment-security.html">security checklist</a></p>
 </div>
 <p class="sub">An agent paying for an API can check what's true right this second. What it can't know is history: it sees a seller for one second, so it can't tell that the payout wallet changed this week, that the endpoint has been failing for days, or that the price no longer matches the listing. Settle Watch keeps that history for every listing in the x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 services in 402 Index, checking each one without paying, and answers one question before an agent pays: given everything seen so far, is this safe? It never holds or moves the payment. And the part about the wallet, you can confirm without trusting Settle Watch at all, because a seller's payout proof lives in the seller's own DNS.</p>
 <p class="muted">{crawl_line}</p>

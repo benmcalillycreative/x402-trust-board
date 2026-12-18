@@ -2,6 +2,9 @@
 
 Check an x402 seller before your agent pays it. One line on top of `@x402/fetch`.
 
+Built on payout proofs: sellers publish their payout wallet in their own DNS (`_x402-payto`), so a hijacked
+server can't send your agent's payment somewhere else. [What a payout proof is](https://settlewatch.com/x402-payout-proof.html).
+
 ```js
 import { wrapFetchWithPayment, x402Client } from "@x402/fetch";
 import { ExactEvmScheme } from "@x402/evm/exact/client";

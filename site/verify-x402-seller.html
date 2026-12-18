@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How to verify an x402 seller before your agent pays</title>
+<meta name="description" content="What an AI agent should check before signing an x402 payment: the price, the payTo address, the network, the seller&#x27;s uptime, and what to do when the check can&#x27;t run.">
+<link rel="canonical" href="https://settlewatch.com/verify-x402-seller.html">
+<meta property="og:site_name" content="Settle Watch"><meta property="og:type" content="article">
+<meta property="og:title" content="How to verify an x402 seller before your agent pays"><meta property="og:description" content="What an AI agent should check before signing an x402 payment: the price, the payTo address, the network, the seller&#x27;s uptime, and what to do when the check can&#x27;t run.">
+<meta property="og:url" content="https://settlewatch.com/verify-x402-seller.html"><meta property="og:image" content="https://settlewatch.com/og.png">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://settlewatch.com/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "How to verify an x402 seller before your agent pays", "description": "What an AI agent should check before signing an x402 payment: the price, the payTo address, the network, the seller's uptime, and what to do when the check can't run.", "url": "https://settlewatch.com/verify-x402-seller.html", "author": {"@type": "Person", "name": "Ben McAlilly"}, "publisher": {"@type": "Organization", "name": "Settle Watch", "url": "https://settlewatch.com/"}, "dateModified": "2026-12-17"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What should an agent check before paying an x402 endpoint?", "acceptedAnswer": {"@type": "Answer", "text": "Compare every field of the 402 (price, payTo, network, asset, host) with what it meant to buy, check that the payTo belongs to the seller (for example against the seller's DNS payout proof), check the seller's recent uptime and price history, and decide in advance what to do when the check can't run."}}, {"@type": "Question", "name": "How can an agent tell if an x402 payTo address belongs to the seller?", "acceptedAnswer": {"@type": "Answer", "text": "If the seller publishes a payout proof, a TXT record at _x402-payto.<domain> signed by the payout wallet, the agent can check that the quoted payTo is listed there. A hijacked web server can change the 402 response but not the seller's DNS. Without a proof, history of the address and an outside monitor are the next best signals."}}]}</script>
+<style>:root{--bg:#f7f6f2;--panel:#fff;--ink:#1b1b18;--muted:#6b6a63;--line:#e4e2da;--accent:#1f5f4a;--code:#f1efe8;--warnbg:#fbf0d9;--warn:#8a5a00}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141412;--panel:#1c1c19;--ink:#ecebe5;--muted:#9d9b92;--line:#2e2d29;--accent:#6cc2a1;--code:#23231f;--warnbg:#3a2f17;--warn:#f0c46a}}
+:root[data-theme="dark"]{--bg:#141412;--panel:#1c1c19;--ink:#ecebe5;--muted:#9d9b92;--line:#2e2d29;--accent:#6cc2a1;--code:#23231f;--warnbg:#3a2f17;--warn:#f0c46a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 16px 64px}a{color:var(--accent)}
+h1{font-size:28px;line-height:1.25;margin:0 0 8px;letter-spacing:-.01em}h2{font-size:20px;margin:36px 0 8px}h3{font-size:16px;margin:22px 0 6px}
+.sub{color:var(--muted);margin:0 0 24px;font-size:16px}.back{font-size:14px;display:inline-block;margin-bottom:16px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:1px 4px;border-radius:4px}pre code{background:none;padding:0;font-size:13px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:16px 0}
+.warn{background:var(--warnbg);border-color:transparent}.warn b{color:var(--warn)}
+ol,ul{padding-left:22px}li{margin:6px 0}table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0}
+td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.wrap{overflow-x:auto}.muted{color:var(--muted)}.more{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);font-size:15px}</style></head>
+<body><main>
+<a class="back" href="./">← Settle Watch</a>
+<h1>How to verify an x402 seller before your agent pays</h1>
+<p class="sub">An x402 seller answers with HTTP 402 and a payment request. Your agent signs it, and the money moves. Here is what to check in between, in the order that catches the most.</p>
+
+<h2>What the 402 tells you</h2>
+<p>The seller's 402 response lists what it accepts. Each entry names the <code>network</code> (for example <code>eip155:8453</code>, Base),
+the <code>asset</code> (usually USDC), the <code>amount</code> in base units, the <code>payTo</code> address the money goes to, and the
+<code>resource</code> being sold. The agent signs a payment for exactly those values. Everything below is about deciding whether to sign.</p>
+<div class="box warn"><b>The one that matters most:</b> <code>payTo</code>. Price, network and uptime problems cost you a few cents or a failed call.
+A wrong <code>payTo</code> sends the money to someone else, and a signed USDC transfer can't be taken back.</div>
+
+<h2>1. Compare every field with what you meant to buy</h2>
+<p>Before signing, check the quote against the plan, not just the amount:</p>
+<ul>
+<li><b>Price:</b> the amount is what the listing says, or within the range you allow.</li>
+<li><b>Payee:</b> the <code>payTo</code> is an address you have reason to trust for this seller (see step 2).</li>
+<li><b>Network and asset:</b> the ones you expect. A switch to another chain is a reason to stop.</li>
+<li><b>Host:</b> the request went to the host you meant to call, not a look-alike or a redirect.</li>
+<li><b>Budget:</b> this payment fits the per-call and per-day limits you set.</li>
+</ul>
+<p>Security research on x402 agents found that checking every field against a fixed plan, rather than only the amount, stops whole classes of
+attacks in which a seller nudges an agent into paying more or paying someone else.</p>
+
+<h2>2. Check that the payTo belongs to the seller</h2>
+<p>A hijacked server, a compromised CDN or a malicious middleman can return a 402 that names a different wallet. The response
+looks normal; only the address changed. Three ways to catch it:</p>
+<ol>
+<li><b>The seller's payout proof.</b> A seller can publish its payout wallet in its own DNS, in a TXT record at
+<code>_x402-payto.&lt;domain&gt;</code>, signed by the wallet. A hacked web server can change the 402; it can't change the seller's DNS.
+If the seller publishes a proof and the quoted <code>payTo</code> isn't in it, don't pay. <a href="x402-payout-proof.html">How payout proofs work</a>.</li>
+<li><b>History.</b> If you have paid this seller before, a new <code>payTo</code> is worth a second look, especially on a routine payment.
+Watch the other way round too: a seller that just added a new wallet may be changing it honestly, or may have been taken over.</li>
+<li><b>An outside record.</b> A monitor that has watched the seller for weeks can tell you whether this address is the one it has
+always used, or one that appeared yesterday.</li>
+</ol>
+<div class="box warn"><b>Compare the whole address.</b> Look-alike addresses share the first and last few characters with the real one, which is
+all a shortened display like <code>0x7a3f…c41e</code> shows. Compare all 40 hex digits. And never take a payee address from
+transaction history: that is exactly where look-alikes are planted.</div>
+
+<h2>3. Check that the seller is up and honest about its terms</h2>
+<ul>
+<li>Does it answer reliably, or has it been failing for days?</li>
+<li>Does the price in its 402 match its catalog listing? A large gap can be a stale listing, or a seller charging more than it advertises.</li>
+<li>Does it ask for the same <code>payTo</code> it lists in the catalog?</li>
+</ul>
+<p>A single request shows you one moment. These questions need history, which is what a monitor keeps.</p>
+
+<h2>4. Decide what happens when you can't check</h2>
+<p>Write the rule down before you need it. If the check can't run (a timeout, a DNS failure), do you pay, pay small amounts only, or ask a
+person? A sensible default: never block on an outage alone, never pay through a contradiction (a <code>payTo</code> the seller's own proof doesn't list),
+and send larger first-time payments to a person.</p>
+
+<h2>Doing it in code</h2>
+<p>With the x402 fetch client, the check runs right before the payment is signed. One way, using the open-source
+<a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">x402-trust-guard</a>:</p>
+<pre><code>npm install x402-trust-guard
+
+import { withTrustGuard } from "x402-trust-guard";
+withTrustGuard(client);   // client is your x402Client
+// It reads the seller's DNS payout proof and its history, and throws instead of paying when the payee looks wrong.</code></pre>
+<p>From an AI assistant instead of code, add the free Settle Watch MCP connector, <code>https://api.settlewatch.com/mcp</code>, and ask
+it to call <code>check_payment</code> with the URL and the <code>payTo</code> before paying.</p>
+
+<h2>What a check can't tell you</h2>
+<p>None of this proves the seller delivers what it sells. A monitor that never pays can see whether an endpoint answers and what it asks for,
+not whether the content after payment is any good. Keep per-call limits small for sellers you haven't used before.</p>
+<div class="more"><b>Guides:</b> <a href="verify-x402-seller.html">Verify an x402 seller before paying</a> ·
+<a href="x402-payout-proof.html">What is an x402 payout proof?</a> ·
+<a href="x402-payment-security.html">x402 payment security checklist</a><br>
+<span class="muted">Settle Watch checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and
+402 Index without paying. <a href="method.html">Method and limits</a>.</span></div>
+</main></body></html>

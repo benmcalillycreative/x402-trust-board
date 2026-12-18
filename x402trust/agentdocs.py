@@ -69,7 +69,12 @@ def llms_txt(sellers=None, updated=None):
 - [scores.json]({BOARD}scores.json): every endpoint's grade, uptime, price checks and flags.
 - [payouts.json]({BOARD}payouts.json): payout addresses each seller has proven (DNS or site, signed by the wallet).
 - [onchain.json]({BOARD}onchain.json): settled payments per seller (real buyers vs. its own wallets).
-- [stats.json]({BOARD}stats.json): how much the check service itself is used.
+
+## Guides
+
+- [How to verify an x402 seller before your agent pays]({BOARD}verify-x402-seller.html)
+- [What is an x402 payout proof?]({BOARD}x402-payout-proof.html)
+- [x402 payment security checklist]({BOARD}x402-payment-security.html)
 
 ## How it works
 
@@ -177,7 +182,8 @@ def sitemap_xml(slugs, updated=None):
     day = (updated or "")[:10]
     lastmod = f"<lastmod>{day}</lastmod>" if day else ""
     pages = ["", "sellers.html", "categories.html", "proofs.html", "method.html", "privacy.html", "verify.html", "listing.html",
-             "pro.html", "llms.txt", "sellers.md"]
+             "pro.html", "llms.txt", "sellers.md", "platforms.html", "proven-share.html",
+             "verify-x402-seller.html", "x402-payout-proof.html", "x402-payment-security.html"]
     urls = [BOARD + p for p in pages]
     for s in sorted(slugs):
         urls += [f"{BOARD}seller/{s}.html", f"{BOARD}seller/{s}.md"]

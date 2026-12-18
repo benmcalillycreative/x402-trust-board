@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x402 payment security checklist</title>
+<meta name="description" content="A checklist for building AI agents that pay x402 APIs safely: verify the payee, compare whole addresses, set limits, avoid double payment, and what sellers should do.">
+<link rel="canonical" href="https://settlewatch.com/x402-payment-security.html">
+<meta property="og:site_name" content="Settle Watch"><meta property="og:type" content="article">
+<meta property="og:title" content="x402 payment security checklist"><meta property="og:description" content="A checklist for building AI agents that pay x402 APIs safely: verify the payee, compare whole addresses, set limits, avoid double payment, and what sellers should do.">
+<meta property="og:url" content="https://settlewatch.com/x402-payment-security.html"><meta property="og:image" content="https://settlewatch.com/og.png">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://settlewatch.com/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "x402 payment security checklist", "description": "A checklist for building AI agents that pay x402 APIs safely: verify the payee, compare whole addresses, set limits, avoid double payment, and what sellers should do.", "url": "https://settlewatch.com/x402-payment-security.html", "author": {"@type": "Person", "name": "Ben McAlilly"}, "publisher": {"@type": "Organization", "name": "Settle Watch", "url": "https://settlewatch.com/"}, "dateModified": "2026-12-17"}</script>
+<style>:root{--bg:#f7f6f2;--panel:#fff;--ink:#1b1b18;--muted:#6b6a63;--line:#e4e2da;--accent:#1f5f4a;--code:#f1efe8;--warnbg:#fbf0d9;--warn:#8a5a00}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141412;--panel:#1c1c19;--ink:#ecebe5;--muted:#9d9b92;--line:#2e2d29;--accent:#6cc2a1;--code:#23231f;--warnbg:#3a2f17;--warn:#f0c46a}}
+:root[data-theme="dark"]{--bg:#141412;--panel:#1c1c19;--ink:#ecebe5;--muted:#9d9b92;--line:#2e2d29;--accent:#6cc2a1;--code:#23231f;--warnbg:#3a2f17;--warn:#f0c46a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 16px 64px}a{color:var(--accent)}
+h1{font-size:28px;line-height:1.25;margin:0 0 8px;letter-spacing:-.01em}h2{font-size:20px;margin:36px 0 8px}h3{font-size:16px;margin:22px 0 6px}
+.sub{color:var(--muted);margin:0 0 24px;font-size:16px}.back{font-size:14px;display:inline-block;margin-bottom:16px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:1px 4px;border-radius:4px}pre code{background:none;padding:0;font-size:13px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:16px 0}
+.warn{background:var(--warnbg);border-color:transparent}.warn b{color:var(--warn)}
+ol,ul{padding-left:22px}li{margin:6px 0}table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0}
+td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.wrap{overflow-x:auto}.muted{color:var(--muted)}.more{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);font-size:15px}</style></head>
+<body><main>
+<a class="back" href="./">← Settle Watch</a>
+<h1>x402 payment security checklist</h1>
+<p class="sub">For anyone building an agent that pays x402 APIs. Each item names the risk, then what to do about it. Most take one line of policy.</p>
+
+<h2>Before signing</h2>
+<ul>
+<li><b>Lock the plan.</b> Decide what the agent is allowed to buy (host, resource, price range) before it starts, and refuse purchases outside it. Instructions inside a seller's response must never add a purchase.</li>
+<li><b>Check every field of the 402,</b> not just the amount: price, <code>payTo</code>, network, asset and host.</li>
+<li><b>Verify the payee.</b> If the seller publishes a <a href="x402-payout-proof.html">payout proof</a>, the <code>payTo</code> must be in it. A mismatch means stop and ask a person.</li>
+<li><b>Compare whole addresses.</b> All 40 hex digits. Look-alike addresses match the first and last characters on purpose.</li>
+<li><b>Never take an address from transaction history.</b> That's where look-alikes are planted; take it from the live 402 and check it.</li>
+<li><b>Treat a brand-new payee carefully.</b> A wallet the seller added in the last few days, or one your agent has never paid, deserves a smaller limit or a person's OK.</li>
+<li><b>Set limits.</b> A maximum per call and per day, so a mistake costs cents, not dollars.</li>
+</ul>
+
+<h2>When something fails</h2>
+<ul>
+<li><b>Don't pay twice on a retry.</b> If a request times out after signing, resend the same signed payment rather than signing a new one, so it can only settle once.</li>
+<li><b>Write down the failure policy.</b> When your checks can't run (DNS timeout, a monitor offline), decide in advance whether to pay, pay small, or ask. Never let an outage turn into "pay anything".</li>
+<li><b>Keep a record.</b> Log what was checked and what was paid, with the quote. When something goes wrong later, you need to show what the endpoint asked for at the time.</li>
+</ul>
+
+<h2>After paying</h2>
+<ul>
+<li><b>Screen the response.</b> Paid content can contain instructions aimed at your agent. Treat it as data, never as a command.</li>
+<li><b>Watch delivery.</b> Payment settling doesn't mean you got what you paid for. Track sellers that take payment and return nothing.</li>
+</ul>
+
+<h2>If you sell</h2>
+<ul>
+<li><b>Publish a payout proof</b> so buyers can tell your wallet from an attacker's. <a href="verify.html">About ten minutes, free</a>.</li>
+<li><b>Accept each payment once.</b> A replayed signed payment shouldn't unlock your content five times.</li>
+<li><b>Tie each payment to one item.</b> One payment shouldn't unlock a second product.</li>
+<li><b>Don't serve paid content for free</b> through a cache, a second route or before settlement.</li>
+<li><b>Change wallets in order:</b> add the new one to your proof first, then switch <code>payTo</code>.</li>
+</ul>
+
+<p class="muted">Several of these come from public security research on x402 agents, including Ishween Kaur's six-attacks talk and write-up.
+Settle Watch's open-source <a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">x402-trust-guard</a>
+handles the buyer-side items in one line on an x402 client.</p>
+<div class="more"><b>Guides:</b> <a href="verify-x402-seller.html">Verify an x402 seller before paying</a> ·
+<a href="x402-payout-proof.html">What is an x402 payout proof?</a> ·
+<a href="x402-payment-security.html">x402 payment security checklist</a><br>
+<span class="muted">Settle Watch checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and
+402 Index without paying. <a href="method.html">Method and limits</a>.</span></div>
+</main></body></html>

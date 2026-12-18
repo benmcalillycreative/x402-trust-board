@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What is an x402 payout proof?</title>
+<meta name="description" content="A payout proof lets an x402 seller publish its payout wallet in its own DNS, so agents can check the payTo before paying and a hijacked server can&#x27;t redirect payments.">
+<link rel="canonical" href="https://settlewatch.com/x402-payout-proof.html">
+<meta property="og:site_name" content="Settle Watch"><meta property="og:type" content="article">
+<meta property="og:title" content="What is an x402 payout proof?"><meta property="og:description" content="A payout proof lets an x402 seller publish its payout wallet in its own DNS, so agents can check the payTo before paying and a hijacked server can&#x27;t redirect payments.">
+<meta property="og:url" content="https://settlewatch.com/x402-payout-proof.html"><meta property="og:image" content="https://settlewatch.com/og.png">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://settlewatch.com/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "TechArticle", "headline": "What is an x402 payout proof?", "description": "A payout proof lets an x402 seller publish its payout wallet in its own DNS, so agents can check the payTo before paying and a hijacked server can't redirect payments.", "url": "https://settlewatch.com/x402-payout-proof.html", "author": {"@type": "Person", "name": "Ben McAlilly"}, "publisher": {"@type": "Organization", "name": "Settle Watch", "url": "https://settlewatch.com/"}, "dateModified": "2026-12-17"}</script><script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "What is an x402 payout proof?", "acceptedAnswer": {"@type": "Answer", "text": "A DNS TXT record at _x402-payto.<domain>, optionally signed by the payout wallet, that lists the wallet a seller gets paid at. Agents check the payTo in a 402 response against it, so a hijacked server can't silently redirect payments."}}, {"@type": "Question", "name": "What happens if the payTo isn't in the seller's payout proof?", "acceptedAnswer": {"@type": "Answer", "text": "That's a payout mismatch. The client should not pay without explicit confirmation from a person, and monitors should flag the listing."}}]}</script>
+<style>:root{--bg:#f7f6f2;--panel:#fff;--ink:#1b1b18;--muted:#6b6a63;--line:#e4e2da;--accent:#1f5f4a;--code:#f1efe8;--warnbg:#fbf0d9;--warn:#8a5a00}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#141412;--panel:#1c1c19;--ink:#ecebe5;--muted:#9d9b92;--line:#2e2d29;--accent:#6cc2a1;--code:#23231f;--warnbg:#3a2f17;--warn:#f0c46a}}
+:root[data-theme="dark"]{--bg:#141412;--panel:#1c1c19;--ink:#ecebe5;--muted:#9d9b92;--line:#2e2d29;--accent:#6cc2a1;--code:#23231f;--warnbg:#3a2f17;--warn:#f0c46a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 16px 64px}a{color:var(--accent)}
+h1{font-size:28px;line-height:1.25;margin:0 0 8px;letter-spacing:-.01em}h2{font-size:20px;margin:36px 0 8px}h3{font-size:16px;margin:22px 0 6px}
+.sub{color:var(--muted);margin:0 0 24px;font-size:16px}.back{font-size:14px;display:inline-block;margin-bottom:16px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:12px 14px;overflow-x:auto;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0}
+code{font:14px ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:1px 4px;border-radius:4px}pre code{background:none;padding:0;font-size:13px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:16px 0}
+.warn{background:var(--warnbg);border-color:transparent}.warn b{color:var(--warn)}
+ol,ul{padding-left:22px}li{margin:6px 0}table{width:100%;border-collapse:collapse;font-size:14.5px;margin:8px 0}
+td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.wrap{overflow-x:auto}.muted{color:var(--muted)}.more{margin-top:40px;padding-top:14px;border-top:1px solid var(--line);font-size:15px}</style></head>
+<body><main>
+<a class="back" href="./">← Settle Watch</a>
+<h1>What is an x402 payout proof?</h1>
+<p class="sub">A payout proof is a seller saying, in a place only it controls, "this is the wallet I get paid at." An agent checks it before paying, so a hijacked server can't quietly swap in a different wallet.</p>
+
+<h2>The problem it solves</h2>
+<p>In x402 the seller's server tells the buyer where to send the money: the <code>payTo</code> address in its 402 response. If that server is
+compromised, or anything between the buyer and the seller rewrites the response, the 402 can name an attacker's wallet. Nothing else
+in the payment looks different, and the transfer can't be reversed.</p>
+<p>A payout proof moves the answer to "where should I pay?" out of the server and into the seller's DNS, which a web-server takeover doesn't touch.</p>
+
+<h2>What one looks like</h2>
+<p>One DNS TXT record per payout address, at <code>_x402-payto.&lt;domain&gt;</code>:</p>
+<pre><code>_x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"</code></pre>
+<div class="wrap"><table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>v</code></td><td>Always <code>x402payto1</code>.</td></tr>
+<tr><td><code>a</code></td><td>The payout address, as it appears in <code>payTo</code>.</td></tr>
+<tr><td><code>d</code></td><td>The date the proof was signed.</td></tr>
+<tr><td><code>s</code></td><td>Optional: a signature by the payout wallet over a short message naming the domain and the address. It shows that whoever holds the wallet agrees it serves this domain.</td></tr>
+<tr><td><code>c</code></td><td>Optional: the one network the proof covers, such as <code>eip155:8453</code>. Recommended for smart-contract wallets.</td></tr>
+</table></div>
+<p>Sellers that can't edit DNS can publish the same thing as a signed file on their website. That's the weaker kind, because whoever takes
+over the web server can rewrite it, so when a domain has a DNS proof, only DNS counts.</p>
+
+<h2>How a buyer uses it</h2>
+<ol>
+<li>Read the 402. Note the host and the <code>payTo</code>.</li>
+<li>Look up <code>_x402-payto.&lt;host&gt;</code> (or the parent domain).</li>
+<li>No record: proceed under your normal rules. Most sellers don't publish one yet, and absence proves nothing.</li>
+<li>The <code>payTo</code> is listed: proceed. Compare all 40 hex digits, never just the first and last few.</li>
+<li>Records exist but don't list the <code>payTo</code>: that's a <b>payout mismatch</b>. Don't pay without a person confirming.</li>
+</ol>
+
+<h2>Changing wallets without breaking payments</h2>
+<p>A seller adds the new address next to the old one, waits for caches to expire, switches <code>payTo</code>, then removes the old record. Some
+checkers hold a newly listed address for 72 hours before trusting it, because a domain takeover looks exactly like a wallet change at first.
+Adding the new wallet ahead of the switch means honest sellers never hit the hold.</p>
+
+<h2>Where it stands</h2>
+<p>Payout proofs are proposed as an extension to the x402 spec in <a href="https://github.com/x402-foundation/x402/pull/4524">x402-foundation/x402#4524</a>,
+with shared test vectors that independent verifiers run and match. It has had a public security review, and the x402 Foundation's identity
+working group is drafting shared text with a related method. Adoption is early: only a small share of sellers publish one so far.
+<a href="proven-share.html">The Settle Watch Index</a> tracks how much agent spending goes to proven wallets.</p>
+
+<h2>Publish one for your service</h2>
+<p>It takes about ten minutes and is free: sign a short message with your payout wallet, add one DNS record, and check it.
+<a href="verify.html">Make and test your proof</a>. Full details are in the
+<a href="https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md">draft spec</a>.</p>
+<div class="more"><b>Guides:</b> <a href="verify-x402-seller.html">Verify an x402 seller before paying</a> ·
+<a href="x402-payout-proof.html">What is an x402 payout proof?</a> ·
+<a href="x402-payment-security.html">x402 payment security checklist</a><br>
+<span class="muted">Settle Watch checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace, the MPP directory and
+402 Index without paying. <a href="method.html">Method and limits</a>.</span></div>
+</main></body></html>

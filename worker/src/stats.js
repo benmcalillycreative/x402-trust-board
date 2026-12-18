@@ -1,5 +1,6 @@
-// Aggregate usage counters in KV (st:<YYYY-MM-DD>), so the board can publish how often Settle Watch is
-// actually paid for. Payer addresses are public on-chain anyway; they're shortened in the output.
+// Aggregate usage counters in KV (st:<YYYY-MM-DD>): how often Settle Watch is actually paid for and used.
+// Private: GET /v1/stats needs ALERTS_TOKEN, and the board keeps the numbers off the published site.
+// Payer addresses are public on-chain anyway; they're shortened in the output.
 
 const DAY = 86400;
 // Plain ASCII: some browsers show a JSON file's "…" as "â€¦".

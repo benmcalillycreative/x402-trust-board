@@ -264,7 +264,8 @@ try {
   assert.equal((await fetch(`${W}/v1/alerts/ack`, { method: "POST", headers: H, body: JSON.stringify({ key: pays[0].key, state: "done" }) })).status, 200);
   q = (await (await fetch(`${W}/v1/alerts/queue`, { headers: H })).json()).items;
   assert.equal(q.filter((i) => i.kind === "payment").length, 2);
-  const sj = await (await fetch(`${W}/v1/stats`)).json();
+  assert.equal((await fetch(`${W}/v1/stats`)).status, 401, "usage numbers are private");
+  const sj = await (await fetch(`${W}/v1/stats`, { headers: H })).json();
   assert.equal(sj.days.length, 1);
   assert.equal(sj.days[0].checks, 6, "the six paid checks above");
   assert.equal(sj.days[0].plans, 3, "three plan payments (the failed settle isn't counted)");

@@ -264,7 +264,11 @@ app.get("/v1/health", (c) => c.json({ ok: true, payTo: c.env.PAY_TO || null }));
 app.route("/v1/alerts", signups);
 
 // Public usage numbers: paid checks and plan payments per day, no emails, payers shortened.
-app.get("/v1/stats", async (c) => c.json(await stats(c.env), 200, { "cache-control": "public, max-age=300" }));
+// Usage numbers: private, read with ALERTS_TOKEN (the board's stats.py). Never published.
+app.get("/v1/stats", async (c) => {
+  if (!c.env.ALERTS_TOKEN || c.req.header("authorization") !== `Bearer ${c.env.ALERTS_TOKEN}`) return c.json({ error: "Not allowed." }, 401);
+  return c.json(await stats(c.env), 200, { "cache-control": "no-store" });
+});
 
 // Which sellers agents check (hosts only), for the board: private, read with ALERTS_TOKEN (demand.js).
 app.get("/v1/demand", async (c) => {
@@ -325,7 +329,7 @@ app.use("/v1/check", async (c, next) => {
   return next();
 });
 
-// Count settled checks (aggregate only) so the board can publish how often the check is really paid for.
+// Count settled checks (aggregate only, private: see /v1/stats).
 app.use("/v1/check", async (c, next) => {
   await next();
   const settled = c.res && c.res.status === 200 ? decodeSettlement(c.res.headers.get("PAYMENT-RESPONSE")) : null;

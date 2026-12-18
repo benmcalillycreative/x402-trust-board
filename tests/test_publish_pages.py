@@ -16,6 +16,10 @@ class PublishCopiesEveryPage(unittest.TestCase):
         missing = sorted(f for f in written if f'"$REPORTS/{f}"' not in publish)
         self.assertEqual(missing, [], "publish.sh doesn't copy: " + ", ".join(missing))
 
+    def test_private_numbers_are_never_published(self):
+        publish = (ROOT / "publish.sh").read_text()
+        self.assertNotIn("stats.json", publish, "usage numbers stay on this computer")
+
 
 if __name__ == "__main__":
     unittest.main()
