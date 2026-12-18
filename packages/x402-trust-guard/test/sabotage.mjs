@@ -1,11 +1,11 @@
 // Negative self-test for the manifest vectors (x402-foundation/x402#4564): break the verifier in each of the
-// seven ways the reference verifiers do, run the 79 shared vectors against the broken copy, and check that exactly the
+// twelve ways the reference verifiers do, run the 91 shared vectors against the broken copy, and check that exactly the
 // expected cases fail. The patches are applied to a temporary copy inside the package, removed afterwards; manifest.js itself is never changed, and
 // nothing here ships in the npm package.
 //
 //   node test/sabotage.mjs
 //
-// The expected failures are exactly the reference verifiers' (vectors v1.4.0, verificador/resultados.txt), the same
+// The expected failures are exactly the reference verifiers' (vectors v1.5.0, verificador/resultados.txt), the same
 // set in Node, Python and Rust.
 import { readFileSync, writeFileSync, mkdtempSync, copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -18,6 +18,13 @@ const FIELDS = ["outcome", "reason", "freshness", "binding", "rollback", "rollba
 
 const NO_KEY = `    return done(result("not-checked", { reason: "no-key-record", rollback: "not-checked", rollbackReason: "no-key-record" }));`;
 
+const IF = '  if (hasFloor && stoppedAt6or7) return { ...r, rollback: "refused", rollback_reason: "floor-unverifiable" };';
+const STEP67 = ["tampered-entry", "wrong-key", "no-key-record", "alg-mismatch", "mldsa65-key-hash-mismatch", "mldsa65-tampered",
+      "rollback-v5-warm-no-floor", "bad-signature-with-valid-4524-proof", "k-not-base64url", "k-wrong-length", "h-without-pub",
+      "h-not-sha256", "k-not-base64url-with-valid-4524-proof", "record-duplicate-tag", "record-two-valid",
+      "warm-not-checked-keeps-floor", "floor-unverifiable-warm-with-valid-4524-proof", "floor-unverifiable-pinned-no-key-record",
+      "floor-unverifiable-pinned-bad-key-with-valid-4524-proof"];
+
 const SABOTAGE = {
   // A cold, DNS-only floor reported as a checked rollback and a plain "verified".
   "collapse-rollback": {
@@ -25,7 +32,9 @@ const SABOTAGE = {
       ['const rollback = cold ? "not-checked-cold-floor" : "checked";', 'const rollback = "checked";'],
       ['const outcome = listed ? (cold ? "not-checked-cold-floor" : "verified")', 'const outcome = listed ? "verified"'],
     ],
-    expect: ["valid-v7-cold-dns-floor", "rollback-v5-cold-min-lowered", "complete-absent-excluded-cold", "rollback-cold-then-warm"],
+    expect: ["valid-v7-cold-dns-floor", "rollback-v5-cold-min-lowered", "complete-absent-excluded-cold", "rollback-cold-then-warm",
+      "floor-unreadable-highest-seen-string", "floor-unreadable-highest-seen-negative", "floor-unreadable-highest-seen-fraction",
+      "floor-unreadable-highest-seen-too-large", "floor-null-is-cold", "floor-absent-is-cold"],
   },
   // A missing key record treated as min=0: the signature is skipped and the unauthenticated sequence is used.
   "missing-key-as-min0": {
@@ -40,13 +49,15 @@ const SABOTAGE = {
       ["  const signed = enc.encode", "  var signed = enc.encode"],
     ],
     expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof",
-      "record-duplicate-tag", "record-two-valid", "warm-not-checked-keeps-floor"],
+      "record-duplicate-tag", "record-two-valid", "warm-not-checked-keeps-floor", "floor-unverifiable-warm-with-valid-4524-proof",
+      "floor-unverifiable-pinned-no-key-record", "floor-unreadable-step6-with-valid-4524-proof"],
   },
   // An unverifiable key record treated as a refusal (open question 1, resolved the other way).
   "unverified-record-accuses": {
     patches: [[NO_KEY, NO_KEY.replace('result("not-checked"', 'result("refused-rollback"').replace('rollback: "not-checked"', 'rollback: "refused"')]],
     expect: ["no-key-record", "rollback-v5-cold-no-floor", "rollback-v5-warm-no-floor", "stripped-record-with-valid-4524-proof",
-      "record-duplicate-tag", "record-two-valid", "warm-not-checked-keeps-floor"],
+      "record-duplicate-tag", "record-two-valid", "warm-not-checked-keeps-floor", "floor-unverifiable-warm-with-valid-4524-proof",
+      "floor-unverifiable-pinned-no-key-record", "floor-unreadable-step6-with-valid-4524-proof"],
   },
   // An unsupported v or alg treated as a refusal, but only when the client has a #4524 result to override, so the
   // plain unknown-alg and unknown-version vectors can't catch it (vectors v1.3.0, AMBIGUEDADES.md C3).
@@ -67,7 +78,8 @@ const SABOTAGE = {
       "  return r.outcome === \"not-checked\" ? { ...r, binding: payoutProof4524 } : r;"]],
     expect: ["malformed-with-4524-mismatch", "bad-signature-with-4524-mismatch", "origin-mismatch-with-4524-mismatch",
       "not-listed-with-4524-mismatch", "verified-with-4524-mismatch", "bad-signature-with-valid-4524-proof",
-      "k-not-base64url-with-valid-4524-proof"],
+      "k-not-base64url-with-valid-4524-proof", "floor-unverifiable-pinned-bad-key-with-valid-4524-proof",
+      "cold-bad-key-with-valid-4524-proof"],
   },
   // The v1.3.0 order (C1): the v1 schema before the version check, so a future version reads as malformed.
   "schema-before-version": {
@@ -79,6 +91,34 @@ const SABOTAGE = {
     patches: [["  const done = (r) => ({ ...withPayoutProof(r, payoutProof4524), client: state });",
       "  const done = (r) => ({ ...withPayoutProof(r, payoutProof4524), client: r.freshness == null ? { ...state, highest_seen: null } : state });"]],
     expect: ["warm-not-checked-keeps-floor", "refused-fetch-keeps-floor", "rollback-cold-then-warm"],
+  },
+  // Unverifiable floor (D2, v1.5.0). The v1.4.0 behaviour: a warm or pinned client stopped at step 6 or 7 keeps
+  // rollback not-checked.
+  "floor-skipped": {
+    patches: [[IF, IF.replace("hasFloor && stoppedAt6or7", "false")]],
+    expect: [...STEP67, "bad-signature-with-4524-mismatch"],
+  },
+  // floor-unverifiable leaks into binding as a mismatch (its case already a #4524 mismatch can't tell).
+  "floor-unverifiable-accuses": {
+    patches: [[IF, IF.replace('{ ...r, rollback', '{ ...r, binding: "mismatch", rollback')]],
+    expect: STEP67,
+  },
+  // Applied to a cold client too, which has no floor to protect.
+  "floor-unverifiable-cold": {
+    patches: [["  const hasFloor = hs.value !== null || pf.value !== null;", "  const hasFloor = true;"]],
+    expect: ["rollback-v5-cold-no-floor", "stripped-record-with-valid-4524-proof", "cold-bad-key-with-valid-4524-proof"],
+  },
+  // Applied at steps 3 and 5 too (unsupported v or alg), which are body-side.
+  "floor-unverifiable-body-side": {
+    patches: [['r.outcome === "refused-signature";', 'r.outcome === "refused-signature" ||\n    (r.outcome === "not-checked" && (r.reason === "unsupported-version" || r.reason === "unsupported-alg"));']],
+    expect: ["unknown-alg", "unknown-version", "unknown-alg-with-valid-4524-proof", "unknown-version-with-valid-4524-proof",
+      "v2-renamed-fields", "v2-renamed-fields-with-valid-4524-proof", "v2-minimal"],
+  },
+  // Client state: a stored floor that isn't an integer in 0..2^53-1 read as no floor (cold, fail-open).
+  "floor-unreadable-as-cold": {
+    patches: [['  if ((hs.unreadable || pf.unreadable) && r.outcome !== "refused-rollback") {', '  if (false) {']],
+    expect: ["floor-unreadable-highest-seen-string", "floor-unreadable-highest-seen-negative", "floor-unreadable-highest-seen-fraction",
+      "floor-unreadable-highest-seen-too-large", "floor-unreadable-pinned-string", "floor-unreadable-step6-with-valid-4524-proof"],
   },
 };
 
