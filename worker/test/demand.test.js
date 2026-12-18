@@ -20,7 +20,23 @@ test("counts checks per seller host, known and unknown apart", async () => {
   await countDemand(env, "new-seller.dev", false);
   await countDemand(env, "bad host/with path", true);
   const d = await demand(env);
-  assert.deepEqual(d.totals, { checked: { "api.example.com": 2 }, unknown: { "new-seller.dev": 1 } });
+  assert.deepEqual(d.totals, { checked: { "api.example.com": 2 }, unknown: { "new-seller.dev": 1 }, verdicts: {}, stopped: 0, stopped_share: null });
   assert.equal([...env.SIGNUPS.m.keys()].length, 1);
   assert.ok(![...env.SIGNUPS.m.values()].some((v) => v.includes("/")), "no paths or URLs stored");
+});
+
+test("counts verdicts as totals only, and skips Settle Watch's own calls", async () => {
+  const env = { SIGNUPS: kv() };
+  await countDemand(env, "a.example.com", true, "ok");
+  await countDemand(env, "a.example.com", true, "ok");
+  await countDemand(env, "b.example.com", true, "avoid");
+  await countDemand(env, "c.example.com", false, "unknown");
+  await countDemand(env, "b.example.com", true, "not-a-verdict");
+  await countDemand({ ...env, OWN_CALL: true }, "b.example.com", true, "avoid");
+  const d = await demand(env);
+  assert.deepEqual(d.totals.verdicts, { ok: 2, avoid: 1, unknown: 1 });
+  assert.equal(d.totals.stopped, 1);
+  assert.equal(d.totals.stopped_share, 25);
+  const day = JSON.parse([...env.SIGNUPS.m.values()][0]);
+  assert.deepEqual(day.verdicts, { ok: 2, avoid: 1, unknown: 1 }, "verdicts aren't tied to a host");
 });

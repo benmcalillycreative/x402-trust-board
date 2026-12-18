@@ -120,9 +120,9 @@ async function callTool(env, args, ip, loadSeller, partner, session) {
       `Free limit reached (${FREE_PER_DAY} checks a day). Unlimited checks: GET /v1/check?url=... paid per call with x402.` }] };
   }
   const seller = await loadSeller(env, target.host);
-  await countDemand(env, target.host, !!seller).catch(() => {});
   const network = typeof args?.network === "string" && /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(args.network) ? args.network : null;
   const out = await withPayeeName(env, verdict(target, seller, args?.payTo, env.BOARD_URL, Date.now(), network), seller, target, args?.payTo);
+  await countDemand(env, target.host, !!seller, out.verdict).catch(() => {});
   const line = `${out.verdict.toUpperCase()}: ${out.reasons.join(" ")}`;
   return { content: [{ type: "text", text: `${line}\n\n${JSON.stringify(out, null, 2)}` }], structuredContent: out };
 }

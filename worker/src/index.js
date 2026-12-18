@@ -363,7 +363,7 @@ app.get("/v1/check", async (c) => {
   }
   // An endpoint that declares an ENS payee-name: check that binding too (payee.js).
   result = await withPayeeName(c.env, result, seller, target, payTo);
-  await countDemand(c.env, target.host, !!seller).catch(() => {});
+  await countDemand(c.env, target.host, !!seller, result.verdict).catch(() => {});
   // Paid answers carry a signed receipt (receipt.js). A signing problem never costs the caller the answer.
   const receipt = await signReceipt(c.env, {
     result, url: target.url, payTo,

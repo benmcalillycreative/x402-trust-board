@@ -114,6 +114,10 @@ export function payoutSummary(payout) {
   };
 }
 
+/** What a verdict and a grade cover. An A means nothing wrong was found in these, not that the
+ *  service is good: the board never pays, so it can't see whether a seller delivers. */
+export const SCOPE = "Covers what the board sees without paying: whether the endpoint answers, how fast, whether its price and payout address match its listing, and its paying customers. It does not test whether the service delivers what it sells after payment.";
+
 /**
  * Build the answer. verdict is one of:
  *   ok       graded B or better, no warnings, nothing contradicts the payout address, data under a day old
@@ -123,7 +127,7 @@ export function payoutSummary(payout) {
  *   unknown  the board has never seen this seller
  */
 export function verdict(target, seller, payTo, board, now = Date.now(), network = null) {
-  const base = { url: target.url, host: target.host, board };
+  const base = { url: target.url, host: target.host, board, scope: SCOPE };
   if (!seller) {
     return {
       ...base,

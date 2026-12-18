@@ -242,8 +242,11 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
     if names_:
         summary.append("listed on " + " and ".join(names_))
     body.append(f'<div class="card"><h2>Summary</h2><p>{esc(" · ".join(summary))}</p>'
-                f'<p class="muted">Every endpoint is checked a few times a day without paying: does it answer, what '
-                f'does it ask for, and does that match its listing. <a href="../index.html#about">How grading works</a>.</p></div>')
+                f'<p class="muted">What a grade covers: each endpoint is checked about once a day without paying. Does it '
+                f'answer, how fast, do the price and payout address it asks for match its listing, and does it have paying '
+                f'customers. The board never pays, so it can\'t tell whether the service delivers what it sells: an A '
+                f'means nothing wrong was found, not that the service is good. '
+                f'<a href="../method.html">Method and limits</a>.</p></div>')
     av = availability_30d(rows)
     if av:
         span = (f"the last {av['history_days']} days" if av["history_days"] and av["history_days"] < config.AVAILABILITY_DAYS

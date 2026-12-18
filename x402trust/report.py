@@ -360,16 +360,44 @@ def build_html(rows, crawl, onchain=None):
 
     red_section = ""
     if red:
-        red_rows = sorted(red, key=lambda r: (r["score"] or 0, -(r["l30_payers"] or 0)))
+        # One row per seller: a host with 40 endpoints and one wallet problem is one problem,
+        # not 40 rows of the same warning. Its endpoints are listed (first few) under it.
+        groups = defaultdict(list)
+        for r in red:
+            groups[r["host"] or ""].append(r)
+
+        def group_row(host, items):
+            items = sorted(items, key=lambda r: (r["score"] or 0))
+            counts = Counter(f for r in items for f in r["flags"] if f in RED_FLAGS)
+            chips = "".join(
+                f'<span class="flag red" title="{esc(FLAG_TEXT.get(f, f))}">{esc(FLAG_TEXT.get(f, f))}'
+                f'{f" <b>×{n}</b>" if n > 1 else ""}</span>'
+                for f, n in counts.most_common())
+            name = next((r["service_name"] for r in items if r["service_name"]), "") or host
+            urls = "".join(f'<div class="url">{esc(r["resource"])}</div>' for r in items[:3])
+            more = f'<div class="url">and {len(items) - 3:,} more</div>' if len(items) > 3 else ""
+            payers = max((r["l30_payers"] or 0) for r in items)
+            worst = min(items, key=lambda r: (r["score"] or 0))
+            grade_cls = "g" + ("x" if worst["grade"] == "—" else worst["grade"])
+            return (f'<tr><td><span class="grade {grade_cls}">{esc(worst["grade"])}</span></td>'
+                    f'<td class="ep"><div class="name"><a class="seller" href="seller/{esc(host)}.html">{esc(name)}</a>'
+                    f'{site_link(host)}</div>{urls}{more}<div class="flags">{chips}</div></td>'
+                    f'<td class="num">{len(items):,}</td>'
+                    f'<td class="num">{payers if payers else "—"}</td></tr>')
+
+        ordered = sorted(groups.items(),
+                         key=lambda kv: (-max((r["l30_payers"] or 0) for r in kv[1]), -len(kv[1]), kv[0]))
+        n_sellers = len(groups)
         red_section = (
             f'<h2 id="red">Red flags</h2>\n'
-            f'<p class="lede">{len(red):,} endpoint{"s" if len(red) != 1 else ""} an agent would regret '
-            f'paying: asking far more than the listed price, payment to an address nobody can spend from, '
-            f'or a wallet that changed to one no listing mentions.</p>\n'
+            f'<p class="lede">{len(red):,} endpoint{"s" if len(red) != 1 else ""} from {n_sellers:,} '
+            f'seller{"s" if n_sellers != 1 else ""} an agent would regret paying: asking far more than the '
+            f'listed price, payment to an address nobody can spend from, or a wallet that changed to one no '
+            f'listing mentions. One row per seller; busiest first.</p>\n'
             f'<div class="wrap"><table id="rt">\n'
-            f'<thead><tr><th>Grade</th><th class="num">Score</th><th>Endpoint</th><th class="num">Uptime</th>\n'
-            f'<th class="num">Speed</th><th class="num">Price</th><th class="num">Payers (30d)</th></tr></thead>\n'
-            f'<tbody>{"".join(row_html(r) for r in red_rows)}</tbody></table></div>'
+            f'<thead><tr><th>Worst</th><th>Seller and problems</th><th class="num">Endpoints</th>'
+            f'<th class="num">Payers (30d)</th></tr></thead>\n'
+            f'<tbody>{"".join(group_row(h, it) for h, it in ordered)}</tbody></table></div>'
         )
 
     crawl_line = ""
@@ -408,6 +436,15 @@ body {{ margin:0; background:var(--bg); color:var(--ink);
 main {{ max-width:1100px; margin:0 auto; padding:28px 16px 60px; }}
 h1 {{ font-size:26px; margin:0 0 4px; letter-spacing:-.01em; }}
 .sub {{ color:var(--muted); margin:0 0 22px; font-size:14px; }}
+.pitch {{ font-size:19px; font-weight:600; margin:2px 0 14px; letter-spacing:-.005em; }}
+.start {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:10px; margin:0 0 18px; }}
+.way {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; min-width:0; }}
+.way b {{ display:block; font-size:14px; margin-bottom:2px; }}
+.way span {{ display:block; color:var(--muted); font-size:13px; margin-bottom:6px; }}
+.way span code {{ font-size:12.5px; }}
+.way > code {{ display:block; font-size:12.5px; background:var(--chip); padding:6px 8px; border-radius:6px; overflow-x:auto; white-space:nowrap; }}
+.start .more {{ grid-column:1/-1; margin:0; font-size:13px; color:var(--muted); }}
+.start .more a {{ color:var(--accent); }}
 .stats {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:22px; }}
 .stat {{ background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }}
 .stat b {{ display:block; font-size:24px; font-variant-numeric:tabular-nums; }}
@@ -461,6 +498,12 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 </style></head>
 <body><main>
 <h1>Settle Watch</h1>
+<p class="pitch">Check an x402 seller before your agent pays it.</p>
+<div class="start">
+  <div class="way"><b>In Claude, Cursor or any MCP client</b><span>Add the connector, free, no key:</span><code>https://api.settlewatch.com/mcp</code></div>
+  <div class="way"><b>In your agent's code</b><span><code>npm install x402-trust-guard</code>, then one line on your x402 client. It stops the payment when the seller looks unsafe:</span><code>withTrustGuard(client);</code></div>
+  <p class="more"><a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">Guard docs</a> · <a href="method.html">What it checks, and what it can't</a> · <a href="verify.html">Sellers: prove your payout wallet</a></p>
+</div>
 <p class="sub">An agent paying for an API can check what's true right this second. What it can't know is history: it sees a seller for one second, so it can't tell that the payout wallet changed this week, that the endpoint has been failing for days, or that the price no longer matches the listing. Settle Watch keeps that history for every listing in the x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 services in 402 Index, checking each one without paying, and answers one question before an agent pays: given everything seen so far, is this safe? It never holds or moves the payment. And the part about the wallet, you can confirm without trusting Settle Watch at all, because a seller's payout proof lives in the seller's own DNS.</p>
 <p class="muted">{crawl_line}</p>
 <div class="stats">
@@ -513,7 +556,7 @@ are information only. Price shown only for dollar-denominated listings. Click a 
 <h2>How this works</h2>
 <p>Every listing in Coinbase's public x402 Bazaar catalog, Circle's Agent Marketplace and the MPP
 (Machine Payments Protocol) service directory is checked on a rotating schedule,
-about twice a day for most services. Each check asks for the resource <b>without paying</b> and
+about once a day for most services. Each check asks for the resource <b>without paying</b> and
 records whether the server answered, how fast, and whether the payment terms it quotes match the
 listing: the same network, a wallet the listing (or the same service) names, and a price within
 2× of what's listed. No wallet is involved and nothing is ever paid.</p>
@@ -522,7 +565,8 @@ paying customers in the last 30 days (15%, from the catalog; the MPP directory a
 publish usage, so for their listings that part is left out rather than counted as zero). Grades need at least
 {config.MIN_PROBES_FOR_GRADE} checks in the last {config.SCORE_WINDOW_DAYS} days. Hosts with
 thousands of listings are sampled, so most of their listings stay ungraded. Paid-call counts and
-payer counts are Coinbase's own figures from the catalog.</p>
+payer counts are Coinbase's own figures from the catalog. An A means nothing wrong was found in these
+checks, not that the service is good: checks never pay, so whether a service delivers what it sells isn't graded.</p>
 <p>What doesn't count against anyone: fresh payment addresses per request, paying into another
 wallet the same service lists, prices that vary by request (up to 2×), asking for input before
 quoting a price, route-pattern listings like <code>/price/:address</code>, rate limits, and TLS

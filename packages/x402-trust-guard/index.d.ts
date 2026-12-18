@@ -8,6 +8,8 @@ export interface CheckResult {
   seller: Record<string, unknown> | null;
   pay_to: { address: string; proven_by_seller: string | null; matches_listing: boolean | null; contradicts_seller_proof: boolean; on_hold?: boolean } | null;
   board: string;
+  /** What the verdict covers and what it doesn't (the board never pays, so it can't test delivery). */
+  scope?: string;
   /** Present when the seller's DNS payout proof was read live: none | match | mismatch | error. */
   dns_live?: "none" | "match" | "mismatch" | "error";
   /** The live DNS check in the spec's terms (payout-proof spec, section 6.2). */
