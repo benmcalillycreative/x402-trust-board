@@ -297,7 +297,7 @@ const BINDING = {
 const PROOF_4524 = new Set(["verified", "mismatch", "malformed", "absent", "unchecked"]);
 
 /**
- * Combining with #4524 (#4564 "Combining with #4524", vectors v1.4.0), given the #4524 result the client got for
+ * Combining with #4524 (#4564 "Combining with #4524", vectors v1.4.0 and v1.5.0), given the #4524 result the client got for
  * the plain payout proof:
  *   1. a #4524 mismatch is never lifted; over a manifest that verified, the outcome becomes binding-mismatch;
  *   2. only refused-rollback and excluded add a mismatch;
@@ -345,8 +345,36 @@ const sameAddress = (network, a, b) =>
  * @param {{verifiers?: object}} [opts]
  * @returns {Promise<{outcome, reason, freshness, binding, rollback, rollback_reason, sequence, client}>}
  *   `client` is the client state to keep: highest_seen moves up only after steps 1 to 8 pass.
+ *
+ * Client floors (vectors v1.5.0): a stored highest_seen or pinned_floor that isn't an integer in 0..2^53-1 is
+ * unreadable, never "no floor". It gives rollback refused / floor-unreadable on every path except a step-8
+ * refusal against a readable floor, and highest_seen is left as it was. A client with a floor whose fetch stops
+ * at step 6 (no valid key record) or step 7 (refused-signature) gives rollback refused / floor-unverifiable.
+ * Both change only rollback and rollback_reason: outcome, reason, freshness and binding stay as they are, so
+ * neither counts against the payTo. When both apply, floor-unreadable wins.
  */
-export async function verifyManifest({ request, manifestText, txt, client = {}, payoutProof4524 }, opts = {}) {
+export async function verifyManifest(p, opts = {}) {
+  const client = p.client || {};
+  const hs = readFloor(client.highest_seen);
+  const pf = readFloor(client.pinned_floor);
+  const r = await verifySteps({ ...p, client: { highest_seen: hs.value, pinned_floor: pf.value } }, opts);
+  if ((hs.unreadable || pf.unreadable) && r.outcome !== "refused-rollback") {
+    return { ...r, rollback: "refused", rollback_reason: "floor-unreadable", client: { highest_seen: client.highest_seen, pinned_floor: client.pinned_floor } };
+  }
+  const hasFloor = hs.value !== null || pf.value !== null;
+  const stoppedAt6or7 = (r.outcome === "not-checked" && r.reason === "no-key-record") || r.outcome === "refused-signature";
+  if (hasFloor && stoppedAt6or7) return { ...r, rollback: "refused", rollback_reason: "floor-unverifiable" };
+  return r;
+}
+
+// null or absent: no floor. An integer in 0..2^53-1: the floor. Anything else: unreadable.
+function readFloor(v) {
+  if (v === null || v === undefined) return { value: null, unreadable: false };
+  if (typeof v === "number" && Number.isSafeInteger(v) && v >= 0) return { value: v, unreadable: false };
+  return { value: null, unreadable: true };
+}
+
+async function verifySteps({ request, manifestText, txt, client = {}, payoutProof4524 }, opts = {}) {
   const state = { highest_seen: client.highest_seen ?? null, pinned_floor: client.pinned_floor ?? null };
   const done = (r) => ({ ...withPayoutProof(r, payoutProof4524), client: state });
 

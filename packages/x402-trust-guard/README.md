@@ -301,11 +301,15 @@ Each result reports two fields,
 and kept in memory, so a restarted process is a cold client. Pass `manifestState` (a Map-like store you persist,
 scoped to the account that signs payments and shared by every replica that signs for it) to keep the floor across
 restarts, or `pinnedFloors` for origins whose sequence you know already. Nothing lowers or clears it.
+A client that holds a floor but can't check this manifest's key record or signature (no valid key record, or
+`refused-signature`) reports `rollback: refused` with `rollback_reason: floor-unverifiable`, and a stored floor
+that isn't an integer in 0..2^53−1 reports `floor-unreadable`; neither changes `outcome` or `binding`, so neither
+counts against the address.
 
 Ed25519 manifests work out of the box. ML-DSA-65 needs `@noble/post-quantum` installed; without it they read
 `not-checked`, never refused. `verifyManifest` is exported for checking a manifest you already have. It passes
-all 79 shared vectors of [johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors)
-v1.4.0, one of the two independent implementations the release cites, and each of the suite's seven sabotages
+all 91 shared vectors of [johnInarti/x402-payto-manifest-vectors](https://github.com/johnInarti/x402-payto-manifest-vectors)
+v1.5.0, and each of the suite's twelve sabotages
 (`node test/sabotage.mjs`) fails exactly the cases it fails in the reference verifiers.
 
 ## Signed receipts (paid mode)
