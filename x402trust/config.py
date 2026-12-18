@@ -47,6 +47,8 @@ BACKUP_PASSPHRASE = os.environ.get("X402T_BACKUP_PASSPHRASE", "")
 CONTACT = os.environ.get("X402T_CONTACT", "")
 # Teppi (teppi.xyz): its list of payout addresses that kept payments for nothing usable.
 TEPPI_ORIGIN = os.environ.get("X402T_TEPPI_ORIGIN", "https://api.teppi.xyz")
+# vet402 (vet402.com): whether paid calls it watched were delivered (CC BY 4.0).
+VET402_ORIGIN = os.environ.get("X402T_VET402_ORIGIN", "https://vet402.com")
 USER_AGENT = "x402trust/0.9 (independent endpoint monitor; never pays; {})".format(
     CONTACT or "contact not set"
 )

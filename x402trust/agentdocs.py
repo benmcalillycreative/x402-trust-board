@@ -5,7 +5,7 @@ first. Each seller file is rendered from the same dict as seller/<host>.json, so
 Everything a seller wrote (names, URLs) is data; the files say so, because they are read by agents.
 """
 
-from . import teppi
+from . import teppi, vet402
 
 BOARD = "https://settlewatch.com/"
 API = "https://api.settlewatch.com"
@@ -145,9 +145,11 @@ def seller_md(d):
                    + ", ".join(f"[`{p.get('address')}`]({p.get('url')})" for p in tp))
     eps = d.get("endpoints") or []
     any_t = any(e.get("teppi") for e in eps)
+    any_v = any(e.get("vet402") for e in eps)
     out += ["", "## Endpoints", "",
-            "| Endpoint | Grade | Uptime (30d) | Price listed | Network | Flags |" + (" Teppi (paid calls) |" if any_t else ""),
-            "|---|---|---|---|---|---|" + ("---|" if any_t else "")]
+            "| Endpoint | Grade | Uptime (30d) | Price listed | Network | Flags |" + (" Teppi (paid calls) |" if any_t else "")
+            + (" Delivered (vet402, 30d) |" if any_v else ""),
+            "|---|---|---|---|---|---|" + ("---|" if any_t else "") + ("---|" if any_v else "")]
     for e in eps:
         flags = "; ".join(f["text"] for f in e.get("flags") or []) or "none"
         row = (f"| {_cell(e.get('resource'))} | {e.get('grade') or 'n/a'} | {_pct(e.get('uptime_30d'))} | "
@@ -157,7 +159,14 @@ def seller_md(d):
             text = teppi.summary(t) if t else "n/a"
             card = (t or {}).get("scorecard")
             row += f" {_cell(text)}" + (f" ([scorecard]({card}))" if card else "") + " |"
+        if any_v:
+            v = e.get("vet402")
+            vt = vet402.summary(v) if v else None
+            rec = (v or {}).get("record_url")
+            row += f" {_cell(vt or 'n/a')}" + (f" ([evidence]({rec}))" if rec else "") + " |"
         out.append(row)
+    if any_v:
+        out.append("\nDelivered: vet402's record of paid calls it watched (vet402.com, CC BY 4.0); not part of the grade.")
     out += ["", f"Before paying any of these, check the live terms: `GET {API}/v1/check?url=<endpoint>&payTo=<address>` "
                 f"or the `check_payment` tool on the MCP server at {API}/mcp.",
             f"HTML: {d.get('page') or BOARD + 'seller/' + host + '.html'} · JSON: {BOARD}seller/{host}.json", ""]

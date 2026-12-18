@@ -14,7 +14,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import agentdocs, categories, config, db, lookalike, notes, payout, plans, sanitize, teppi
+from . import agentdocs, categories, config, db, lookalike, notes, payout, plans, sanitize, teppi, vet402
 from .score import FLAG_TEXT, grade_for, severity
 
 BOARD = "https://settlewatch.com/"
@@ -214,6 +214,16 @@ def teppi_cell(rec):
     return (f'<a href="{esc(link)}" rel="nofollow noopener">{esc(text)}</a>' if link else esc(text))
 
 
+def vet402_cell(rec):
+    text = vet402.summary(rec)
+    if not text:
+        return '<span class="muted">—</span>'
+    style = ' style="color:var(--warn)"' if rec.get("not_delivered") else ""
+    link = rec.get("record_url")
+    inner = f'<a href="{esc(link)}" rel="nofollow noopener">{esc(text)}</a>' if link else esc(text)
+    return f'<span{style}>{inner}</span>'
+
+
 def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None):
     grade, avg = host_grade(rows)
     level = best_level(levels)
@@ -305,6 +315,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                     + '.</p><p class="muted">All USDC received by the addresses these endpoints ask to be paid to.</p></div>')
     trs = []
     any_teppi = any(r.get("teppi") for r in rows)
+    any_vet = any(r.get("vet402") for r in rows)
     for r in sorted(rows, key=lambda r: (-(r["score"] or -1), r["resource"])):
         path = r["resource"].split(host, 1)[-1] or "/"
         g = r["grade"] or "—"
@@ -318,13 +329,18 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                    f'<td{low}>{esc(pct(u30))}</td>'
                    f'<td>{esc("—" if r["listed_usd"] is None else "$" + format(r["listed_usd"], ".4f").rstrip("0").rstrip("."))}</td>'
                    f'<td>{esc((r.get("protocol") or "x402").upper())}</td>'
-                   + (f'<td>{teppi_cell(r.get("teppi"))}</td>' if any_teppi else "") + '</tr>')
+                   + (f'<td>{teppi_cell(r.get("teppi"))}</td>' if any_teppi else "")
+                   + (f'<td>{vet402_cell(r.get("vet402"))}</td>' if any_vet else "") + '</tr>')
     body.append('<div class="card"><h2>Endpoints</h2><div class="wrap"><table><thead><tr><th>Endpoint</th><th>Grade</th>'
                 '<th>Answered (7 days)</th><th>30 days</th><th>Listed price</th><th>Protocol</th>'
-                + ('<th>Teppi (paid calls)</th>' if any_teppi else "") + '</tr></thead><tbody>'
+                + ('<th>Teppi (paid calls)</th>' if any_teppi else "")
+                + ('<th>Delivered (vet402, 30 days)</th>' if any_vet else "") + '</tr></thead><tbody>'
                 + "".join(trs) + "</tbody></table></div>"
                 + ('<p class="muted">The Teppi column is Teppi\'s result from calls it paid for, read from its daily '
                    'index; it isn\'t part of the grade. Each links to Teppi\'s signed scorecard.</p>' if any_teppi else "")
+                + ('<p class="muted">The Delivered column is <a href="https://vet402.com" rel="nofollow noopener">vet402</a>\'s '
+                   'record of paid calls it watched in the last 30 days (CC BY 4.0). It isn\'t part of the grade, and a '
+                   'call or two proves little either way. Each links to vet402\'s evidence.</p>' if any_vet else "")
                 + "</div>")
     if config.PUBLIC_API:
         body.append(
@@ -398,6 +414,9 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             # Teppi's line in its daily index (calls Teppi paid for). Beside the grade, never in it.
             "teppi": ({k: r["teppi"].get(k) for k in ("tier", "band", "sample_count", "defects", "scorecard")}
                       if r.get("teppi") else None),
+            # vet402's record of paid calls it watched (30 days, CC BY 4.0). Beside the grade, never in it.
+            "vet402": ({k: r["vet402"].get(k) for k in ("attempts", "delivered", "not_delivered", "last_delivered",
+                                                         "record_url")} if r.get("vet402") else None),
             "flags": [{"code": f, "severity": severity(f), "text": FLAG_TEXT.get(f, f)} for f in r["flags"]],
         })
     level = best_level({p["level"] for p in proofs})
@@ -799,6 +818,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     except Exception:
         tindex = {}
     try:
+        vindex = vet402.load(conn)
+    except Exception:
+        vindex = {}
+    try:
         looks_all = lookalike.load(conn)
     except Exception:
         looks_all = {}
@@ -809,6 +832,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         r["payee_name"] = payee_names.get(r["resource"])
         r["teppi_kept"] = kept.get((r.get("pay_to") or "").lower())
         r["teppi"] = tindex.get(teppi.norm_url(r["resource"])) if tindex else None
+        r["vet402"] = vindex.get(teppi.norm_url(r["resource"])) if vindex else None
         try:
             r["category"] = categories.categorize(r)
         except Exception:  # grouping is a nicety; never let it stop a publish

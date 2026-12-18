@@ -33,7 +33,7 @@ import os
 import sys
 import time
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, facilitators, failures, crawl_l402, monthly, notes, payout, paywall, plans, probe, teppi,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, facilitators, failures, crawl_l402, monthly, notes, payout, paywall, plans, probe, teppi, vet402,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
@@ -213,6 +213,10 @@ def main(argv=None):
             teppi.run_index(conn)
         except Exception as exc:  # nor its index
             print(f"Teppi index failed: {exc}", file=sys.stderr)
+        try:
+            vet402.run(conn)
+        except Exception as exc:  # nor vet402's delivery record
+            print(f"vet402 delivery failed: {exc}", file=sys.stderr)
     if args.command == "chain" or (args.command == "run" and config.CHAIN_ENABLED and not late("on-chain counts")):
         try:
             chain.run(conn)
