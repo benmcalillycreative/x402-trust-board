@@ -11,11 +11,14 @@ from x402trust import config, crawl, db, probe, report, score
 
 USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
 PAY = "0x" + "c7" * 20
-WINDOWS = {"/week": 604800, "/short": 300, "/none": None}
+WINDOWS = {"/week": 604800, "/short": 300, "/none": None, "/gateway": "gateway"}
 
 
 def offer(window):
     a = {"scheme": "exact", "network": "eip155:8453", "asset": USDC, "amount": "1000", "payTo": PAY}
+    if window == "gateway":   # Circle Gateway batched: a week-long authorization is the scheme's requirement
+        a.update(maxTimeoutSeconds=604900, extra={"name": "GatewayWalletBatched", "version": "1"})
+        return a
     if window is not None:
         a["maxTimeoutSeconds"] = window
     return a
@@ -59,6 +62,8 @@ class PaymentWindow(unittest.TestCase):
         self.assertEqual(score.payment_window({"accepts": [offer(60), offer(604800), {"maxTimeoutSeconds": "x"}]}), 604800)
         self.assertIsNone(score.payment_window({"accepts": [offer(None)]}))
         self.assertIsNone(score.payment_window("not a listing"))
+        self.assertIsNone(score.payment_window({"accepts": [offer("gateway")]}), "Gateway's batched window is by design")
+        self.assertIsNone(score.payment_window({"accepts": [dict(offer(604800), extra={"minValiditySeconds": 604800})]}))
         self.assertEqual(score.severity("long_payment_window"), "info")
 
     def test_flag_is_information_only(self):
@@ -70,6 +75,7 @@ class PaymentWindow(unittest.TestCase):
         self.assertIn("long_payment_window", rows["week"]["flags"])
         self.assertNotIn("long_payment_window", rows["short"]["flags"])
         self.assertNotIn("long_payment_window", rows["none"]["flags"])
+        self.assertNotIn("long_payment_window", rows["gateway"]["flags"])
         self.assertEqual(rows["week"]["score"], rows["short"]["score"], "never changes the score")
 
 

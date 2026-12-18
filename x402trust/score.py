@@ -206,11 +206,19 @@ VARIABLE_SCHEMES = {"upto", "batch-settlement"}
 LONG_PAYMENT_WINDOW = 3600
 
 
+def batched_offer(a):
+    """Circle Gateway's batched payments sign against a Gateway deposit and settle in batches, so the scheme itself
+    needs a week-long authorization (it says so in extra.minValiditySeconds). That's the design, not a seller's
+    choice, so it isn't counted as a long window."""
+    extra = a.get("extra") if isinstance(a.get("extra"), dict) else {}
+    return extra.get("name") == "GatewayWalletBatched" or "minValiditySeconds" in extra
+
+
 def payment_window(listing):
-    """The longest maxTimeoutSeconds among a catalog entry's x402 offers, or None."""
+    """The longest maxTimeoutSeconds among a catalog entry's x402 offers (batched Gateway offers aside), or None."""
     longest = None
     for a in (listing.get("accepts") or []) if isinstance(listing, dict) else []:
-        if not isinstance(a, dict):
+        if not isinstance(a, dict) or batched_offer(a):
             continue
         try:
             v = int(a.get("maxTimeoutSeconds"))
