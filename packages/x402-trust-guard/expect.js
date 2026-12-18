@@ -40,6 +40,9 @@ const big = (x) => { try { return BigInt(String(x)); } catch { return null; } };
  *        (default: USDC on each of `networks`)
  * @param {string|number} [opts.maxAmount]  ceiling for any one payment, in the asset's base units (USDC: 1e6 = $1)
  * @param {number} [opts.maxTimeoutSeconds=600]  refuse authorizations meant to stay valid longer than this
+ * @param {boolean} [opts.gatewayBatched=true]  allow Circle Gateway batched offers the window their scheme
+ *        requires (a week, stated in extra.minValiditySeconds) plus an hour. Those sign against a Gateway
+ *        deposit and settle in batches; anything asking longer than the scheme needs is still refused
  * @param {boolean} [opts.httpsOnly=true]
  * @param {Iterable<string>|((address: string) => boolean)} [opts.sanctioned]  addresses never to pay: a list,
  *        or a function (for a live screen). Default: the OFAC SDN addresses bundled with this release.
@@ -55,6 +58,14 @@ export function expectPurchase(client, opts = {}) {
   };
   const ceiling = opts.maxAmount != null ? big(opts.maxAmount) : null;
   const maxTimeout = opts.maxTimeoutSeconds ?? 600;
+  const gatewayBatched = opts.gatewayBatched ?? true;
+  // Circle Gateway's batched scheme needs a week-long authorization by design; it says so in minValiditySeconds.
+  const windowLimit = (r) => {
+    const e = r && typeof r.extra === "object" && r.extra ? r.extra : {};
+    if (!gatewayBatched || !(e.name === "GatewayWalletBatched" || e.minValiditySeconds != null)) return maxTimeout;
+    const min = Number(e.minValiditySeconds);
+    return Math.max(maxTimeout, (Number.isFinite(min) && min > 0 && min <= 2_592_000 ? min : 604_800) + 3600);
+  };
   const httpsOnly = opts.httpsOnly ?? true;
   const sanctioned = typeof opts.sanctioned === "function" ? opts.sanctioned
     : ((set) => (a) => set.has(lower(a)))(opts.sanctioned ? new Set([...opts.sanctioned].map(lower)) : OFAC_EVM);
@@ -68,7 +79,7 @@ export function expectPurchase(client, opts = {}) {
     sanctioned(r.payTo) ? `payTo ${r.payTo} is on a sanctions list` :
     big(r.amount) == null ? "amount isn't a whole number" :
     ceiling != null && big(r.amount) > ceiling ? `asks ${r.amount}, over the ceiling of ${ceiling}` :
-    Number(r.maxTimeoutSeconds) > maxTimeout ? `the payment would stay valid for ${r.maxTimeoutSeconds}s` : null;
+    Number(r.maxTimeoutSeconds) > windowLimit(r) ? `the payment would stay valid for ${r.maxTimeoutSeconds}s` : null;
 
   // Choose among the seller's options: those that meet the standing rules (and this purchase's limits), else
   // leave the list alone so the check below refuses with a reason.

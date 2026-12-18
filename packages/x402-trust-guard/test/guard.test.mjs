@@ -678,3 +678,18 @@ test("board proofs scoped with c= count only on their network (spec 3.1, 6.2)", 
   assert.equal(payToCheck(seller, null, SWAP, "eip155:10").contradicts_seller_proof, false, "and not contradicted there");
   assert.equal(payToCheck(seller, null, SWAP, "eip155:8453").contradicts_seller_proof, true);
 });
+
+test("expectPurchase: Circle Gateway batched offers get the week their scheme needs, no more", async () => {
+  const hooks = {};
+  const fake = { registerPolicy() {}, onBeforePaymentCreation(f) { hooks.before = f; }, onAfterPaymentCreation() {} };
+  const gw = (t, extra = { name: "GatewayWalletBatched", version: "1" }) => ({ scheme: "exact", network: "eip155:8453",
+    asset: USDC, amount: "1000", payTo: GOOD, maxTimeoutSeconds: t, extra });
+  const run = (r) => hooks.before({ paymentRequired: { resource: { url: "https://seller.example/x" } }, selectedRequirements: r });
+  expectPurchase(fake, {});
+  assert.equal(await run(gw(604900)), undefined, "a week plus a little: the scheme's own window");
+  assert.equal(await run(gw(604900, { minValiditySeconds: 604800 })), undefined);
+  assert.match((await run(gw(2592000))).reason, /stay valid for 2592000s/, "30 days is more than the scheme needs");
+  assert.match((await run(gw(604900, { name: "USD Coin", version: "2" }))).reason, /stay valid/, "a plain offer keeps the 10-minute rule");
+  expectPurchase(fake, { gatewayBatched: false });
+  assert.match((await run(gw(604900))).reason, /stay valid/, "gatewayBatched: false treats it like any other offer");
+});

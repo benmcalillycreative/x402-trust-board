@@ -197,7 +197,8 @@ expect.next({ url, maxAmount: "20000", budget: "100000" });   // a task of sever
 Standing rules, on every payment: the network and asset are ones you pay with, payTo isn't a burn address
 or on the US Treasury's OFAC sanctions list,
 the amount is under the ceiling, the authorization doesn't stay valid for more than ten minutes
-(`maxTimeoutSeconds`), and the quote is for an https URL. After `next()`, also: the 402 is for the host you
+(`maxTimeoutSeconds`; Circle Gateway batched offers get the week their scheme requires, turn that off with
+`gatewayBatched: false`), and the quote is for an https URL. After `next()`, also: the 402 is for the host you
 asked (a redirect to a look-alike, or a "free" link that lands on another seller, is refused), the amount
 is no more than you expected, payTo is the listed one when you know it, and everything signed since
 `next()` stays within its `budget` (forty 2-cent pages pass a per-call check one at a time; the budget

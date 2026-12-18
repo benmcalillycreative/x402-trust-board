@@ -147,7 +147,7 @@ export declare const SANCTIONS_AS_OF: string;
 /** Hold each payment to standing rules and to what the agent expected to buy. Register after withTrustGuard. */
 export declare function expectPurchase(client: { onBeforePaymentCreation: (hook: any) => unknown; registerPolicy: (p: any) => unknown },
   opts?: { networks?: string[]; assets?: Record<string, string> | string[]; maxAmount?: string | number | bigint;
-    maxTimeoutSeconds?: number; httpsOnly?: boolean; sanctioned?: Iterable<string> | ((address: string) => boolean); onBlocked?: (info: { reason: string; url?: string }) => void }): PurchaseExpectation;
+    maxTimeoutSeconds?: number; gatewayBatched?: boolean; httpsOnly?: boolean; sanctioned?: Iterable<string> | ((address: string) => boolean); onBlocked?: (info: { reason: string; url?: string }) => void }): PurchaseExpectation;
 
 export interface Receipt {
   v: 1;
