@@ -251,6 +251,33 @@ await limit.turn(() => runAgentStep());   // or wrap one step
 
 For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
 
+## Payout proofs on their own (for any client, wallet or checker)
+
+Building your own checker, wallet policy or facilitator? Use just the payout-proof check, with no Settle Watch
+service involved and no dependencies. It reads the seller's `_x402-payto` DNS records over DNS-over-HTTPS and
+says whether the payTo a 402 quotes is one the seller has proven.
+
+```js
+import { checkPayTo } from "x402-trust-guard/payout-proof";
+
+const r = await checkPayTo(url, quote.payTo, { network: quote.network });
+if (r.outcome === "mismatch") throw new Error("payTo isn't in the seller's payout proof");
+```
+
+| `outcome` | Meaning | What to do |
+|---|---|---|
+| `verified` | The address is in the seller's proof (`level`: `dns` or `dns_signed`) | Pay under your normal rules |
+| `absent` | The seller publishes no proof (most don't yet) | Absence proves nothing: use your normal rules |
+| `mismatch` | The seller publishes proofs and this address isn't in them | Don't pay without a person's OK |
+| `forwarded` | On the seller's signed forwarded list (a relay paying a publisher) | Pay under your normal rules |
+| `malformed` | The seller's records are broken | Treat as unproven |
+| `unchecked` | The lookup failed | Decide in advance: block, or pay small amounts only |
+
+Every result also reports `dnssec` (`validated`, `insecure` or `unknown`). Signed records are checked with viem
+when it's installed. The lower-level pieces (`decide`, `parseRecord`, `ProofCache`) are exported too, and the
+shared test vectors in [docs/payout-proof-vectors.json](https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-vectors.json)
+let you check your own implementation. What a payout proof is: [settlewatch.com/x402-payout-proof](https://settlewatch.com/x402-payout-proof.html).
+
 ## Signed payout manifests (rollback protection)
 
 A DNS payout proof stays valid after a seller retires an address, so someone who can write the record can

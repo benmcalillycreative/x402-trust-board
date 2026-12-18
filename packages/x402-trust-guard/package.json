@@ -9,10 +9,16 @@
     ".": {
       "types": "./index.d.ts",
       "default": "./index.js"
+    },
+    "./payout-proof": {
+      "types": "./payout-proof.d.ts",
+      "default": "./payout-proof.js"
     }
   },
   "files": [
     "index.js",
+    "payout-proof.js",
+    "payout-proof.d.ts",
     "index.d.ts",
     "verdict.js",
     "proofs.js",
@@ -33,7 +39,9 @@
     "base",
     "trust",
     "security",
-    "mpp"
+    "mpp",
+    "payout-proof",
+    "payto"
   ],
   "license": "MIT",
   "homepage": "https://settlewatch.com/",
@@ -58,7 +66,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node --test test/guard.test.mjs test/manifest.test.mjs test/payout-vectors.test.mjs"
+    "test": "node --test test/guard.test.mjs test/manifest.test.mjs test/payout-vectors.test.mjs test/payout-proof.test.mjs"
   },
   "devDependencies": {
     "@noble/post-quantum": "0.6.1",
