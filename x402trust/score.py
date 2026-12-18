@@ -68,6 +68,8 @@ FLAG_TEXT = {
     "listing_behind": "Raised its price and has held it steady; the listing still shows the earlier price "
                       "(the Bazaar updates a listed price only after a sale at the new one)",
     "variable_price": "Variable pricing: charges after use, up to a ceiling",
+    "long_payment_window": "Asks for a payment signature that stays valid for over an hour (it can be collected "
+                           "any time in that window; most sellers ask for five minutes)",
     "needs_input": "Wants input before quoting a price",
     "redirects": "Listed URL redirects elsewhere",
     "route_pattern": "Listed as a route pattern (e.g. /:id), partly checkable",
@@ -198,6 +200,25 @@ class Context:
 # (the buyer funds a deposit and the seller bills the real cost of each call later, as Apify's
 # pay-per-run does). Comparing a live quote against such a listing says nothing about overcharging.
 VARIABLE_SCHEMES = {"upto", "batch-settlement"}
+
+# A signed x402 payment stays valid for the seller's maxTimeoutSeconds. Most listings ask for 300 seconds; a
+# window this long lets the seller collect it any time within it, and the buyer can only stop it with a cancel.
+LONG_PAYMENT_WINDOW = 3600
+
+
+def payment_window(listing):
+    """The longest maxTimeoutSeconds among a catalog entry's x402 offers, or None."""
+    longest = None
+    for a in (listing.get("accepts") or []) if isinstance(listing, dict) else []:
+        if not isinstance(a, dict):
+            continue
+        try:
+            v = int(a.get("maxTimeoutSeconds"))
+        except (TypeError, ValueError):
+            continue
+        if v > 0 and (longest is None or v > longest):
+            longest = v
+    return longest
 
 
 def catalog_terms(ep):
@@ -457,6 +478,9 @@ def score_endpoint(ep, probes, ctx):
         listing = {}
     if sanitize.injection_in(ep["service_name"], ep["description"], listing):
         flags.add("instruction_text")
+    window = payment_window(listing)
+    if window and window > LONG_PAYMENT_WINDOW and (ep["protocol"] or "x402") == "x402":
+        flags.add("long_payment_window")
 
     up = [p for p, o in zip(probes, outcomes) if o in UP]
     healthy = [p for p, o in zip(probes, outcomes) if o == "healthy"]
