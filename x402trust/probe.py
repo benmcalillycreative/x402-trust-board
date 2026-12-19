@@ -84,6 +84,79 @@ def example_body(row):
     return data if len(data) <= EXAMPLE_BODY_MAX else None
 
 
+# Request fields that set how much work a request asks for. Setting them to 1 asks for the smallest job.
+SIZE_FIELD = re.compile(r"^(max_?(new_?|output_?|completion_?)?tokens|max_?(length|results|pages)|num_?(results|images|pages)"
+                        r"|limit|count|n|top_?k|pages?|quantity|length|duration|seconds)$", re.I)
+
+
+def smaller_body(data):
+    """The same request asking for the smallest job (size fields set to 1), as JSON bytes, or None.
+
+    A seller can price by request size (an LLM by output tokens) behind one flat listed price. One quote can't
+    tell that from a seller raising its price; a second, smaller request can: per-request pricing quotes less
+    for less, with the same payee. Still unpaid: the seller answers 402 and does no work."""
+    try:
+        body = json.loads(data)
+    except (TypeError, ValueError):
+        return None
+    changed = False
+
+    def shrink(v):
+        nonlocal changed
+        if isinstance(v, dict):
+            for k, x in list(v.items()):
+                if isinstance(x, int) and not isinstance(x, bool) and x > 1 and SIZE_FIELD.match(str(k)):
+                    v[k], changed = 1, True
+                else:
+                    shrink(x)
+        elif isinstance(v, list):
+            for x in v:
+                shrink(x)
+    shrink(body)
+    return json.dumps(body, separators=(",", ":")).encode() if changed else None
+
+
+def _ask(resource, method, data, headers):
+    """One unpaid request; (status, headers, body) or None if it didn't get an answer."""
+    req = urllib.request.Request(resource, data=data, headers=headers, method=method)
+    try:
+        resp = _opener.open(req, timeout=config.PROBE_TIMEOUT)
+        return resp.status, list(resp.headers.items()), resp.read(65536)
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read(65536)
+        except Exception:
+            body = b""
+        return exc.code, list((exc.headers or {}).items()), body
+    except Exception:
+        return None
+
+
+def smaller_quote(resource, method, data, headers, network, asset):
+    """Ask again with a smaller request; the quote on the same network and asset as (amount, pay_to), or None."""
+    small = smaller_body(data)
+    if not small:
+        return None
+    answer = _ask(resource, method, small, headers)
+    if not answer or answer[0] != 402:
+        return None
+    _, terms = parse_402(answer[1], answer[2])
+    for a in ((terms or {}).get("accepts") or []):
+        if not isinstance(a, dict):
+            continue
+        f = requirement_fields(a)
+        if f.get("network") == network and norm_addr(f.get("asset")) == norm_addr(asset) and f.get("amount"):
+            return f.get("amount"), f.get("pay_to")
+    return None
+
+
+def _well_over(quoted, listed):
+    try:
+        return int(str(quoted)) > 2 * int(str(listed))
+    except (TypeError, ValueError):
+        return False
+
+
 def probe_one(row):
     """Probe a single endpoint row. Returns a dict ready for the probes table."""
     resource, method = row["resource"], (row["method"] or "GET").upper()
@@ -160,6 +233,13 @@ def probe_one(row):
             result["payto_matches"] = int(norm_addr(row["pay_to"]) == norm_addr(quoted["pay_to"]))
         if row["listed_amount"] and quoted.get("amount"):
             result["price_matches"] = int(str(row["listed_amount"]) == str(quoted["amount"]))
+            # A body-priced seller behind a flat listing: ask once more for the smallest job before anyone
+            # reads the higher quote as an overcharge.
+            if data and _well_over(quoted["amount"], row["listed_amount"]):
+                with _host_sem(host):
+                    smaller = smaller_quote(resource, method, data, headers, quoted.get("network"), quoted.get("asset"))
+                if smaller:
+                    result["smaller_amount"], result["smaller_pay_to"] = smaller
         return result
     if 200 <= status < 300:
         # Listed as paid, but served for free. Not dangerous, but the listing is wrong.
@@ -232,7 +312,7 @@ def _client_tls_problem(exc):
 COLUMNS = (
     "resource", "ts", "outcome", "status_code", "latency_ms", "protocol",
     "quoted_amount", "quoted_usd", "quoted_network", "quoted_asset", "quoted_pay_to",
-    "payto_matches", "price_matches", "error", "quoted_example",
+    "payto_matches", "price_matches", "error", "quoted_example", "smaller_amount", "smaller_pay_to",
 )
 
 

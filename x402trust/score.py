@@ -63,6 +63,7 @@ FLAG_TEXT = {
     "sibling_wallet": "Pays into another wallet this service lists",
     "network_changed": "Now asks for payment on a different network than its listing",
     "price_varies": "Price varies by request (within 2×)",
+    "price_by_request": "Price depends on the request: a smaller request was quoted less, with the same payee",
     "payto_code_changed": "The code behind its payout address changed in the last week (EIP-7702 delegation or "
                           "contract code): same address, new software controlling the money",
     "listing_behind": "Raised its price and has held it steady; the listing still shows the earlier price "
@@ -405,6 +406,18 @@ def code_flags(healthy, ctx):
     return {"payto_code_changed"} if norm_addr(quotes[-1]["quoted_pay_to"]) in getattr(ctx, "code_changes", {}) else set()
 
 
+def per_request_pricing(healthy, amounts):
+    latest = next((p for p in reversed(healthy) if p["quoted_amount"]), None)
+    try:
+        small, quoted = latest["smaller_amount"], latest["quoted_amount"]
+        same_payee = latest["smaller_pay_to"] and norm_addr(latest["smaller_pay_to"]) == norm_addr(latest["quoted_pay_to"])
+        listed = amounts.get((latest["quoted_network"], norm_addr(latest["quoted_asset"])))
+        return bool(small and same_payee and listed and int(str(small)) < int(str(quoted))
+                    and int(str(small)) <= 2 * max(listed))
+    except (TypeError, ValueError, IndexError, KeyError):
+        return False
+
+
 def price_flags(ep, healthy):
     _, amounts, schemes = catalog_terms(ep)
     if schemes & VARIABLE_SCHEMES:
@@ -428,6 +441,11 @@ def price_flags(ep, healthy):
     # listing, the seller has fixed it (or changed prices), so older quotes don't count.
     if not ratios or ratios[-1] <= 1:
         return set()
+    # Priced per request behind one flat listing (an LLM charging by output length): asked for the smallest
+    # job, the seller quoted less, to the same payee, and no more than 2x its listing. That's how it prices,
+    # not an overcharge.
+    if per_request_pricing(healthy, amounts):
+        return {"price_by_request"}
     worst = max(ratios)
     if worst <= 1:
         return set()
@@ -525,7 +543,7 @@ def score_endpoint(ep, probes, ctx):
         return {"probes": n, "uptime": round(uptime, 3), "p50_latency_ms": p50,
                 "score": 0, "grade": "—", "flags": sorted(keep | {"retired_by_owner"})}
     if note and note["status"] == "intended":
-        flags -= {"overcharge_10x", "overcharge_2x", "price_varies", "unlisted_wallet", "payout_changed",
+        flags -= {"overcharge_10x", "overcharge_2x", "price_varies", "price_by_request", "unlisted_wallet", "payout_changed",
                   "shared_wallet", "wallet_switched", "rotating_wallet", "sibling_wallet",
                   "free_but_listed"}  # e.g. a no-charge precheck when there's nothing to sell
         # A zero-address quote the owner says is only an example offer (real offers need order

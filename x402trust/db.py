@@ -116,6 +116,10 @@ def _migrate(conn):
     if "quoted_example" not in pcols:  # v0.9.4: the seller marked the quoted offer as an example
         conn.execute("ALTER TABLE probes ADD COLUMN quoted_example INTEGER")
         conn.commit()
+    if "smaller_amount" not in pcols:  # a POST listing's quote for a smaller request, same payee or not
+        conn.execute("ALTER TABLE probes ADD COLUMN smaller_amount TEXT")
+        conn.execute("ALTER TABLE probes ADD COLUMN smaller_pay_to TEXT")
+        conn.commit()
 
 
 def dumps(value) -> str:
