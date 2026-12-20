@@ -95,7 +95,13 @@ export interface GuardOptions {
    *  setting that decided it, like "onUnknown: allow" (null when the verdict decides alone). */
   onResult?: (
     result: CheckResult | { url: string; verdict: "error"; reasons: string[] },
-    decision: { action: "proceed" | "block" | "continue"; policy: string | null },
+    decision: {
+      action: "proceed" | "block" | "continue";
+      policy: string | null;
+      /** SHA-256 of the answer acted on (canonical JSON, receipt removed): equals receipt.result_sha256 on a paid answer. */
+      answer_sha256: string | null;
+      answer_signed: boolean;
+    },
   ) => void;
   fetch?: typeof fetch;
   api?: string;

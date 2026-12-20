@@ -13,7 +13,7 @@ export function canonical(v) {
 }
 
 const fromB64u = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
-const sha256hex = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))]
+export const sha256hex = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(s)))]
   .map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /** Which field of the receipt's `checked` differs from `expect`, or null. 0x values compare without case. */
@@ -74,4 +74,12 @@ export async function verifyReceipt(answer, opts = {}) {
   // A retired key still verifies old receipts; `retired` says so as a field, not only in the reason.
   const retired = key.status === "retired";
   return { valid: true, reason: retired ? "signed with a retired key" : "ok", retired };
+}
+
+// SHA-256 of an answer as the board signs it (canonical JSON, `receipt` removed). On a paid answer it equals
+// receipt.result_sha256, so a log line that carries it can be joined to the signed verdict it acted on.
+export async function answerSha256(answer) {
+  if (!answer || typeof answer !== "object") return null;
+  const { receipt, ...rest } = answer;
+  return sha256hex(canonical(rest));
 }

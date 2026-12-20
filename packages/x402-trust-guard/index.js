@@ -20,7 +20,7 @@ import { parseTarget, verdict, RED } from "./verdict.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
-import { checkedMismatch } from "./receipt.js";
+import { checkedMismatch, answerSha256 } from "./receipt.js";
 
 export { limitPayments, reusePaymentOnRetry } from "./limits.js";
 export { expectPurchase, USDC } from "./expect.js";
@@ -220,14 +220,14 @@ export function trustGuardHook(opts = {}) {
           : `The seller's payout manifest is older than one already seen (sequence ${manifest.sequence}, ${manifest.reason}): a possible rollback.`;
         const result = { url, host: target.host, verdict: "avoid", reasons: [why], pay_to: { address: payTo }, manifest };
         const stop = o.onManifestRefusal === "block";
-        o.onResult?.(result, decided(stop ? "block" : "continue", "onManifestRefusal", o.onManifestRefusal));
+        o.onResult?.(result, await decided(result, stop ? "block" : "continue", "onManifestRefusal", o.onManifestRefusal));
         if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
       }
     }
     if (live?.status === "mismatch") {
       const result = reconcile({ url, host: target.host, verdict: "avoid", reasons: [], pay_to: { address: payTo } }, live);
       const stop = o.onProofMismatch === "block";
-      o.onResult?.(result, decided(stop ? "block" : "continue", "onProofMismatch", o.onProofMismatch));
+      o.onResult?.(result, await decided(result, stop ? "block" : "continue", "onProofMismatch", o.onProofMismatch));
       if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
     }
     let result;
@@ -235,10 +235,12 @@ export function trustGuardHook(opts = {}) {
       result = await check(url, payTo, selectedRequirements);
     } catch (e) {
       const stop = o.onError === "block";
-      o.onResult?.({ url, verdict: "error", reasons: [String(e.message || e)] }, decided(stop ? "block" : "proceed", "onError", o.onError));
+      const failed = { url, verdict: "error", reasons: [String(e.message || e)] };
+      o.onResult?.(failed, await decided(failed, stop ? "block" : "proceed", "onError", o.onError));
       return stop ? { abort: true, reason: `trust check failed: ${e.message || e}` } : undefined;
     }
     if (!result) return;
+    const answer = result; // as the checker returned it: on a paid answer, what its receipt signs
     if (live && live.status !== "mismatch") result = reconcile(result, live);
     if (manifest) result = { ...result, manifest };
     if (result.verdict === "avoid" && holdIsTheOnlyStop(result)) result = await decideHeld(result, url, target, payTo, selectedRequirements);
@@ -250,7 +252,7 @@ export function trustGuardHook(opts = {}) {
     // checked payment from an unknown one let through by policy. It is kept apart from the answer itself,
     // whose receipt covers exactly what the board signed.
     const rule = { caution: "onCaution", unknown: "onUnknown" }[result.verdict];
-    o.onResult?.(result, decided(block ? "block" : "proceed", rule || null, rule ? o[rule] : null));
+    o.onResult?.(result, await decided(answer, block ? "block" : "proceed", rule || null, rule ? o[rule] : null));
     if (block) return { abort: true, reason: new PaymentBlocked(result).message };
   };
 
@@ -286,8 +288,10 @@ export function trustGuardHook(opts = {}) {
   }
 }
 
-function decided(action, rule, setting) {
-  return { action, policy: rule ? `${rule}: ${setting}` : null };
+// answer_sha256 binds the decision to the answer it acted on: on a paid answer it equals the receipt's
+// result_sha256, so the board's signed verdict and the agent's own record of what it did can be joined.
+async function decided(answer, action, rule, setting) {
+  return { action, policy: rule ? `${rule}: ${setting}` : null, answer_sha256: await answerSha256(answer), answer_signed: !!answer?.receipt };
 }
 
 // The hold is the only thing stopping this payment: the address is in the seller's proof (not contradicted),

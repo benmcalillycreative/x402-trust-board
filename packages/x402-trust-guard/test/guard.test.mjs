@@ -164,14 +164,16 @@ test("onResult records what the agent did with an unknown seller, and which sett
   const seen = [];
   await hookOf({ onResult: (r, d) => seen.push([r.verdict, d]) })(args);
   await hookOf({ onUnknown: "block", onResult: (r, d) => seen.push([r.verdict, d]) })(args);
-  assert.deepEqual(seen, [
-    ["unknown", { action: "proceed", policy: "onUnknown: allow" }],
-    ["unknown", { action: "block", policy: "onUnknown: block" }],
+  assert.deepEqual(seen.map(([v, d]) => [v, d.action, d.policy]), [
+    ["unknown", "proceed", "onUnknown: allow"],
+    ["unknown", "block", "onUnknown: block"],
   ]);
+  assert.match(seen[0][1].answer_sha256, /^[0-9a-f]{64}$/);
+  assert.equal(seen[0][1].answer_sha256, seen[1][1].answer_sha256, "same answer, same hash");
   const errs = [];
   await hookOf({ board: "http://127.0.0.1:1/", onResult: (r, d) => errs.push([r.verdict, d]) })(
     { paymentRequired: { resource: { url: `https://${HOST}/good` } }, selectedRequirements: { payTo: GOOD } });
-  assert.deepEqual(errs, [["error", { action: "proceed", policy: "onError: allow" }]]);
+  assert.deepEqual(errs.map(([v, d]) => [v, d.action, d.policy]), [["error", "proceed", "onError: allow"]]);
 });
 
 test("a failed check allows by default and blocks when asked", async () => {
@@ -707,4 +709,12 @@ test("expectPurchase: Circle Gateway batched offers get the week their scheme ne
   assert.match((await run(gw(604900, { name: "USD Coin", version: "2" }))).reason, /stay valid/, "a plain offer keeps the 10-minute rule");
   expectPurchase(fake, { gatewayBatched: false });
   assert.match((await run(gw(604900))).reason, /stay valid/, "gatewayBatched: false treats it like any other offer");
+});
+
+test("answerSha256 hashes an answer the way its receipt does (receipt left out)", async () => {
+  const { answerSha256, canonical, sha256hex } = await import("../receipt.js");
+  const body = { url: "https://x.example/a", verdict: "ok", reasons: ["fine"], score: 0.5 };
+  const want = await sha256hex(canonical(body));
+  assert.equal(await answerSha256({ ...body, receipt: { result_sha256: want, signature: "sig" } }), want);
+  assert.equal(await answerSha256({ reasons: ["fine"], score: 0.5, verdict: "ok", url: "https://x.example/a" }), want, "key order doesn't matter");
 });
