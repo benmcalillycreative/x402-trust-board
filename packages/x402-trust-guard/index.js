@@ -219,31 +219,38 @@ export function trustGuardHook(opts = {}) {
           ? "The seller's signed payout manifest doesn't list this address."
           : `The seller's payout manifest is older than one already seen (sequence ${manifest.sequence}, ${manifest.reason}): a possible rollback.`;
         const result = { url, host: target.host, verdict: "avoid", reasons: [why], pay_to: { address: payTo }, manifest };
-        o.onResult?.(result);
-        if (o.onManifestRefusal === "block") return { abort: true, reason: new PaymentBlocked(result).message };
+        const stop = o.onManifestRefusal === "block";
+        o.onResult?.(result, decided(stop ? "block" : "continue", "onManifestRefusal", o.onManifestRefusal));
+        if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
       }
     }
     if (live?.status === "mismatch") {
       const result = reconcile({ url, host: target.host, verdict: "avoid", reasons: [], pay_to: { address: payTo } }, live);
-      o.onResult?.(result);
-      if (o.onProofMismatch === "block") return { abort: true, reason: new PaymentBlocked(result).message };
+      const stop = o.onProofMismatch === "block";
+      o.onResult?.(result, decided(stop ? "block" : "continue", "onProofMismatch", o.onProofMismatch));
+      if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
     }
     let result;
     try {
       result = await check(url, payTo, selectedRequirements);
     } catch (e) {
-      o.onResult?.({ url, verdict: "error", reasons: [String(e.message || e)] });
-      return o.onError === "block" ? { abort: true, reason: `trust check failed: ${e.message || e}` } : undefined;
+      const stop = o.onError === "block";
+      o.onResult?.({ url, verdict: "error", reasons: [String(e.message || e)] }, decided(stop ? "block" : "proceed", "onError", o.onError));
+      return stop ? { abort: true, reason: `trust check failed: ${e.message || e}` } : undefined;
     }
     if (!result) return;
     if (live && live.status !== "mismatch") result = reconcile(result, live);
     if (manifest) result = { ...result, manifest };
     if (result.verdict === "avoid" && holdIsTheOnlyStop(result)) result = await decideHeld(result, url, target, payTo, selectedRequirements);
-    o.onResult?.(result);
     const block =
       result.verdict === "avoid" ||
       (result.verdict === "caution" && o.onCaution === "block") ||
       (result.verdict === "unknown" && o.onUnknown === "block");
+    // The second argument says what the agent then did and which setting decided it, so a log can tell a
+    // checked payment from an unknown one let through by policy. It is kept apart from the answer itself,
+    // whose receipt covers exactly what the board signed.
+    const rule = { caution: "onCaution", unknown: "onUnknown" }[result.verdict];
+    o.onResult?.(result, decided(block ? "block" : "proceed", rule || null, rule ? o[rule] : null));
     if (block) return { abort: true, reason: new PaymentBlocked(result).message };
   };
 
@@ -277,6 +284,10 @@ export function trustGuardHook(opts = {}) {
     }
     return { ...result, hold_decision: "blocked" };
   }
+}
+
+function decided(action, rule, setting) {
+  return { action, policy: rule ? `${rule}: ${setting}` : null };
 }
 
 // The hold is the only thing stopping this payment: the address is in the seller's proof (not contradicted),

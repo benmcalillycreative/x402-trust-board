@@ -72,7 +72,9 @@ withTrustGuard(client, {
   newPayoutAllowUsd: 0,  // inside the hold, let payments up to this many dollars through
   onNewPayoutReview: undefined, // inside the hold, ask a person about anything bigger
   manifests: false,      // also check the seller's signed payout manifest (see below)
-  onResult: (r) => console.log(r.verdict, r.url, r.reasons),
+  // d.action is what the agent then did ("proceed", "block", "continue") and d.policy the setting that
+  // decided it, like "onUnknown: allow", so a log never counts an unchecked payment as a checked one.
+  onResult: (r, d) => console.log(r.verdict, d.action, d.policy, r.url, r.reasons),
 });
 ```
 

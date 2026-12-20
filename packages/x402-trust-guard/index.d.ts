@@ -90,7 +90,13 @@ export interface GuardOptions {
   manifestState?: Map<string, { highest_seen: number | null }>;
   /** DNS-over-HTTPS JSON endpoint. Default Cloudflare. */
   doh?: string;
-  onResult?: (result: CheckResult | { url: string; verdict: "error"; reasons: string[] }) => void;
+  /** Called with every answer. The second argument records what the agent did with it: "proceed" (paid),
+   *  "block", or "continue" (a DNS or manifest finding the policy let through to the board check), and the
+   *  setting that decided it, like "onUnknown: allow" (null when the verdict decides alone). */
+  onResult?: (
+    result: CheckResult | { url: string; verdict: "error"; reasons: string[] },
+    decision: { action: "proceed" | "block" | "continue"; policy: string | null },
+  ) => void;
   fetch?: typeof fetch;
   api?: string;
   board?: string;

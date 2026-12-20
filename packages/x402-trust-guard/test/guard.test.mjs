@@ -159,6 +159,21 @@ test("unknown sellers pass by default and can be blocked", async () => {
   assert.equal((await hookOf({ onUnknown: "block" })(args)).abort, true);
 });
 
+test("onResult records what the agent did with an unknown seller, and which setting decided it", async () => {
+  const args = { paymentRequired: { resource: { url: "https://nobody.example/x" } }, selectedRequirements: { payTo: GOOD } };
+  const seen = [];
+  await hookOf({ onResult: (r, d) => seen.push([r.verdict, d]) })(args);
+  await hookOf({ onUnknown: "block", onResult: (r, d) => seen.push([r.verdict, d]) })(args);
+  assert.deepEqual(seen, [
+    ["unknown", { action: "proceed", policy: "onUnknown: allow" }],
+    ["unknown", { action: "block", policy: "onUnknown: block" }],
+  ]);
+  const errs = [];
+  await hookOf({ board: "http://127.0.0.1:1/", onResult: (r, d) => errs.push([r.verdict, d]) })(
+    { paymentRequired: { resource: { url: `https://${HOST}/good` } }, selectedRequirements: { payTo: GOOD } });
+  assert.deepEqual(errs, [["error", { action: "proceed", policy: "onError: allow" }]]);
+});
+
 test("a failed check allows by default and blocks when asked", async () => {
   const mk = (onError) => hookOf({ onError, board: "http://127.0.0.1:1/" });
   const args = { paymentRequired: { resource: { url: `https://${HOST}/good` } }, selectedRequirements: { payTo: GOOD } };
