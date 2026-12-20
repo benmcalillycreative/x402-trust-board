@@ -274,8 +274,10 @@ if (r.outcome === "mismatch") throw new Error("payTo isn't in the seller's payou
 | `malformed` | The seller's records are broken | Treat as unproven |
 | `unchecked` | The lookup failed | Decide in advance: block, or pay small amounts only |
 
-Every result also reports `dnssec` (`validated`, `insecure` or `unknown`). Signed records are checked with viem
-when it's installed. The lower-level pieces (`decide`, `parseRecord`, `ProofCache`) are exported too, and the
+Every result also reports `dnssec` (`validated`, `insecure` or `unknown`). It changes no outcome: a `dns`-level
+`verified` rests on the DNS-over-HTTPS resolver that answered. If you need cryptographic evidence that the seller
+vouched for the address, require `level: "dns_signed"` (the payout wallet signed the record) or pass your own
+`verify`. Signed records are checked with viem when it's installed. The lower-level pieces (`decide`, `parseRecord`, `ProofCache`) are exported too, and the
 shared test vectors in [docs/payout-proof-vectors.json](https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-vectors.json)
 let you check your own implementation. What a payout proof is: [settlewatch.com/x402-payout-proof](https://settlewatch.com/x402-payout-proof.html).
 
