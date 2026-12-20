@@ -93,3 +93,94 @@ test("the free check takes the 402's network, so an EVM-only seller's Solana add
   assert.equal(swapped.verdict, "avoid");                      // a swapped address in the proof's own family still is
   assert.ok(!swapped.reasons.some((r) => r.includes("network wasn't given")));
 });
+
+// --- 2026-07-28: stateless requests ---
+const V = "2026-07-28";
+function modernCtx(env, body, headers = {}) {
+  const h = { "cf-connecting-ip": "198.51.100.9", ...headers };
+  let res;
+  return {
+    env,
+    req: { method: "POST", json: async () => body, header: (n) => h[n.toLowerCase()] },
+    json: (obj, status = 200, hd = {}) => (res = { obj, status, headers: hd }),
+    body: (b, status = 200, hd = {}) => (res = { obj: b, status, headers: hd }),
+    get res() { return res; },
+  };
+}
+const meta = { "io.modelcontextprotocol/protocolVersion": V, "io.modelcontextprotocol/clientCapabilities": {} };
+const modern = (id, method, params = {}) => ({ jsonrpc: "2.0", id, method, params: { ...params, _meta: meta } });
+const hdrs = (method, name) => ({ "mcp-protocol-version": V, "mcp-method": method, ...(name ? { "mcp-name": name } : {}) });
+async function runModern(env, body, headers) {
+  const c = modernCtx(env, body, headers);
+  await mcp(c, loadSeller, null);
+  return c.res;
+}
+
+test("2026-07-28: server/discover lists the versions, with cache hints and no session", async () => {
+  const res = await runModern({ SIGNUPS: kv() }, modern(1, "server/discover"), hdrs("server/discover"));
+  assert.equal(res.status, 200);
+  assert.equal(res.obj.result.resultType, "complete");
+  assert.equal(res.obj.result.supportedVersions[0], V);
+  assert.ok(res.obj.result.supportedVersions.includes("2025-11-25"));
+  assert.equal(res.obj.result.cacheScope, "public");
+  assert.ok(res.obj.result.ttlMs > 0);
+  assert.equal(res.obj.result._meta["io.modelcontextprotocol/serverInfo"].title, "Settle Watch");
+  assert.equal(res.headers["Mcp-Session-Id"], undefined);
+});
+
+test("2026-07-28: tools/list carries ttlMs and cacheScope", async () => {
+  const res = await runModern({ SIGNUPS: kv() }, modern(2, "tools/list"), hdrs("tools/list"));
+  assert.equal(res.obj.result.tools[0].name, "check_payment");
+  assert.equal(res.obj.result.resultType, "complete");
+  assert.equal(typeof res.obj.result.ttlMs, "number");
+});
+
+test("2026-07-28: tools/call needs a matching Mcp-Name, base64 form included", async () => {
+  const env = { SIGNUPS: kv() };
+  const body = modern(3, "tools/call", { name: "check_payment", arguments: { url: "https://seller.example/x" } });
+  const ok = await runModern(env, body, hdrs("tools/call", "check_payment"));
+  assert.equal(ok.status, 200);
+  assert.equal(ok.obj.result.resultType, "complete");
+  const b64 = await runModern(env, body, hdrs("tools/call", "=?base64?" + Buffer.from("check_payment").toString("base64") + "?="));
+  assert.equal(b64.status, 200);
+  const missing = await runModern(env, body, hdrs("tools/call"));
+  assert.equal(missing.status, 400);
+  assert.equal(missing.obj.error.code, -32020);
+  const wrong = await runModern(env, body, hdrs("tools/call", "check_listing"));
+  assert.equal(wrong.obj.error.code, -32020);
+});
+
+test("2026-07-28: a version header that disagrees with _meta is a header mismatch", async () => {
+  const res = await runModern({ SIGNUPS: kv() }, modern(4, "tools/list"), { ...hdrs("tools/list"), "mcp-protocol-version": "2025-11-25" });
+  assert.equal(res.status, 400);
+  assert.equal(res.obj.error.code, -32020);
+});
+
+test("2026-07-28: an unknown version gets UnsupportedProtocolVersion with the supported list", async () => {
+  const body = { jsonrpc: "2.0", id: 5, method: "tools/list", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2099-01-01" } } };
+  const res = await runModern({ SIGNUPS: kv() }, body, { "mcp-protocol-version": "2099-01-01", "mcp-method": "tools/list" });
+  assert.equal(res.status, 400);
+  assert.equal(res.obj.error.code, -32022);
+  assert.equal(res.obj.error.data.requested, "2099-01-01");
+  assert.ok(res.obj.error.data.supported.includes(V));
+});
+
+test("2026-07-28: ping is gone and unknown methods are a 404", async () => {
+  const res = await runModern({ SIGNUPS: kv() }, modern(6, "ping"), hdrs("ping"));
+  assert.equal(res.status, 404);
+  assert.equal(res.obj.error.code, -32601);
+});
+
+test("2026-07-28: sessionless callers on one IP share the per-IP ceiling, not the 100 a day", async () => {
+  const env = { SIGNUPS: kv(), MCP_FREE_PER_IP_SESSIONS: "150" };
+  const body = (i) => modern(i, "tools/call", { name: "check_payment", arguments: { url: "https://seller.example/x" } });
+  let ok = 0;
+  for (let i = 0; i < 160; i++) if (!(await runModern(env, body(i), hdrs("tools/call", "check_payment"))).obj.result.isError) ok++;
+  assert.equal(ok, 150);
+});
+
+test("older clients are unchanged: initialize still negotiates a 2025 version", async () => {
+  const res = await run({ SIGNUPS: kv() }, { jsonrpc: "2.0", id: 7, method: "initialize", params: { protocolVersion: "2026-07-28" } });
+  assert.equal(res.obj.result.protocolVersion, "2025-11-25");
+  assert.match(res.headers["Mcp-Session-Id"], SESSION_RE);
+});
