@@ -23,14 +23,29 @@ def pending_reply(url):
     return b"\x00" + PENDING_TAG + fingerprint._varuint(len(payload)) + payload
 
 
+def bitcoin_reply(height=930000):
+    """What a calendar returns once its commitment is in a block: a path ending at a block header attestation."""
+    att = fingerprint._varuint(height)
+    return (b"\xf0\x20" + b"\x11" * 32 + b"\x08" + b"\x00" + fingerprint.BITCOIN_TAG
+            + fingerprint._varuint(len(att)) + att)
+
+
 class Calendar:
     def __init__(self, fail=()):
         self.fail, self.seen = set(fail), []
+
+    confirmed = False
 
     def __call__(self, req, timeout=None):
         url = req.full_url
         if any(url.startswith(f) for f in self.fail):
             raise OSError("calendar down")
+        if "/timestamp/" in url:
+            self.seen.append((url, None))
+            if not self.confirmed:
+                import urllib.error
+                raise urllib.error.HTTPError(url, 404, "Pending confirmation in Bitcoin blockchain", {}, None)
+            return io.BytesIO(bitcoin_reply())
         assert req.get_method() == "POST" and url.endswith("/digest") and len(req.data) == 32
         self.seen.append((url, req.data))
         return io.BytesIO(pending_reply(url[:-len("/digest")]))
@@ -150,6 +165,38 @@ class FingerprintCase(unittest.TestCase):
         self.assertEqual(hashlib.sha256(hashlib.sha256(body).digest() + nonce).digest(), sent)
         self.assertEqual(rest[18:19], b"\x08")
         self.assertEqual(rest[19:], pending_reply("https://a.pool.opentimestamps.org"))
+
+    def test_pending_proofs_are_upgraded_once_bitcoin_confirms(self):
+        import os
+        self.probe("2026-12-19T05:00:00Z")
+        self.run_at("2026-12-20T03:00:00+00:00")
+        out = self.dir / "fingerprints" / "2026-12-19.json.a.ots"
+        pending = out.read_bytes()
+        commitment, at, url = fingerprint.pending_commitment(pending)
+        self.assertEqual(url, "https://a.pool.opentimestamps.org")
+        # Too soon: not even asked.
+        cal = Calendar()
+        self.run_at(dt.datetime.fromtimestamp(out.stat().st_mtime + 600, dt.timezone.utc).isoformat(), cal)
+        self.assertFalse([u for u, _ in cal.seen if "/timestamp/" in u])
+        # Later but not in a block yet: asked for exactly that commitment, file unchanged.
+        later = dt.datetime.fromtimestamp(out.stat().st_mtime + 4 * 3600, dt.timezone.utc).isoformat()
+        cal = Calendar()
+        self.run_at(later, cal)
+        asked = [u for u, _ in cal.seen if "/timestamp/" in u]
+        self.assertIn("https://a.pool.opentimestamps.org/timestamp/" + commitment.hex(), asked)
+        self.assertEqual(out.read_bytes(), pending)
+        # Confirmed: the Bitcoin path is added beside the pending attestation, and it's never asked again.
+        cal = Calendar()
+        cal.confirmed = True
+        self.run_at(later, cal)
+        done = out.read_bytes()
+        self.assertEqual(done, pending[:at] + b"\xff" + pending[at:] + bitcoin_reply())
+        self.assertIsNone(fingerprint.pending_commitment(done))
+        os.utime(out, (0, 0))
+        cal = Calendar()
+        cal.confirmed = True
+        self.run_at(later, cal)
+        self.assertEqual(out.read_bytes(), done)
 
     def test_index_is_published_with_an_explanation(self):
         self.probe("2026-12-19T05:00:00Z")

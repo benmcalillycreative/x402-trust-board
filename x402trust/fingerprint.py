@@ -19,8 +19,9 @@ The first file covers everything before it (from: null); every later file covers
 
 Proving a day later: take any later backup (backup.py), recompute the day's digests with `recompute()` or
 `python3 -m x402trust fingerprint --check DAY`, and compare with the published file. `ots verify` (the official
-OpenTimestamps client) checks the .ots next to it once Bitcoin has confirmed it (a few hours); `ots upgrade`
-saves the confirmed proof into the file.
+OpenTimestamps client) checks the .ots next to it. Each proof starts pending; once Bitcoin has confirmed the
+calendar's commitment (a few hours), run() fetches the completed path and saves it into the file, as `ots upgrade`
+would.
 
 Published as /fingerprints/index.txt, /fingerprints/<day>.json and /fingerprints/<day>.json.<calendar>.ots.
 """
@@ -30,6 +31,7 @@ import gzip
 import hashlib
 import json
 import os
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -138,6 +140,87 @@ def ots_file(file_digest, nonce, calendar_reply):
             + calendar_reply)
 
 
+PENDING_TAG = bytes.fromhex("83dfe30d2ef90c8e")
+BITCOIN_TAG = bytes.fromhex("0588960d73d71901")
+UPGRADE_AFTER_HOURS = 3     # Bitcoin needs a few hours to confirm a calendar's commitment
+UPGRADE_FOR_DAYS = 30       # stop asking after this long (the calendars keep it; `ots upgrade` still works)
+
+
+def _read_varuint(b, i):
+    n = shift = 0
+    while True:
+        byte = b[i]
+        i += 1
+        n |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return n, i
+        shift += 7
+
+
+def pending_commitment(ots):
+    """For a proof this module wrote that is still pending: (commitment, attestation start, calendar url).
+    Follows the calendar's ops from our commitment to its pending attestation. None if the proof is complete,
+    not in the shape stamp() writes, or uses an op this reader doesn't know (it's left for `ots upgrade`)."""
+    if BITCOIN_TAG in ots:
+        return None
+    head = len(OTS_MAGIC) + 2
+    if not ots.startswith(OTS_MAGIC + b"\x01\x08") or ots[head + 32:head + 33] != b"\xf0":
+        return None
+    digest = ots[head:head + 32]
+    n, i = _read_varuint(ots, head + 33)
+    msg = digest + ots[i:i + n]
+    i += n
+    if ots[i:i + 1] != b"\x08":
+        return None
+    msg = hashlib.sha256(msg).digest()
+    i += 1
+    while i < len(ots):
+        op = ots[i]
+        if op == 0x08:
+            msg = hashlib.sha256(msg).digest()
+            i += 1
+        elif op in (0xF0, 0xF1):
+            n, j = _read_varuint(ots, i + 1)
+            arg = ots[j:j + n]
+            msg = msg + arg if op == 0xF0 else arg + msg
+            i = j + n
+        elif op == 0x00 and ots[i + 1:i + 9] == PENDING_TAG:
+            plen, j = _read_varuint(ots, i + 9)
+            ulen, k = _read_varuint(ots, j)
+            if j + plen != len(ots):
+                return None
+            return msg, i, ots[k:k + ulen].decode("utf-8", "replace")
+        else:
+            return None  # a fork or another op: not ours to rewrite
+    return None
+
+
+def upgrade(ots, opener=urllib.request.urlopen):
+    """The same proof with the calendar's Bitcoin path added (as the official client's upgrade writes it),
+    or None while the calendar has nothing yet."""
+    found = pending_commitment(ots)
+    if not found:
+        return None
+    commitment, at, url = found
+    if url.rstrip("/") not in CALENDARS.values():
+        return None  # only ask the calendars we sent it to
+    req = urllib.request.Request(url.rstrip("/") + "/timestamp/" + commitment.hex(),
+                                 headers={"Accept": "application/vnd.opentimestamps.v1",
+                                          "User-Agent": "settlewatch-fingerprint/1"})
+    try:
+        with opener(req, timeout=30) as resp:
+            reply = resp.read(10001)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 404:
+            return None  # not in a block yet
+        raise
+    if not reply or len(reply) > 10000 or reply[:1] == b"\x00" or reply[:2] == b"\xff\x00" \
+            or BITCOIN_TAG not in reply:
+        return None
+    # The pending attestation stays, now beside the ops that lead to Bitcoin.
+    return ots[:at] + b"\xff" + ots[at:] + reply
+
+
 def stamp(file_digest, url, opener=urllib.request.urlopen, nonce=None):
     nonce = nonce or os.urandom(16)
     commit = hashlib.sha256(file_digest + nonce).digest()
@@ -211,6 +294,22 @@ def run(conn, now=None, log=print, opener=urllib.request.urlopen, raw_dir=None):
                 log(f"fingerprint: {url} didn't take {day}: {exc}")
     if stamped or failed:
         log(f"fingerprint: {stamped} proof(s) saved" + (f", {failed} to retry" if failed else ""))
+    # Once Bitcoin has confirmed a calendar's commitment, save the completed proof in place of the pending one.
+    upgraded = 0
+    oldest = (now.date() - dt.timedelta(days=UPGRADE_FOR_DAYS)).isoformat()
+    for out in sorted(d.glob("*.json.*.ots")):
+        if out.name[:10] < oldest or now.timestamp() - out.stat().st_mtime < UPGRADE_AFTER_HOURS * 3600:
+            continue
+        try:
+            done = upgrade(out.read_bytes(), opener=opener)
+        except Exception as exc:  # retried next cycle
+            log(f"fingerprint: couldn't upgrade {out.name}: {exc}")
+            continue
+        if done:
+            out.write_bytes(done)
+            upgraded += 1
+    if upgraded:
+        log(f"fingerprint: {upgraded} proof(s) now confirmed in Bitcoin")
     return made
 
 
