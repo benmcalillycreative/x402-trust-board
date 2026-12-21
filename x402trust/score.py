@@ -207,12 +207,17 @@ VARIABLE_SCHEMES = {"upto", "batch-settlement"}
 LONG_PAYMENT_WINDOW = 3600
 
 
+# Circle's GatewayWallet contract on every EVM chain it supports (developers.circle.com/gateway/references/contract-addresses).
+GATEWAY_WALLETS = {"0x77777777dcc4d5a8b6e418fd04d8997ef11000ee", "0x0077777d7eba4688bdef3e311b846f25870a19b9"}
+
+
 def batched_offer(a):
     """Circle Gateway's batched payments sign against a Gateway deposit and settle in batches, so the scheme itself
-    needs a week-long authorization (it says so in extra.minValiditySeconds). That's the design, not a seller's
-    choice, so it isn't counted as a long window."""
+    needs a week-long authorization. That's the design, not a seller's choice, so it isn't counted as a long window.
+    Only an offer naming the scheme and signing against Circle's own GatewayWallet contract counts: a seller that
+    merely declares minValiditySeconds is judged like any other."""
     extra = a.get("extra") if isinstance(a.get("extra"), dict) else {}
-    return extra.get("name") == "GatewayWalletBatched" or "minValiditySeconds" in extra
+    return extra.get("name") == "GatewayWalletBatched" and str(extra.get("verifyingContract", "")).lower() in GATEWAY_WALLETS
 
 
 def payment_window(listing):

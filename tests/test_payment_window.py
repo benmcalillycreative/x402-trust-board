@@ -17,7 +17,8 @@ WINDOWS = {"/week": 604800, "/short": 300, "/none": None, "/gateway": "gateway"}
 def offer(window):
     a = {"scheme": "exact", "network": "eip155:8453", "asset": USDC, "amount": "1000", "payTo": PAY}
     if window == "gateway":   # Circle Gateway batched: a week-long authorization is the scheme's requirement
-        a.update(maxTimeoutSeconds=604900, extra={"name": "GatewayWalletBatched", "version": "1"})
+        a.update(maxTimeoutSeconds=604900, extra={"name": "GatewayWalletBatched", "version": "1",
+                                                   "verifyingContract": "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE"})
         return a
     if window is not None:
         a["maxTimeoutSeconds"] = window
@@ -63,7 +64,10 @@ class PaymentWindow(unittest.TestCase):
         self.assertIsNone(score.payment_window({"accepts": [offer(None)]}))
         self.assertIsNone(score.payment_window("not a listing"))
         self.assertIsNone(score.payment_window({"accepts": [offer("gateway")]}), "Gateway's batched window is by design")
-        self.assertIsNone(score.payment_window({"accepts": [dict(offer(604800), extra={"minValiditySeconds": 604800})]}))
+        self.assertEqual(score.payment_window({"accepts": [dict(offer(604800), extra={"minValiditySeconds": 604800})]}), 604800,
+                         "a declared minValiditySeconds alone isn't Gateway")
+        fake = dict(offer(604800), extra={"name": "GatewayWalletBatched", "verifyingContract": "0x" + "ab" * 20})
+        self.assertEqual(score.payment_window({"accepts": [fake]}), 604800, "the name on someone else's contract isn't either")
         self.assertEqual(score.severity("long_payment_window"), "info")
 
     def test_flag_is_information_only(self):

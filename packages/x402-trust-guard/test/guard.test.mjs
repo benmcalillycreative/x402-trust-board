@@ -699,12 +699,24 @@ test("board proofs scoped with c= count only on their network (spec 3.1, 6.2)", 
 test("expectPurchase: Circle Gateway batched offers get the week their scheme needs, no more", async () => {
   const hooks = {};
   const fake = { registerPolicy() {}, onBeforePaymentCreation(f) { hooks.before = f; }, onAfterPaymentCreation() {} };
-  const gw = (t, extra = { name: "GatewayWalletBatched", version: "1" }) => ({ scheme: "exact", network: "eip155:8453",
+  const GW = { name: "GatewayWalletBatched", version: "1", verifyingContract: "0x77777777Dcc4d5A8B6E418Fd04D8997ef11000eE" };
+  const gw = (t, extra = GW) => ({ scheme: "exact", network: "eip155:8453",
     asset: USDC, amount: "1000", payTo: GOOD, maxTimeoutSeconds: t, extra });
   const run = (r) => hooks.before({ paymentRequired: { resource: { url: "https://seller.example/x" } }, selectedRequirements: r });
   expectPurchase(fake, {});
   assert.equal(await run(gw(604900)), undefined, "a week plus a little: the scheme's own window");
-  assert.equal(await run(gw(604900, { minValiditySeconds: 604800 })), undefined);
+  assert.equal(await run(gw(608400, { ...GW, minValiditySeconds: 604800 })), undefined, "the week plus the hour");
+  assert.match((await run(gw(608401))).reason, /stay valid/, "one second past it is refused");
+  assert.match((await run(gw(2592000 + 3600, { ...GW, minValiditySeconds: 2592000 }))).reason, /stay valid/,
+    "a declared minValiditySeconds doesn't stretch it");
+  assert.match((await run(gw(604900, { name: "USD Coin", version: "2", minValiditySeconds: 604800 }))).reason, /stay valid/,
+    "a seller declaring minValiditySeconds on a plain offer gets the 10-minute rule");
+  assert.match((await run(gw(604900, { name: "GatewayWalletBatched", version: "1", verifyingContract: "0x" + "ab".repeat(20) }))).reason,
+    /stay valid/, "the Gateway name on someone else's contract gets the 10-minute rule");
+  assert.match((await run(gw(604900, { name: "GatewayWalletBatched", version: "1" }))).reason, /stay valid/,
+    "and so does the name with no contract at all");
+  assert.equal(await run(gw(604900, { ...GW, verifyingContract: "0x0077777d7EBA4688BDeF3E311b846F25870A19B9" })), undefined,
+    "Circle's testnet GatewayWallet counts too");
   assert.match((await run(gw(2592000))).reason, /stay valid for 2592000s/, "30 days is more than the scheme needs");
   assert.match((await run(gw(604900, { name: "USD Coin", version: "2" }))).reason, /stay valid/, "a plain offer keeps the 10-minute rule");
   expectPurchase(fake, { gatewayBatched: false });

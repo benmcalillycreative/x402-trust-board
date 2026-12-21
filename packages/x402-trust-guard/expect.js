@@ -16,6 +16,11 @@
 
 import { OFAC_EVM } from "./sanctions.js";
 
+// Circle's GatewayWallet contract, the same address on every EVM chain it supports (developers.circle.com/gateway/
+// references/contract-addresses): mainnet, then testnet.
+const GATEWAY_WALLETS = new Set(["0x77777777dcc4d5a8b6e418fd04d8997ef11000ee", "0x0077777d7eba4688bdef3e311b846f25870a19b9"]);
+const GATEWAY_WINDOW = 604_800 + 3600; // the scheme's week, plus an hour of slack
+
 /** USDC on the networks x402 sellers use most. Pass `assets` to pay with anything else. */
 export const USDC = {
   "eip155:8453": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
@@ -40,8 +45,8 @@ const big = (x) => { try { return BigInt(String(x)); } catch { return null; } };
  *        (default: USDC on each of `networks`)
  * @param {string|number} [opts.maxAmount]  ceiling for any one payment, in the asset's base units (USDC: 1e6 = $1)
  * @param {number} [opts.maxTimeoutSeconds=600]  refuse authorizations meant to stay valid longer than this
- * @param {boolean} [opts.gatewayBatched=true]  allow Circle Gateway batched offers the window their scheme
- *        requires (a week, stated in extra.minValiditySeconds) plus an hour. Those sign against a Gateway
+ * @param {boolean} [opts.gatewayBatched=true]  allow Circle Gateway batched offers (extra.name GatewayWalletBatched,
+ *        signed against Circle's GatewayWallet contract) the week their scheme requires, plus an hour. Those sign against a Gateway
  *        deposit and settle in batches; anything asking longer than the scheme needs is still refused
  * @param {boolean} [opts.httpsOnly=true]
  * @param {Iterable<string>|((address: string) => boolean)} [opts.sanctioned]  addresses never to pay: a list,
@@ -59,12 +64,14 @@ export function expectPurchase(client, opts = {}) {
   const ceiling = opts.maxAmount != null ? big(opts.maxAmount) : null;
   const maxTimeout = opts.maxTimeoutSeconds ?? 600;
   const gatewayBatched = opts.gatewayBatched ?? true;
-  // Circle Gateway's batched scheme needs a week-long authorization by design; it says so in minValiditySeconds.
+  // Circle Gateway's batched scheme needs a week-long authorization by design. Only an offer that names that scheme
+  // AND signs against Circle's own GatewayWallet contract gets it: that signature can only be redeemed by Gateway,
+  // against the buyer's Gateway deposit. Anything a seller merely declares (minValiditySeconds, a name alone) does
+  // not widen the window.
   const windowLimit = (r) => {
     const e = r && typeof r.extra === "object" && r.extra ? r.extra : {};
-    if (!gatewayBatched || !(e.name === "GatewayWalletBatched" || e.minValiditySeconds != null)) return maxTimeout;
-    const min = Number(e.minValiditySeconds);
-    return Math.max(maxTimeout, (Number.isFinite(min) && min > 0 && min <= 2_592_000 ? min : 604_800) + 3600);
+    const gateway = e.name === "GatewayWalletBatched" && GATEWAY_WALLETS.has(lower(e.verifyingContract));
+    return gatewayBatched && gateway ? Math.max(maxTimeout, GATEWAY_WINDOW) : maxTimeout;
   };
   const httpsOnly = opts.httpsOnly ?? true;
   const sanctioned = typeof opts.sanctioned === "function" ? opts.sanctioned
