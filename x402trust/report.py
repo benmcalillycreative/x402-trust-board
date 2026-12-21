@@ -7,6 +7,11 @@ from collections import Counter, defaultdict
 
 from . import config, db
 from .pages import BRAND_HEAD, SEAL_SVG
+
+# One-click install in Cursor: its MCP deeplink takes the server config as base64 JSON.
+import base64 as _b64
+CURSOR_INSTALL = ("cursor://anysphere.cursor-deeplink/mcp/install?name=settle-watch&config="
+                  + _b64.b64encode(b'{"url":"https://api.settlewatch.com/mcp"}').decode())
 from .score import FLAG_TEXT, RED_FLAGS, WARN_FLAGS, severity
 
 TERMS_FLAGS = {"wallet_switched", "burn_address", "overcharge_10x", "overcharge_2x", "unlisted_wallet",
@@ -444,6 +449,8 @@ h1 {{ font-size:26px; margin:0 0 4px; letter-spacing:-.01em; }}
 .way b {{ display:block; font-size:14px; margin-bottom:2px; }}
 .way span {{ display:block; color:var(--muted); font-size:13px; margin-bottom:6px; }}
 .way span code {{ font-size:12.5px; }}
+.howto {{ margin:8px 0 0; font-size:12.5px; color:var(--muted); }}
+.howto code {{ font-size:12px; overflow-wrap:anywhere; }}
 .way > code {{ display:block; font-size:12.5px; background:var(--chip); padding:6px 8px; border-radius:6px; overflow-x:auto; white-space:nowrap; }}
 .start .more {{ grid-column:1/-1; margin:0; font-size:13px; color:var(--muted); }}
 .start .more a {{ color:var(--accent); }}
@@ -503,7 +510,8 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 <p class="pitch">Check an x402 seller before your agent pays it.</p>
 <p class="pitch2">Built on payout proofs: sellers publish their payout wallet in their own DNS, so a hijacked server can't send your agent's payment somewhere else. Plus weeks of history on every listing.</p>
 <div class="start">
-  <div class="way"><b>In Claude, Cursor or any MCP client</b><span>Add the connector, free, no key:</span><code>https://api.settlewatch.com/mcp</code></div>
+  <div class="way"><b>In Claude, Cursor, Grok or any MCP client</b><span>Add the connector, free, no key:</span><code>https://api.settlewatch.com/mcp</code>
+    <p class="howto"><a href="{CURSOR_INSTALL}">Add to Cursor</a> · Claude: Settings, Connectors, Add custom connector, paste the address · Claude Code: <code>claude mcp add --transport http settle-watch https://api.settlewatch.com/mcp</code> · Grok: tell it "add the MCP server https://api.settlewatch.com/mcp"</p></div>
   <div class="way"><b>In your agent's code</b><span><code>npm install x402-trust-guard</code>, then one line on your x402 client. It stops the payment when the seller looks unsafe:</span><code>withTrustGuard(client);</code></div>
   <p class="more"><a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">Guard docs</a> · <a href="method.html">What it checks, and what it can't</a> · <a href="verify.html">Sellers: prove your payout wallet</a><br>Guides: <a href="verify-x402-seller.html">verify a seller before paying</a> · <a href="x402-payout-proof.html">what a payout proof is</a> · <a href="x402-payment-security.html">security checklist</a></p>
 </div>
