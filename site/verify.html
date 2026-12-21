@@ -149,6 +149,10 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
         <label>Name</label><pre id="txtName"></pre>
         <label>Value</label><pre id="txtValue"></pre>
         <div class="row" style="margin-top:8px"><div style="flex:0 0 auto"><button class="ghost" id="copyTxt">Copy value</button></div></div>
+        <div id="oneClick" style="display:none;margin-top:12px">
+          <button type="button" id="oneClickBtn">Publish with one click</button>
+          <p class="note" id="oneClickNote"></p>
+        </div>
         <p class="note">One record per payout address. Some DNS providers want the name without your domain on the end
           (just <code id="txtShort"></code>).</p>
       </div>
@@ -252,7 +256,7 @@ function render() {
   const sigOk = /^0x[0-9a-fA-F]{130,}$/.test(s.sig);
   $("out").classList.toggle("show", ready && sigOk);
   $("outWaiting").style.display = ready && sigOk ? "none" : "block";
-  if (!(ready && sigOk)) return;
+  if (!(ready && sigOk)) { hideOneClick(); return; }
   const file = { version: 1, domain: s.domain, payTo: [{ address: s.addr, issued: s.issued, signature: s.sig }] };
   $("fileUrl").textContent = "https://" + s.domain + "/.well-known/x402-payto.json";
   $("fileOut").textContent = JSON.stringify(file, null, 2);
@@ -262,9 +266,35 @@ function render() {
   $("txtName").textContent = "_x402-payto." + s.domain;
   $("txtShort").textContent = "_x402-payto" + (s.domain.split(".").length > 2 ? "." + s.domain.split(".").slice(0, -2).join(".") : "");
   $("txtValue").textContent = "v=x402payto1; a=" + s.addr + "; d=" + s.issued + "; s=" + s.sig;
+  if (!shared) oneClickSoon(s); else $("oneClick").style.display = "none";
 }
+// One click: when the domain's DNS provider supports Settle Watch's Domain Connect template, a signed link to the
+// provider's own page, where the seller sees this exact record and approves it. Otherwise nothing is shown.
+let oneClickTimer = null, oneClickUrl = null, oneClickFor = "";
+function oneClickSoon(s) {
+  const key = [s.domain, s.addr, s.issued, s.sig].join("|");
+  if (key === oneClickFor) return;
+  oneClickFor = key; oneClickUrl = null; $("oneClick").style.display = "none";
+  clearTimeout(oneClickTimer);
+  oneClickTimer = setTimeout(async () => {
+    const q = new URLSearchParams({ domain: s.domain, address: s.addr, issued: s.issued, signature: s.sig });
+    try {
+      const r = await fetch("https://api.settlewatch.com/v1/domain-connect?" + q.toString(), { cache: "no-store" }).then((x) => x.json());
+      if (oneClickFor !== key || !r.supported || !/^https:\/\//.test(r.url || "")) return;
+      oneClickUrl = r.url;
+      $("oneClickBtn").textContent = "Publish with one click at " + r.provider;
+      $("oneClickNote").textContent = (r.signature_checked === false
+        ? "Careful: this signature doesn't match the address. Sign again with that wallet first. " : "") +
+        r.provider + " shows you this exact record and asks you to approve it. Nothing is changed until you do.";
+      $("oneClick").style.display = "block";
+    } catch (e) {}
+  }, 600);
+}
+$("oneClickBtn").onclick = () => { if (oneClickUrl) window.location.href = oneClickUrl; };
 // A non-EVM address: no signing step (not defined for these yet); the record and file entry carry n= / namespace.
+function hideOneClick() { oneClickFor = ""; oneClickUrl = null; $("oneClick").style.display = "none"; }
 function renderNonEvm(s) {
+  hideOneClick();
   const ready = validDomain(s.domain) && validNs(s.ns);
   $("message").textContent = !validDomain(s.domain) ? "Enter the domain your endpoints run on."
     : !validNs(s.ns) ? "Enter the chain's CAIP-2 namespace (3 to 8 lowercase letters, digits or dashes)."

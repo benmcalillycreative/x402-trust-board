@@ -24,6 +24,7 @@ import { withPayeeName } from "./payee.js";
 import { payerOf, publicKeys, signReceipt } from "./receipt.js";
 import { countDemand, demand } from "./demand.js";
 import { proofTest } from "./prooftest.js";
+import { oneClick } from "./domainconnect.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
@@ -304,6 +305,19 @@ app.get("/v1/proof-test", async (c) => {
   const out = await proofTest({ domain: c.req.query("domain"), address: c.req.query("address"),
     network: c.req.query("network") || null, verify: verifySig });
   return cors(c, c.json(out, out.error ? 400 : 200, { "cache-control": "no-store" }));
+});
+
+// "Publish with one click" on the verify page: a signed Domain Connect link to the seller's own DNS provider,
+// when it supports Settle Watch's template (domainconnect.js). Free; the provider asks the seller before writing.
+app.options("/v1/domain-connect", (c) => cors(c, c.body(null, 204)));
+app.get("/v1/domain-connect", async (c) => {
+  if (!(await underLimit(c.env, c.req.header("cf-connecting-ip") || "?", "dc", 200))) {
+    return cors(c, c.json({ supported: false, reason: "rate_limited", error: "Too many tries today; try again tomorrow." }, 429));
+  }
+  const q = (k) => c.req.query(k) || null;
+  const out = await oneClick({ domain: q("domain"), address: q("address"), network: q("network"), issued: q("issued"),
+    signature: q("signature"), keyPem: c.env.DC_SIGNING_KEY || "", verify: verifySig, doh: c.env.DOH_URL || undefined });
+  return cors(c, c.json(out, out.reason === "invalid" ? 400 : 200, { "cache-control": "no-store" }));
 });
 
 // Reject bad input before the paywall, so nobody pays for a typo.

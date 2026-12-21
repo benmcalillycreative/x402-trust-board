@@ -1,0 +1,51 @@
+# Makes the Domain Connect signing key (worker/src/domainconnect.js) without anyone handling the private half:
+# it is generated here, stored straight into the Worker as the DC_SIGNING_KEY secret, and deleted. The job summary
+# shows the public key as the TXT records to publish at _dck1.settlewatch.com.
+# Runs only by hand (Actions -> "Domain Connect signing key" -> Run workflow, type "create").
+# Running it again replaces the key: publish the new TXT records right away, or one-click links stop verifying.
+name: Domain Connect signing key
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "create" to make a new key (this replaces any existing one)'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  key:
+    if: ${{ github.event.inputs.confirm == 'create' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Make the key and store it in the Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          umask 077
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/dc.pem" 2>/dev/null
+          npx wrangler secret put DC_SIGNING_KEY < "$RUNNER_TEMP/dc.pem"
+          openssl pkey -in "$RUNNER_TEMP/dc.pem" -pubout -outform DER | base64 -w0 > "$RUNNER_TEMP/pub.b64"
+          shred -u "$RUNNER_TEMP/dc.pem"
+          PUB=$(cat "$RUNNER_TEMP/pub.b64")
+          {
+            echo "### Publish these TXT records at _dck1.settlewatch.com"
+            echo
+            echo "Delete any older _dck1 records first. One record per line, exactly as shown:"
+            echo
+            echo '```'
+            n=1; for part in $(echo "$PUB" | fold -w 200); do echo "p=$n,a=RS256,d=$part"; n=$((n+1)); done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          n=1; for part in $(echo "$PUB" | fold -w 200); do echo "DCKEY p=$n,a=RS256,d=$part"; n=$((n+1)); done
