@@ -75,7 +75,9 @@ withTrustGuard(client, {
   // d.action is what the agent then did ("proceed", "block", "continue") and d.policy the setting that
   // decided it, like "onUnknown: allow", so a log never counts an unchecked payment as a checked one.
   // d.answer_sha256 is the hash of the answer acted on; on a paid answer it equals receipt.result_sha256,
-  // so the agent's record joins to the board's signed verdict.
+  // so the agent's record joins to the board's signed verdict. It is null when the check itself failed.
+  // d.answer_signed only means the answer carried a receipt, not that the receipt is valid: the guard
+  // doesn't verify receipts while paying, so compare the two hashes (or run verifyReceipt) before relying on it.
   onResult: (r, d) => console.log(r.verdict, d.action, d.policy, r.url, r.reasons),
 });
 ```

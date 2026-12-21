@@ -236,7 +236,7 @@ export function trustGuardHook(opts = {}) {
     } catch (e) {
       const stop = o.onError === "block";
       const failed = { url, verdict: "error", reasons: [String(e.message || e)] };
-      o.onResult?.(failed, await decided(failed, stop ? "block" : "proceed", "onError", o.onError));
+      o.onResult?.(failed, await decided(failed, stop ? "block" : "proceed", "onError", o.onError, false));
       return stop ? { abort: true, reason: `trust check failed: ${e.message || e}` } : undefined;
     }
     if (!result) return;
@@ -290,8 +290,16 @@ export function trustGuardHook(opts = {}) {
 
 // answer_sha256 binds the decision to the answer it acted on: on a paid answer it equals the receipt's
 // result_sha256, so the board's signed verdict and the agent's own record of what it did can be joined.
-async function decided(answer, action, rule, setting) {
-  return { action, policy: rule ? `${rule}: ${setting}` : null, answer_sha256: await answerSha256(answer), answer_signed: !!answer?.receipt };
+// It is null when no board answer was acted on (the check itself failed). answer_signed only says the answer
+// carried a receipt: the guard doesn't verify receipts while paying, so compare answer_sha256 with
+// receipt.result_sha256 (or run verifyReceipt) before treating it as verified.
+async function decided(answer, action, rule, setting, fromBoard = true) {
+  return {
+    action,
+    policy: rule ? `${rule}: ${setting}` : null,
+    answer_sha256: fromBoard ? await answerSha256(answer) : null,
+    answer_signed: fromBoard && !!answer?.receipt,
+  };
 }
 
 // The hold is the only thing stopping this payment: the address is in the seller's proof (not contradicted),

@@ -174,6 +174,8 @@ test("onResult records what the agent did with an unknown seller, and which sett
   await hookOf({ board: "http://127.0.0.1:1/", onResult: (r, d) => errs.push([r.verdict, d]) })(
     { paymentRequired: { resource: { url: `https://${HOST}/good` } }, selectedRequirements: { payTo: GOOD } });
   assert.deepEqual(errs.map(([v, d]) => [v, d.action, d.policy]), [["error", "proceed", "onError: allow"]]);
+  assert.equal(errs[0][1].answer_sha256, null, "no board answer, no hash");
+  assert.equal(errs[0][1].answer_signed, false);
 });
 
 test("a failed check allows by default and blocks when asked", async () => {
@@ -715,8 +717,14 @@ test("expectPurchase: Circle Gateway batched offers get the week their scheme ne
     /stay valid/, "the Gateway name on someone else's contract gets the 10-minute rule");
   assert.match((await run(gw(604900, { name: "GatewayWalletBatched", version: "1" }))).reason, /stay valid/,
     "and so does the name with no contract at all");
-  assert.equal(await run(gw(604900, { ...GW, verifyingContract: "0x0077777d7EBA4688BDeF3E311b846F25870A19B9" })), undefined,
-    "Circle's testnet GatewayWallet counts too");
+  const TESTNET_GW = { ...GW, verifyingContract: "0x0077777d7EBA4688BDeF3E311b846F25870A19B9" };
+  assert.match((await run(gw(604900, TESTNET_GW))).reason, /stay valid/,
+    "Circle's testnet GatewayWallet in a Base mainnet offer gets the 10-minute rule");
+  expectPurchase(fake, { networks: ["eip155:8453", "eip155:84532"] });
+  assert.equal(await run({ ...gw(604900, TESTNET_GW), network: "eip155:84532", asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e" }),
+    undefined, "and the week on Base Sepolia");
+  assert.match((await run({ ...gw(604900), network: "eip155:84532", asset: "0x036cbd53842c5426634e7929541ec2318f3dcf7e" })).reason,
+    /stay valid/, "the mainnet GatewayWallet on a testnet gets the 10-minute rule");
   assert.match((await run(gw(2592000))).reason, /stay valid for 2592000s/, "30 days is more than the scheme needs");
   assert.match((await run(gw(604900, { name: "USD Coin", version: "2" }))).reason, /stay valid/, "a plain offer keeps the 10-minute rule");
   expectPurchase(fake, { gatewayBatched: false });

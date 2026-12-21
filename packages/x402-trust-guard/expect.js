@@ -17,8 +17,19 @@
 import { OFAC_EVM } from "./sanctions.js";
 
 // Circle's GatewayWallet contract, the same address on every EVM chain it supports (developers.circle.com/gateway/
-// references/contract-addresses): mainnet, then testnet.
-const GATEWAY_WALLETS = new Set(["0x77777777dcc4d5a8b6e418fd04d8997ef11000ee", "0x0077777d7eba4688bdef3e311b846f25870a19b9"]);
+// references/contract-addresses). The mainnet contract counts only on a mainnet, the testnet one only on a testnet,
+// so a testnet GatewayWallet named in a Base mainnet offer doesn't get the week (after septagos, AgentKit #1576).
+const GATEWAY_MAINNET = "0x77777777dcc4d5a8b6e418fd04d8997ef11000ee";
+const GATEWAY_TESTNET = "0x0077777d7eba4688bdef3e311b846f25870a19b9";
+// EVM testnets x402 sellers use: Sepolia and the Sepolia of each L2, Amoy, Fuji, and the other chains Circle
+// lists Gateway testnets on.
+const EVM_TESTNETS = new Set(["11155111", "84532", "421614", "11155420", "80002", "43113", "1301", "4801", "57054", "1328", "998"]);
+const gatewayContractFits = (contract, network) => {
+  const m = /^eip155:(\d+)$/.exec(String(network || ""));
+  if (!m) return false;
+  const testnet = EVM_TESTNETS.has(m[1]);
+  return contract === (testnet ? GATEWAY_TESTNET : GATEWAY_MAINNET);
+};
 const GATEWAY_WINDOW = 604_800 + 3600; // the scheme's week, plus an hour of slack
 
 /** USDC on the networks x402 sellers use most. Pass `assets` to pay with anything else. */
@@ -70,7 +81,7 @@ export function expectPurchase(client, opts = {}) {
   // not widen the window.
   const windowLimit = (r) => {
     const e = r && typeof r.extra === "object" && r.extra ? r.extra : {};
-    const gateway = e.name === "GatewayWalletBatched" && GATEWAY_WALLETS.has(lower(e.verifyingContract));
+    const gateway = e.name === "GatewayWalletBatched" && gatewayContractFits(lower(e.verifyingContract), r.network);
     return gatewayBatched && gateway ? Math.max(maxTimeout, GATEWAY_WINDOW) : maxTimeout;
   };
   const httpsOnly = opts.httpsOnly ?? true;
