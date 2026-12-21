@@ -124,6 +124,12 @@ details{margin-top:12px}details summary{cursor:pointer}details form.alert{margin
 """
 
 
+# House style (site/brand.css): the seal mark, and the tags that load it after each page's own styles.
+SEAL_SVG = '<svg viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="currentColor"><circle cx="50" cy="50" r="45" stroke-width="5"/><circle cx="50" cy="50" r="33" stroke-width="2"/><path d="M34 51 L45 62 L67 38" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter"/></svg>'
+BRAND_HEAD = '<link rel="icon" href="/seal.svg" type="image/svg+xml"><link rel="stylesheet" href="/brand.css">'
+BRAND_LINK = f'<a class="brand small" href="/">{SEAL_SVG}<span>Settle Watch</span></a>'
+
+
 SHARE_IMAGE = "https://settlewatch.com/og.png"
 
 
@@ -144,7 +150,7 @@ def page(title, body, description="", alternate=None):
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}">'
             f'{share_tags(title, description or "Check an x402 seller before your agent pays it.")}'
-            f'<style>{PAGE_CSS}</style></head><body><main>{body}{run_by()}</main></body></html>')
+            f'<style>{PAGE_CSS}</style>{BRAND_HEAD}</head><body><main>{BRAND_LINK}{body}{run_by()}</main></body></html>')
 
 
 def run_by():
@@ -234,7 +240,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
     grades = Counter(r["grade"] for r in rows)
     red = sum(1 for r in rows if any(severity(f) == "red" for f in r["flags"]))
     body = [f'<p class="muted"><a href="../index.html">Settle Watch</a> / <a href="../sellers.html">Sellers</a></p>',
-            f'<div class="top"><div class="grade" style="background:{color}">{esc(grade or "—")}</div>'
+            f'<div class="top"><div class="grade" style="background:{color};color:{color}">{esc(grade or "—")}</div>'
             f'<div><h1>{esc(name)}</h1><p class="sub"><code>{esc(host)}</code>'
             + (f' · <a href="https://{esc(site)}" rel="nofollow noopener">{esc(site)} ↗</a>' if site else "")
             + "</p></div></div>"]

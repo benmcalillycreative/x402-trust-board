@@ -65,6 +65,9 @@ for f in site/*.html; do
 done
 # Images for link previews (share cards).
 for f in site/*.png site/*.svg; do if [ -f "$f" ]; then cp "$f" "$SITE/"; fi; done
+# House style: the shared stylesheet and its fonts (every page links /brand.css).
+[ -f site/brand.css ] && cp site/brand.css "$SITE/brand.css"
+[ -d site/fonts ] && mkdir -p "$SITE/fonts" && cp site/fonts/* "$SITE/fonts/"
 # The board's own domain (GitHub Pages reads it from this file; github.io links redirect there).
 # Set X402T_PUBLISH_DOMAIN= (empty) in settings.env to publish without one.
 DOMAIN="${X402T_PUBLISH_DOMAIN-settlewatch.com}"

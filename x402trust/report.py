@@ -6,6 +6,7 @@ from pathlib import Path
 from collections import Counter, defaultdict
 
 from . import config, db
+from .pages import BRAND_HEAD, SEAL_SVG
 from .score import FLAG_TEXT, RED_FLAGS, WARN_FLAGS, severity
 
 TERMS_FLAGS = {"wallet_switched", "burn_address", "overcharge_10x", "overcharge_2x", "unlisted_wallet",
@@ -496,9 +497,9 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 .about p {{ margin:0 0 12px; }}
 .about code {{ font-size:13px; background:var(--chip); padding:1px 4px; border-radius:4px; }}
 .about a {{ color:var(--accent); }}
-</style></head>
+</style>{BRAND_HEAD}</head>
 <body><main>
-<h1>Settle Watch</h1>
+<h1 class="brand">{SEAL_SVG}<span>Settle Watch</span></h1>
 <p class="pitch">Check an x402 seller before your agent pays it.</p>
 <p class="pitch2">Built on payout proofs: sellers publish their payout wallet in their own DNS, so a hijacked server can't send your agent's payment somewhere else. Plus weeks of history on every listing.</p>
 <div class="start">

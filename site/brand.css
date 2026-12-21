@@ -1,0 +1,80 @@
+/* Settle Watch house style: receipt paper, typewriter type, rubber-stamp ink.
+   Loaded after each page's own <style>, so these tokens and rules win. */
+@font-face{font-family:"Courier Prime";font-weight:400;font-display:swap;src:url(/fonts/courier-prime-400.woff2) format("woff2")}
+@font-face{font-family:"Courier Prime";font-weight:700;font-display:swap;src:url(/fonts/courier-prime-700.woff2) format("woff2")}
+@font-face{font-family:Oswald;font-weight:700;font-display:swap;src:url(/fonts/oswald-700.woff2) format("woff2")}
+
+:root{
+  --bg:#f3eee2;--panel:#fbf8ef;--ink:#1d1b19;--muted:#6d665a;--line:#d9d0bd;
+  --accent:#1d1b19;--red:#b5301f;--redbg:#f6e1d9;--chip:#ebe4d4;--code:#ece5d6;
+  --warn:#8a5a00;--warnbg:#f5e8c8;--good:#2f6b3a;--goodbg:#e2ecd9;
+  --gA:#2f6b3a;--gB:#5b7a2a;--gC:#9a6a12;--gD:#b25218;--gF:#b5301f;--gx:#8a8273;
+  --stamp:"Oswald","Arial Narrow",Impact,sans-serif;
+  --type:"Courier Prime","Courier New",ui-monospace,monospace;
+  --grain:.5;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#191714;--panel:#221f1b;--ink:#ece5d6;--muted:#a39a8a;--line:#3a352e;
+  --accent:#ece5d6;--red:#e5654f;--redbg:#3a1d17;--chip:#2c2823;--code:#26221d;
+  --warn:#e7bd62;--warnbg:#3a2f17;--good:#8fca8f;--goodbg:#1f2e1d;
+  --gA:#8fca8f;--gB:#b5cf7a;--gC:#e7bd62;--gD:#ee9a5f;--gF:#e5654f;--gx:#8f877a;--grain:.18;
+}}
+:root[data-theme="dark"]{
+  --bg:#191714;--panel:#221f1b;--ink:#ece5d6;--muted:#a39a8a;--line:#3a352e;
+  --accent:#ece5d6;--red:#e5654f;--redbg:#3a1d17;--chip:#2c2823;--code:#26221d;
+  --warn:#e7bd62;--warnbg:#3a2f17;--good:#8fca8f;--goodbg:#1f2e1d;
+  --gA:#8fca8f;--gB:#b5cf7a;--gC:#e7bd62;--gD:#ee9a5f;--gF:#e5654f;--gx:#8f877a;--grain:.18;
+}
+
+/* paper grain */
+body{background-color:var(--bg)}
+body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;opacity:var(--grain);
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .45  0 0 0 0 .40  0 0 0 0 .32  0 0 0 .2 0'/></filter><rect width='240' height='240' filter='url(%23n)'/></svg>")}
+main{position:relative;z-index:1}
+
+/* links: ink with a stamp-red underline */
+a{color:var(--accent);text-decoration-color:var(--red);text-underline-offset:3px;text-decoration-thickness:1.5px}
+a:hover{text-decoration-thickness:2.5px}
+
+/* typewriter for headings, numbers and labels */
+h1,h2,h3,.pitch,.stat b,th,.sub b,.card h2{font-family:var(--type)}
+h1{font-weight:700;letter-spacing:.01em}
+h2{font-weight:700}
+.pitch{font-weight:700;letter-spacing:0}
+th{letter-spacing:.08em}
+.stat b{font-weight:700}
+
+/* masthead */
+.brand{display:flex;align-items:center;gap:12px;margin:0 0 6px;text-decoration:none;color:var(--ink)}
+.brand svg{flex:none;width:52px;height:52px;color:var(--red);transform:rotate(-8deg)}
+.brand span{font:700 26px/1 var(--type);letter-spacing:.04em;text-transform:uppercase}
+.brand.small svg{width:34px;height:34px}.brand.small span{font-size:17px}
+.brand.small{margin-bottom:14px}
+
+/* receipt panels: square corners, dashed rules */
+.stat,.way,.wrap,.card,.box,pre{border-radius:3px}
+.stat,.way,.card,.box{border-style:solid}
+th,td{border-bottom-style:dashed}
+.about{border-top:2px dashed var(--line)}
+hr{border:0;border-top:2px dashed var(--line)}
+
+/* grades become stamps */
+.grade{background:transparent!important;border:3px solid currentColor;border-radius:4px;font-family:var(--stamp);
+  font-weight:700;transform:rotate(-5deg)}
+.grade.gA{color:var(--gA)}.grade.gB{color:var(--gB)}.grade.gC{color:var(--gC)}
+.grade.gD{color:var(--gD)}.grade.gF{color:var(--gF)}.grade.gx{color:var(--gx)}
+
+/* flags and chips become little stamps */
+.flag,.chip{font-family:var(--stamp);font-weight:700;text-transform:uppercase;letter-spacing:.06em;font-size:11px;
+  background:transparent!important;border:1.5px solid currentColor;border-radius:3px;padding:1px 6px;color:var(--muted)}
+.flag.red,.chip.red{color:var(--red)}
+.flag.warn,.chip.warn{color:var(--warn)}
+.flag.good,.chip.good{color:var(--good)}
+.proto,.cur{font-family:var(--stamp);text-transform:uppercase;letter-spacing:.06em;border-width:1.5px;border-radius:3px}
+.stat.red b{color:var(--red)}
+
+/* buttons and inputs */
+button,form.alert button{background:var(--ink)!important;color:var(--bg)!important;border-radius:3px!important;
+  font-family:var(--type)!important;font-weight:700;letter-spacing:.03em}
+input[type=search],input[type=email],input[type=text],select,textarea{border-radius:3px!important}
+code{border-radius:3px}
