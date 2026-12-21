@@ -5,16 +5,18 @@ the customer is sent to their own DNS provider, sees exactly which record will b
 Cloudflare supports it, so a seller whose DNS is on Cloudflare could publish their payout proof from
 settlewatch.com/verify without touching DNS settings by hand.
 
-The two templates here produce exactly the records the spec defines (both checked against the board's parser):
+The three templates here produce exactly the records the spec defines (all checked against the board's parser).
+Submitted as Domain-Connect/Templates#4256.
 
 | Template | Record at `_x402-payto.<domain>` |
 | --- | --- |
 | `settlewatch.com.payoutproof.json` | `v=x402payto1; a=<address>` |
 | `settlewatch.com.payoutproof-network.json` | `v=x402payto1; a=<address>; c=<network>` |
+| `settlewatch.com.payoutproof-signed.json` | `v=x402payto1; a=<address>; d=<issued>; s=<signature>` |
 
 Applying one twice (say a Base wallet and a Solana wallet) adds two records; Cloudflare treats TXT records
-as conflicting only when their content is identical. Wallet-signed records (`d=` and `s=`) stay a manual
-step for now, because the signature has to come from the seller's wallet.
+as conflicting only when their content is identical. The signed template takes the signature the seller makes
+in their wallet on settlewatch.com/verify, so the strongest level is one click too.
 
 ## Steps (Cloudflare's documented process)
 
