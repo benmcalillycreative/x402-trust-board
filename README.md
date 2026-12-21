@@ -248,6 +248,17 @@ can ship it; publish it with `cd packages/x402-trust-guard && npm publish`.
 compares itself with the previous one. `run` writes last month's issue by itself in the first three
 days of each month.
 
+## History fingerprints (daily, public)
+
+The history stays private, but each finished UTC day gets a public fingerprint at
+`settlewatch.com/fingerprints/`: a small file of SHA-256 digests of everything the board recorded
+that day (raw 402 answers, probes, listing, grade, payout-proof and wallet-code history), naming the
+previous day's file, so the files form a chain. Each file is sent to two OpenTimestamps calendars,
+which anchor it in Bitcoin, so no one can backdate one (`ots verify fingerprints/<day>.json.a.ots`).
+To show later that a day's record is unchanged, restore any later backup and run
+`python3 -m x402trust fingerprint <day>`. `run.sh` makes the fingerprint before each publish
+(`fingerprint.py`); the first file covers everything before it.
+
 ## Automatic updates
 
 When this folder is a git checkout of the `main` branch, `run.sh` checks GitHub for new code

@@ -1,0 +1,225 @@
+"""Daily public fingerprint of the board's history, so its record of the past can be shown not to have changed.
+
+    python3 -m x402trust fingerprint     # run.sh calls this each cycle, before publishing; it acts once per UTC day
+
+The history itself stays private. What gets published is a short file per finished UTC day holding SHA-256
+digests of everything the board recorded that day, plus the previous day's file digest, so the files form a
+chain: changing any past day would change every file after it. Each day's file is also sent to OpenTimestamps
+calendars, which anchor it in the Bitcoin blockchain, so nobody (including Settle Watch) can backdate one.
+
+What a day's file commits to
+  raw-402-answers   each finished day's raw 402 answers (DATA_DIR/raw/<day>.jsonl.gz), digest of the
+                    decompressed lines, so recompressing doesn't change it
+  probes, listing_history, scores_history, payout_history, payto_code_history
+                    the rows dated that day (ts / first_seen), every column in the order named in the file,
+                    sorted, one canonical JSON array per line
+On-chain counts (chain_daily) are left out: they come from the public chain and can be recounted by anyone.
+
+The first file covers everything before it (from: null); every later file covers exactly one day.
+
+Proving a day later: take any later backup (backup.py), recompute the day's digests with `recompute()` or
+`python3 -m x402trust fingerprint --check DAY`, and compare with the published file. `ots verify` (the official
+OpenTimestamps client) checks the .ots next to it once Bitcoin has confirmed it (a few hours); `ots upgrade`
+saves the confirmed proof into the file.
+
+Published as /fingerprints/index.txt, /fingerprints/<day>.json and /fingerprints/<day>.json.<calendar>.ots.
+"""
+
+import datetime as dt
+import gzip
+import hashlib
+import json
+import os
+import urllib.request
+from pathlib import Path
+
+from . import config
+
+VERSION = 1
+TABLES = (("probes", "ts"), ("listing_history", "ts"), ("scores_history", "ts"),
+          ("payout_history", "first_seen"), ("payto_code_history", "ts"))
+CALENDARS = {"a": "https://a.pool.opentimestamps.org", "b": "https://b.pool.opentimestamps.org"}
+GENESIS = "0" * 64
+OTS_MAGIC = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94"
+STAMP_RETRY_DAYS = 7  # keep trying to stamp a day's file this long if the calendars were unreachable
+
+HEADER = """# Settle Watch history fingerprints
+#
+# One line per finished UTC day: the day and the SHA-256 of that day's file (fingerprints/<day>.json).
+# Each file holds digests of everything the board recorded that day and the previous file's digest, so the
+# files form a chain. Each is timestamped in Bitcoin through OpenTimestamps (<day>.json.a.ots / .b.ots):
+#   ots verify <day>.json.a.ots      (https://opentimestamps.org)
+# The history itself is private; this lets anyone check later that a day's record was not changed.
+#
+"""
+
+
+def _dir():
+    d = config.DATA_DIR / "fingerprints"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def canon_row(row):
+    return json.dumps([v.hex() if isinstance(v, (bytes, bytearray)) else v for v in row],
+                      separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def table_part(conn, table, col, start, end, columns=None):
+    """Digest of the rows whose date column falls in [start, end] (start None = from the beginning)."""
+    have = [r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')]
+    if not have:
+        return None
+    cols = list(columns) if columns else have
+    sel = ", ".join(f'"{c}"' for c in cols)
+    where, args = f'substr("{col}",1,10) <= ?', [end]
+    if start:
+        where += f' AND substr("{col}",1,10) >= ?'
+        args.append(start)
+    h = hashlib.sha256()
+    for row in conn.execute(f'SELECT {sel} FROM "{table}" WHERE {where} ORDER BY {sel}', args):
+        h.update(canon_row(row) + b"\n")
+    return {"sha256": h.hexdigest(), "columns": cols}
+
+
+def raw_digest(path):
+    h = hashlib.sha256()
+    with gzip.open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def raw_part(raw_dir, start, end):
+    """Digest over 'day digest' lines for each raw file in range, so one day and many days work the same way."""
+    h = hashlib.sha256()
+    for f in sorted(Path(raw_dir).glob("*.jsonl.gz")) if Path(raw_dir).exists() else []:
+        day = f.name[:10]
+        if day <= end and (not start or day >= start):
+            h.update(f"{day} {raw_digest(f)}\n".encode())
+    return h.hexdigest()
+
+
+def build(conn, raw_dir, start, end, previous, columns=None):
+    """The canonical file for [start, end]. Its SHA-256 is the chain link the next file names as previous."""
+    columns = columns or {}
+    parts = {"raw-402-answers": raw_part(raw_dir, start, end)}
+    for table, col in TABLES:
+        p = table_part(conn, table, col, start, end, columns.get(table))
+        if p:
+            parts[table] = p
+    rec = {"version": VERSION, "board": "settlewatch.com", "from": start, "to": end,
+           "previous": previous, "parts": parts}
+    return json.dumps(rec, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+
+
+def recompute(conn, raw_dir, published):
+    """Rebuild a published file from a database and raw folder; equal bytes mean the history is unchanged."""
+    rec = json.loads(published)
+    cols = {t: p["columns"] for t, p in rec["parts"].items() if isinstance(p, dict)}
+    return build(conn, raw_dir, rec["from"], rec["to"], rec["previous"], cols)
+
+
+# ---- OpenTimestamps (a .ots file per calendar, in the official format) ----------------------------------------
+
+def _varuint(n):
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        out.append(b | (0x80 if n else 0))
+        if not n:
+            return bytes(out)
+
+
+def ots_file(file_digest, nonce, calendar_reply):
+    """A detached .ots proof: file sha256 -> append(nonce) -> sha256 -> the calendar's timestamp for that."""
+    return (OTS_MAGIC + _varuint(1) + b"\x08" + file_digest + b"\xf0" + _varuint(len(nonce)) + nonce + b"\x08"
+            + calendar_reply)
+
+
+def stamp(file_digest, url, opener=urllib.request.urlopen, nonce=None):
+    nonce = nonce or os.urandom(16)
+    commit = hashlib.sha256(file_digest + nonce).digest()
+    req = urllib.request.Request(url.rstrip("/") + "/digest", data=commit, method="POST",
+                                 headers={"Accept": "application/vnd.opentimestamps.v1",
+                                          "User-Agent": "settlewatch-fingerprint/1"})
+    with opener(req, timeout=30) as resp:
+        reply = resp.read(10000)
+    if not reply or len(reply) >= 10000:
+        raise ValueError("unexpected calendar reply")
+    return ots_file(file_digest, nonce, reply)
+
+
+# ---- the daily run ---------------------------------------------------------------------------------------------
+
+def read_index(d):
+    p = d / "index.txt"
+    if not p.exists():
+        return []
+    return [ln.split() for ln in p.read_text().splitlines() if ln and not ln.startswith("#")]
+
+
+def _days(after, through):
+    d = dt.date.fromisoformat(after) + dt.timedelta(days=1)
+    end = dt.date.fromisoformat(through)
+    while d <= end:
+        yield d.isoformat()
+        d += dt.timedelta(days=1)
+
+
+def run(conn, now=None, log=print, opener=urllib.request.urlopen, raw_dir=None):
+    now = now or dt.datetime.now(dt.timezone.utc)
+    yesterday = (now.date() - dt.timedelta(days=1)).isoformat()
+    raw_dir = raw_dir or (config.DATA_DIR / "raw")
+    d = _dir()
+    index = read_index(d)
+    made = []
+    if not index:
+        # The first file covers everything up to yesterday; from then on, one file per day.
+        body = build(conn, raw_dir, None, yesterday, GENESIS)
+        made.append((yesterday, body))
+    elif index[-1][0] < yesterday:
+        previous = index[-1][1]
+        for day in _days(index[-1][0], yesterday):
+            body = build(conn, raw_dir, day, day, previous)
+            made.append((day, body))
+            previous = hashlib.sha256(body).hexdigest()
+    lines = [f"{day} {link}" for day, link in index]
+    for day, body in made:
+        (d / f"{day}.json").write_bytes(body)
+        lines.append(f"{day} {hashlib.sha256(body).hexdigest()}")
+    if made:
+        (d / "index.txt").write_text(HEADER + "\n".join(lines) + "\n")
+        log(f"fingerprint: {len(made)} day(s) through {made[-1][0]}")
+    # Timestamp any recent day file that doesn't have its proofs yet (a calendar may have been down).
+    stamped = failed = 0
+    cutoff = (now.date() - dt.timedelta(days=STAMP_RETRY_DAYS)).isoformat()
+    for day, link in (ln.split() for ln in lines):
+        if day < cutoff:
+            continue
+        digest = bytes.fromhex(link)
+        for name, url in CALENDARS.items():
+            out = d / f"{day}.json.{name}.ots"
+            if out.exists():
+                continue
+            try:
+                out.write_bytes(stamp(digest, url, opener=opener))
+                stamped += 1
+            except Exception as exc:  # retried next cycle; a missing proof never blocks the board
+                failed += 1
+                log(f"fingerprint: {url} didn't take {day}: {exc}")
+    if stamped or failed:
+        log(f"fingerprint: {stamped} proof(s) saved" + (f", {failed} to retry" if failed else ""))
+    return made
+
+
+def check(conn, day, log=print, raw_dir=None):
+    """Recompute a published day from this database; prints whether it still matches."""
+    p = _dir() / f"{day}.json"
+    if not p.exists():
+        log(f"fingerprint: no file for {day}")
+        return False
+    same = recompute(conn, raw_dir or (config.DATA_DIR / "raw"), p.read_bytes()) == p.read_bytes()
+    log(f"fingerprint: {day} {'matches' if same else 'DOES NOT match'} this database")
+    return same

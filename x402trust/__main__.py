@@ -15,6 +15,8 @@ The cycle
   run       all of the above; crawls only once a day (what the schedule calls)
   status    quick summary of what's in the database
   backup    daily encrypted backup to Cloudflare R2 (run.sh calls it after publishing; --force to rerun)
+  fingerprint        publish yesterday's history fingerprint and timestamp it (run.sh calls it before publishing)
+  fingerprint DAY    check that a published day still matches this database
 
 Owner notes (what sellers tell you about their own endpoints)
   note HOST_OR_URL retired|intended "what they said" [--when-http 410]
@@ -38,7 +40,7 @@ from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp,
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
 MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures", "facilitators", "buyers",
-          "backup"]
+          "backup", "fingerprint"]
 
 
 def status(conn):
@@ -64,6 +66,17 @@ def manage(args):
             backup.run(force=args.force)
         except Exception as exc:  # a failed backup is logged and retried next cycle, never fatal
             print(f"backup: failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
+    if args.command == "fingerprint":
+        from . import fingerprint
+        conn = db.connect()
+        if a:
+            return 0 if fingerprint.check(conn, a[0]) else 1
+        try:
+            fingerprint.run(conn)
+        except Exception as exc:  # logged and retried next cycle, never fatal
+            print(f"fingerprint: failed: {exc}", file=sys.stderr)
             return 1
         return 0
     if args.command == "failures":

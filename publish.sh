@@ -53,6 +53,9 @@ cp "$REPORTS/scores.json" "$SITE/scores.json"
 [ -d "$REPORTS/seller" ] && cp -R "$REPORTS/seller" "$SITE/seller"
 [ -d "$REPORTS/badge" ] && cp -R "$REPORTS/badge" "$SITE/badge"
 [ -d "$REPORTS/state" ] && cp -R "$REPORTS/state" "$SITE/state"
+# Daily history fingerprints and their timestamp proofs (fingerprint.py).
+FP="${X402T_DATA_DIR:-$HOME/x402-trust-data}/fingerprints"
+[ -d "$FP" ] && mkdir -p "$SITE/fingerprints" && cp "$FP"/index.txt "$FP"/*.json "$FP"/*.ots "$SITE/fingerprints/" 2>/dev/null || true
 touch "$SITE/.nojekyll"
 # Static pages (like verify.html), with the contact address filled in.
 for f in site/*.html; do

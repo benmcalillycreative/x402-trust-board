@@ -39,6 +39,8 @@ MAX=$(( ${X402T_CYCLE_MAX_HOURS:-5} * 3600 ))
   limit "$MAX" /usr/bin/env python3 -m x402trust run
   RC=$?
   [ $RC -eq 0 ] || echo "cycle: x402trust run exited $RC (142 means it hit the ${X402T_CYCLE_MAX_HOURS:-5}h limit); publishing what's there"
+  # Yesterday's history fingerprint, published with the board (fingerprint.py); capped at half an hour.
+  limit 1800 /usr/bin/env python3 -m x402trust fingerprint || echo "fingerprint: didn't finish; it tries again next cycle"
   # Publish even after a failed step: the reports from the last good run beat a site that stops updating.
   ./publish.sh && echo "cycle: published $(date -u +%Y-%m-%dT%H:%MZ)"
   # Once a day, an encrypted copy of the database goes off-site (backup.py). After publishing, so it never
