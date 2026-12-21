@@ -15,9 +15,10 @@ async function keyPair() {
 
 function provider({ dc = "api.cloudflare.com/client/v4/dns/domainconnect", template = 200, sync = true } = {}) {
   const asked = [];
-  const f = async (url) => {
+  const f = async (url, init = {}) => {
     asked.push(url);
     if (url.includes("dns-query")) {
+      if (init.headers?.accept !== "application/dns-json") return new Response("bad accept", { status: 400 });
       const name = new URL(url).searchParams.get("name");
       const ans = dc && name === "_domainconnect.example.com" ? [{ type: 16, data: `"${dc}"` }] : [];
       return new Response(JSON.stringify({ Status: 0, Answer: ans }), { status: 200 });

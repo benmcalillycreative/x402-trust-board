@@ -81,8 +81,8 @@ export function planFor({ domain, address, network, issued, signature }) {
   return { host, zone, sub, service: "payoutproof", properties: { address: addr }, record: `v=x402payto1; a=${addr}` };
 }
 
-async function getJson(f, url, ms = 5000) {
-  const res = await f(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(ms) });
+async function getJson(f, url, accept = "application/json", ms = 5000) {
+  const res = await f(url, { headers: { accept }, signal: AbortSignal.timeout(ms) });
   if (!res.ok) return { status: res.status, body: null };
   let body = null;
   try { body = JSON.parse(await res.text()); } catch {}
@@ -91,7 +91,8 @@ async function getJson(f, url, ms = 5000) {
 
 /** The zone's Domain Connect settings, or null when its DNS provider doesn't offer the synchronous flow. */
 export async function discover(f, zone, doh = DOH) {
-  const { body } = await getJson(f, `${doh}?name=${encodeURIComponent("_domainconnect." + zone)}&type=TXT`);
+  // DoH JSON needs its own media type: cloudflare-dns.com refuses plain application/json.
+  const { body } = await getJson(f, `${doh}?name=${encodeURIComponent("_domainconnect." + zone)}&type=TXT`, "application/dns-json");
   const txt = (body?.Answer || []).filter((a) => a.type === 16).map((a) => String(a.data).replace(/^"|"$/g, "").replace(/"\s*"/g, ""))[0];
   if (!txt || !API_ROOT.test(txt)) return null;
   const { body: s } = await getJson(f, `https://${txt.replace(/\/+$/, "")}/v2/${zone}/settings`);
