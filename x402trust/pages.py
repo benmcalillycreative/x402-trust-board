@@ -340,7 +340,9 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                    'index; it isn\'t part of the grade. Each links to Teppi\'s signed scorecard.</p>' if any_teppi else "")
                 + ('<p class="muted">The Delivered column is <a href="https://vet402.com" rel="nofollow noopener">vet402</a>\'s '
                    'record of paid calls it watched in the last 30 days (CC BY 4.0). It isn\'t part of the grade, and a '
-                   'call or two proves little either way. Each links to vet402\'s evidence.</p>' if any_vet else "")
+                   'call or two proves little either way, and a seller that recognizes vet402\'s wallets could treat it '
+                   'differently (<a href="https://vet402.com/observatory/methodology" rel="nofollow noopener">their '
+                   'methodology</a>). Each links to vet402\'s evidence.</p>' if any_vet else "")
                 + "</div>")
     if config.PUBLIC_API:
         body.append(
