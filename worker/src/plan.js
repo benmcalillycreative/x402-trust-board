@@ -26,6 +26,8 @@ export const monthly = (env) => {
   const n = parseFloat(String(env.PLAN_PRICE || "").replace("$", ""));
   return n > 0 && n < 1000 ? n : PLAN_MONTHLY_USD;
 };
+// The plan is offered only when SELLER_PLAN is "on" (wrangler.toml). Off: no new plans, no payments, not advertised.
+export const planOpen = (env) => String(env.SELLER_PLAN || "").toLowerCase() === "on";
 export const monthsOf = (raw) => (PLAN_MONTHS.includes(Number(raw)) ? Number(raw) : null);
 export const planPrice = (env, months) => `$${(Math.round(monthly(env) * months * 100) / 100).toFixed(2)}`;
 
@@ -112,6 +114,16 @@ async function bump(kv, key, ttl, max) {
 export function registerPlan(app, paywall) {
   app.use("/v1/plan/*", async (c, next) => {
     if (!c.env.SIGNUPS) return c.json({ error: "The seller plan isn't set up on this deployment." }, 503);
+    // Closed: say so before anything else (and before any paywall), so nothing can be charged. Status still answers.
+    if (!planOpen(c.env) && !c.req.path.startsWith("/v1/plan/status")) {
+      const board = c.env.BOARD_URL;
+      const msg = "Settle Watch doesn't offer a paid seller plan. Everything for sellers is free: grades, the listing " +
+        "check, payout verification and alerts. Nothing was charged.";
+      if ((c.req.header("accept") || "").includes("text/html")) {
+        return c.html(html("No paid plan", `<p>${msg}</p>`, board), 410);
+      }
+      return c.json({ error: msg, sellers: `${board}pro.html` }, 410);
+    }
     return next();
   });
 

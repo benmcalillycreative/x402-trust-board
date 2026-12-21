@@ -262,7 +262,8 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                 f'answer, how fast, do the price and payout address it asks for match its listing, and does it have paying '
                 f'customers. The board never pays, so it can\'t tell whether the service delivers what it sells: an A '
                 f'means nothing wrong was found, not that the service is good. '
-                f'<a href="../method.html">Method and limits</a>.</p></div>')
+                f'<a href="../method.html">Method and limits</a>. Grades aren\'t paid for: sellers can\'t buy '
+                f'a better grade or a badge.</p></div>')
     av = availability_30d(rows)
     if av:
         span = (f"the last {av['history_days']} days" if av["history_days"] and av["history_days"] < config.AVAILABILITY_DAYS
@@ -479,6 +480,11 @@ def method_page():
     rows = sorted(FLAG_TEXT.items(), key=lambda kv: (order.get(severity(kv[0]), 9), kv[0]))
     flags = "".join(f'<tr><td><code>{esc(code)}</code></td><td>{esc(text)}</td><td>{label.get(severity(code), "")}</td></tr>'
                     for code, text in rows)
+    independence = ("Grades and findings are never for sale. The seller plan pays for reports and a listing review. "
+                    "It doesn't change how a service is checked or graded, and any seller can get every-cycle checks "
+                    "free by signing up for alerts." if config.SELLER_PLAN else
+                    "Grades and findings are never for sale, and sellers can't pay Settle Watch for anything. "
+                    "Any seller can get every-cycle checks free by signing up for alerts.")
     body = f"""<p class="muted"><a href="index.html">Settle Watch</a> / Method and limits</p>
 <h1>Method and limits</h1>
 <p class="sub">What the board checks, what its answers mean, and what they can't promise.</p>
@@ -514,8 +520,7 @@ payment, or whose addresses aren't all counted yet, show no payment numbers rath
 and every payment total counts each address once.</li>
 <li>Paid-call counts come from Coinbase's catalog; payment counts come from the chain. They differ, and both are shown.</li></ul></div>
 <div class="card"><h2>Independence and corrections</h2>
-<p>Grades and findings are never for sale: the seller plan changes how often and how closely a service is watched,
-never how it is graded. A seller who thinks a finding is wrong can reply to any board email; confirmed intended terms
+<p>{independence} A seller who thinks a finding is wrong can reply to any board email; confirmed intended terms
 (an example offer, a price that depends on the request) are recorded as owner notes and shown as such. The code is
 <a href="https://github.com/benmcalillycreative/x402-trust-board">public</a>.</p></div>
 <div class="card wrap"><h2>Every flag</h2><table><thead><tr><th>Code</th><th>Meaning</th><th>Level</th></tr></thead>
@@ -530,6 +535,8 @@ PRIVACY_CONTACT = "ben@settlewatch.com"
 def privacy_page():
     """What the check API, the MCP connector and the alert sign-ups receive and keep, and for how long."""
     mail = esc(PRIVACY_CONTACT)
+    plan_privacy = (" Seller-plan payments are recorded with the paying wallet and the period paid for."
+                    if config.SELLER_PLAN else "")
     body = f"""<p class="muted"><a href="index.html">Settle Watch</a> / Privacy</p>
 <h1>Privacy</h1>
 <p class="sub">What Settle Watch receives when you use it, what it keeps, and for how long.</p>
@@ -558,10 +565,10 @@ validator, and looks its payout address up in Coinbase's merchant list. A REST l
 DNS-over-HTTPS resolver (Cloudflare).</li></ul>
 <p>The service runs on Cloudflare, which processes requests (including network addresses) to deliver them, under
 <a href="https://www.cloudflare.com/privacypolicy/">its own privacy policy</a>.</p></div>
-<div class="card"><h2>Email alerts and the seller plan</h2>
+<div class="card"><h2>Email alerts</h2>
 <p>If you sign up for alerts, Settle Watch keeps your email address and the seller you want to hear about. Unconfirmed
 sign-ups are deleted after 7 to 30 days. Confirmed ones are kept until you unsubscribe, which every alert email
-lets you do in one click. Seller-plan payments are recorded with the paying wallet and the period paid for.</p></div>
+lets you do in one click.{plan_privacy}</p></div>
 <div class="card"><h2>What isn't done</h2>
 <p>Settle Watch doesn't sell or share what it receives, doesn't use it for advertising, and doesn't build profiles of
 the people or agents that use it. What it publishes is aggregate: daily counts of checks, and for paid checks the
@@ -573,7 +580,7 @@ paying wallets in shortened form (the full addresses are already public on-chain
 
 
 def pro_page():
-    """The seller plan: what sellers get, and the form that leads to an x402 USDC payment (worker/src/plan.js)."""
+    """What sellers get. The paid plan and its x402 USDC form (worker/src/plan.js) show only with config.SELLER_PLAN."""
     api = esc(config.PUBLIC_API)
     opts = "".join(f'<option value="{m}"{" selected" if m == 1 else ""}>{m} month{"s" if m > 1 else ""}: '
                    f'{plans.price(m)}</option>' for m in plans.MONTHS)
@@ -589,6 +596,8 @@ def pro_page():
         f'connects in the browser. Paying from code works too (it\'s an x402 endpoint; raise your client\'s $1 default '
         f'cap). Nothing renews or charges by itself: {plans.REMIND_DAYS} days before the end date we email one link to '
         f'pay for more time, and paying early adds on top. Don\'t pay it and the plan simply ends; free alerts carry on.</p>'
+    ) if config.PUBLIC_API else ''
+    ask = (
         f'<details><summary>Questions first?</summary>'
         f'<form class="alert stack" method="post" action="{api}/v1/alerts/pro">'
         f'<input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">'
@@ -612,22 +621,34 @@ def pro_page():
         '<li><a href="verify.html">Payout verification</a>: a DNS record and one signature, and agents can tell your '
         'wallet from a hijacker\'s</li>'
         '<li>Alerts when an endpoint stops answering, drops out of the Bazaar, falls below 99% over 30 days, or '
-        'changes price or wallet</li></ul></div>'
-        '<div class="card"><h2>Seller plan: $11.99 a month</h2>'
-        '<p>Settle Watch is uptime monitoring for the part of your API that takes payment, and it keeps the same '
-        'record buyers\' agents check before they pay you. That record is free on your seller page, and signing up for '
-        'free alerts moves every one of your endpoints onto every-cycle checks. The seller plan adds what the free tier '
-        'doesn\'t: a monthly report for each endpoint against Coinbase\'s 99% availability bar for featured listings, '
-        'with every failed check and what it returned, and a listing review that runs Coinbase\'s own validator across '
-        'all your routes and tells you what to fix and what to send Coinbase for your Agentic.Market card.</p>'
-        '<p>Per seller: one domain and all of its endpoints. Paid in USDC on Base, a month at a time or up to a year '
-        'ahead. No invoices, no card, no subscription to cancel.</p>'
-        '<p class="muted"><b>Grades are never for sale:</b> the plan changes how much you\'re told, not how you\'re '
-        'graded. The availability numbers are the board\'s unpaid checks, a second opinion next to Coinbase\'s own probe.</p>'
-        f'{form}</div>'
+        'changes price or wallet</li>'
+        '<li>Every one of your endpoints checked every cycle, once you sign up for alerts on your seller page</li>'
+        '</ul><p><b>All of this is free, and grades are never for sale.</b> Sellers can\'t pay Settle Watch for '
+        'anything: not a grade, a badge or a place on the board.</p></div>'
     )
+    if config.SELLER_PLAN:
+        body += (
+            '<div class="card"><h2>Seller plan: $11.99 a month</h2>'
+            '<p><b>Grades are never for sale.</b> The plan changes how much you\'re told, not how you\'re graded. '
+            'Your grade, badge and payout verification are the same whether you pay or not.</p>'
+            '<p>Settle Watch is uptime monitoring for the part of your API that takes payment, and it keeps the same '
+            'record buyers\' agents check before they pay you. That record is free on your seller page, and signing up for '
+            'free alerts moves every one of your endpoints onto every-cycle checks. The seller plan adds what the free tier '
+            'doesn\'t: a monthly report for each endpoint against Coinbase\'s 99% availability bar for featured listings, '
+            'with every failed check and what it returned, and a listing review that runs Coinbase\'s own validator across '
+            'all your routes and tells you what to fix and what to send Coinbase for your Agentic.Market card.</p>'
+            '<p>Per seller: one domain and all of its endpoints. Paid in USDC on Base, a month at a time or up to a year '
+            'ahead. No invoices, no card, no subscription to cancel.</p>'
+            '<p class="muted">The availability numbers are the board\'s unpaid checks, a second opinion next to '
+            'Coinbase\'s own probe.</p>'
+            f'{form}{ask}</div>'
+        )
+    else:
+        body += ('<div class="card"><h2>Questions?</h2><p>About your listing, a finding, or a payout proof: ask here '
+                 'or reply to any board email.</p>'
+                 f'{ask.replace("<details><summary>Questions first?</summary>", "<details open><summary>Ask</summary>")}</div>')
     return page("For sellers: Settle Watch", body,
-                "What sellers of agent-payable APIs get from Settle Watch, free and on the seller plan.")
+                "What sellers of agent-payable APIs get from Settle Watch, free.")
 
 
 LISTING_JS = """
@@ -802,7 +823,7 @@ def listing_page():
         '<li>Featured placement needs 99% availability over 30 days on Coinbase\'s probe, complete metadata and live '
         'mainnet payments.</li></ol>'
         '<p class="muted">Source: Coinbase\'s <a href="https://docs.cdp.coinbase.com/x402/seller/get-discovered" '
-        'rel="noopener">Get discovered</a> docs. Want this watched for you? <a href="pro.html">See the seller plan</a>.</p></div>'
+        'rel="noopener">Get discovered</a> docs. Want this watched for you? Sign up for free alerts on your <a href="sellers.html">seller page</a>.</p></div>'
         f'<script>{LISTING_JS}</script>'
     )
     return page("Listing check: Settle Watch", body,

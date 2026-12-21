@@ -20,6 +20,9 @@ BOARD_URL = "https://settlewatch.com/"
 PRICE = "$0.01"
 # Wallets that pay every listing on a schedule (directory sweeps): reported as sweep_checks, not as paid demand.
 SWEEP_PAYERS = "0xeda6e1203f26d0e68a0d57c10317ae03a093d776"
+# The paid seller plan: "off" hides it (no new plans, no payments, not advertised). "on" brings it back,
+# together with X402T_SELLER_PLAN=1 in the board's settings.env.
+SELLER_PLAN = "off"
 
 # Set these with `npx wrangler secret put NAME` (never in this file):
 #   PAY_TO              your Base address that receives the $0.001 payments

@@ -36,6 +36,10 @@ DB_PATH = DATA_DIR / "trust.db"
 REPORT_DIR = DATA_DIR / "reports"
 # Keep each probe's raw answer (status, headers, capped body) in DATA_DIR/raw/<day>.jsonl.gz (history.py).
 KEEP_RAW = os.environ.get("X402T_KEEP_RAW", "1") == "1"
+# The paid seller plan is hidden unless this is 1: no plan on the seller page, no pay links in emails.
+# Plans already paid for still get their reports until their end date. The Worker has its own switch
+# (SELLER_PLAN in worker/wrangler.toml).
+SELLER_PLAN = os.environ.get("X402T_SELLER_PLAN", "0") == "1"
 # Daily off-site backup of the database and raw files to Cloudflare R2 (backup.py). All five must be set.
 BACKUP_R2_ACCOUNT = os.environ.get("X402T_BACKUP_R2_ACCOUNT", "")
 BACKUP_R2_BUCKET = os.environ.get("X402T_BACKUP_R2_BUCKET", "")

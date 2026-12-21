@@ -166,7 +166,7 @@ class OnChain(unittest.TestCase):
         self.assertGreater(sj["onchain"]["payments"], 0)
         self.assertTrue(all({"code", "severity", "text"} <= set(f) for f in sj["endpoints"][0]["flags"]))
         self.assertIn('href="seller/host-a.example.html"', (config.REPORT_DIR / "sellers.html").read_text())
-        self.assertIn("Grades are never for sale", (config.REPORT_DIR / "pro.html").read_text())
+        self.assertIn("grades are never for sale", (config.REPORT_DIR / "pro.html").read_text())
         method = (config.REPORT_DIR / "method.html").read_text()
         self.assertIn("What it can't tell you", method)
         self.assertIn("<code>payout_mismatch</code>", method)

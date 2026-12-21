@@ -91,9 +91,9 @@ def run(log=print):
             elif kind == "interest":
                 owner = config.ALERT_FROM or config.SMTP_USER
                 if owner:
-                    body = (f"Someone asked about the seller plan.\n\nEmail: {email}\nService: {it.get('host') or '-'}\n"
+                    body = (f"A seller asked a question.\n\nEmail: {email}\nService: {it.get('host') or '-'}\n"
                             f"When: {it.get('ts')}\n\n{it.get('note') or '(no note)'}\n")
-                    if alerts.deliver(owner, f"Seller plan interest: {it.get('host') or email}", body, log=log) == "sent":
+                    if alerts.deliver(owner, f"Seller question: {it.get('host') or email}", body, log=log) == "sent":
                         _call("ack", {"key": key, "state": "done"})
                         leads += 1
             elif kind == "stop":

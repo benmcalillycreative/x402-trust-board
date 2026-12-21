@@ -129,7 +129,7 @@ def receipt_body(entry, pay):
         "for more time. Paying early adds on top, so you never lose days. If you don't pay, the plan simply ends",
         "and your free alerts carry on.",
         "",
-        "Grades are never for sale: the plan changes how closely you're watched, not how you're graded.",
+        "Grades are never for sale: the plan changes how much you're told, not how you're graded.",
         "",
         "Ben",
         "Settle Watch",
@@ -174,6 +174,17 @@ def handle(plans, it, watching, log=print):
 
 
 def reminder_body(entry, ended):
+    if not config.SELLER_PLAN:
+        # The plan is no longer offered: say what happens, with no pay links (the Worker would refuse them).
+        if ended:
+            head = [f"The Settle Watch seller plan for {entry['host']} ended on {_day(entry['paid_until'])}.",
+                    "", "The plan isn't offered any more, so there's nothing to renew. Your free alerts carry on,",
+                    "and your grade, seller page and payout verification stay exactly as they are."]
+        else:
+            head = [f"The Settle Watch seller plan for {entry['host']} runs until {_day(entry['paid_until'])}.",
+                    "", "The plan isn't offered any more, so it won't be renewed. Your reports carry on until then,",
+                    "and your free alerts carry on after. There's nothing you need to do."]
+        return "\n".join(["Hi,", "", *head, "", "Thanks for having been on the plan.", "", "Ben", "Settle Watch"])
     if ended:
         head = [f"The Settle Watch seller plan for {entry['host']} ended on {_day(entry['paid_until'])}.",
                 "",

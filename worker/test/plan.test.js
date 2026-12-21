@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { extend, monthsOf, planPrice, planId, normalizeHost, decodeSettlement } from "../src/plan.js";
+import { extend, monthsOf, planPrice, planId, normalizeHost, decodeSettlement, planOpen } from "../src/plan.js";
 
 test("price: $11.99 a month, straight multiples, overridable", () => {
   assert.equal(planPrice({}, 1), "$11.99");
@@ -45,4 +45,11 @@ test("settlement header: only a successful one counts", () => {
   assert.equal(decodeSettlement(enc({ success: false })), null);
   assert.equal(decodeSettlement("garbage"), null);
   assert.equal(decodeSettlement(null), null);
+});
+
+test("plan switch: off unless SELLER_PLAN is on", () => {
+  assert.equal(planOpen({}), false);
+  assert.equal(planOpen({ SELLER_PLAN: "off" }), false);
+  assert.equal(planOpen({ SELLER_PLAN: "on" }), true);
+  assert.equal(planOpen({ SELLER_PLAN: "ON" }), true);
 });

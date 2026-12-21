@@ -30,6 +30,8 @@ def payment(tx="0x" + "ee" * 32, months=1, until=NOW + timedelta(days=30), key="
 
 class Plans(unittest.TestCase):
     def setUp(self):
+        self._plan_switch = config.SELLER_PLAN
+        config.SELLER_PLAN = True  # these tests cover the plan as offered
         self.old = (config.DATA_DIR, config.API_URL, config.ALERTS_TOKEN, config.ALERT_FROM, config.SMTP_USER)
         config.DATA_DIR = Path(tempfile.mkdtemp())
         config.API_URL, config.ALERTS_TOKEN = "https://api.test", "tok"
@@ -51,6 +53,7 @@ class Plans(unittest.TestCase):
             p.start()
 
     def tearDown(self):
+        config.SELLER_PLAN = self._plan_switch
         for p in self.patches:
             p.stop()
         config.DATA_DIR, config.API_URL, config.ALERTS_TOKEN, config.ALERT_FROM, config.SMTP_USER = self.old
@@ -243,3 +246,25 @@ class ReviewAndReport(Plans):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Hidden(unittest.TestCase):
+    """With the plan switched off (the default), nothing offers it and no email carries a pay link."""
+
+    def test_seller_page_has_no_plan(self):
+        self.assertFalse(config.SELLER_PLAN)
+        h = pages.pro_page()
+        self.assertNotIn("/v1/plan/start", h)
+        self.assertNotIn("11.99", h)
+        self.assertIn("Sellers can\'t pay Settle Watch for anything", h)
+
+    def test_reminders_have_no_pay_links(self):
+        entry = {"id": "a" * 24, "host": "api.seller.example", "paid_until": "2027-01-10T00:00:00+00:00"}
+        for ended in (False, True):
+            body = plans.reminder_body(entry, ended)
+            self.assertNotIn("/v1/plan/pay", body)
+            self.assertIn("isn't offered any more", body)
+
+    def test_agent_docs_say_nothing_can_be_bought(self):
+        from x402trust import agentdocs
+        self.assertIn("Sellers can't pay\nSettle Watch for anything", agentdocs.llms_txt())

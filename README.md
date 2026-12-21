@@ -222,7 +222,10 @@ in the Bazaar?". It runs Coinbase's public validator (`POST /platform/v2/x402/va
 looks the payout address up in Coinbase's merchant list (`/platform/v2/x402/discovery/merchant`), adds the board's
 30-day availability, and returns findings with a fix for each. 30 checks a day per IP, cached 10 minutes per URL.
 
-**Seller plan, paid in USDC:** `pro.html` posts to `POST /v1/plan/start`, which sends the seller to
+**Seller plan, paid in USDC (hidden):** off by default. It shows on `pro.html`, in emails and in the
+Worker only with `X402T_SELLER_PLAN=1` in the board's settings.env and `SELLER_PLAN = "on"` in `worker/wrangler.toml`.
+While it's off, `/v1/plan/start` and `/v1/plan/pay` answer 410 without charging, plans already paid for keep their
+reports until their end date, and the reminder emails carry no pay links. When on, `pro.html` posts to `POST /v1/plan/start`, which sends the seller to
 `GET /v1/plan/pay?p=<plan id>&months=1|3|12`, an x402 route at $11.99 a month paid to the same `PAY_TO` (browsers
 get a wallet page). USDC can't be pulled from a wallet, so the plan is prepaid: each settled payment moves the plan's
 end date forward and is queued for the board's computer, where `x402trust/plans.py` records it in `plans.json`, sends

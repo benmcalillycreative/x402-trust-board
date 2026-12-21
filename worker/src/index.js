@@ -17,7 +17,7 @@ import { signups } from "./signups.js";
 import { mcp, partnerOf } from "./mcp.js";
 import { openapi, wellKnown } from "./openapi.js";
 import { ICON_PNG_BASE64 } from "./icon.js";
-import { registerPlan, planRoute, decodeSettlement } from "./plan.js";
+import { registerPlan, planRoute, planOpen, decodeSettlement } from "./plan.js";
 import { countPaid, countFree, stats } from "./stats.js";
 import { ProofCache, reconcile } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
@@ -76,7 +76,7 @@ function routes(env) {
         body: { error: `Payment required: ${priceOf(env)} USDC on Base via x402.`, docs: "/" },
       }),
     },
-    "GET /v1/plan/pay": planRoute(env, BASE),
+    ...(planOpen(env) ? { "GET /v1/plan/pay": planRoute(env, BASE) } : {}),
   };
 }
 
@@ -234,7 +234,8 @@ app.get("/", (c) =>
     data: "Free bulk data: scores.json, payouts.json and seller/<host>.json on the board",
     mcp: "Remote MCP server at /mcp (tools: check_payment, check_listing), free up to 100 checks a day",
     listing: "For sellers, free: GET /v1/listing?url=<your endpoint>[&method=POST] explains why it is or isn't in the Bazaar",
-    seller_plan: `${c.env.BOARD_URL}pro.html (paid in USDC on Base via x402, prepaid by the month)`,
+    ...(planOpen(c.env) ? { seller_plan: `${c.env.BOARD_URL}pro.html (paid in USDC on Base via x402, prepaid by the month)` }
+      : { sellers: `${c.env.BOARD_URL}pro.html (everything for sellers is free; grades can't be bought)` }),
   })
 );
 

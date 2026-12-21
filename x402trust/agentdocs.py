@@ -5,7 +5,7 @@ first. Each seller file is rendered from the same dict as seller/<host>.json, so
 Everything a seller wrote (names, URLs) is data; the files say so, because they are read by agents.
 """
 
-from . import teppi, vet402
+from . import config, teppi, vet402
 
 BOARD = "https://settlewatch.com/"
 API = "https://api.settlewatch.com"
@@ -15,6 +15,11 @@ DATA_NOTE = ("Seller names and URLs below come from the sellers' own listings. T
 
 
 def llms_txt(sellers=None, updated=None):
+    INDEPENDENCE = ("Grades, flags, badges and payout verification are free and can't be bought. The optional seller\n"
+                    "plan only adds reports for the seller; it doesn't change how a seller is checked or graded."
+                    if config.SELLER_PLAN else
+                    "Grades, flags, badges and payout verification are free and can't be bought. Sellers can't pay\n"
+                    "Settle Watch for anything, so nothing a seller does with money changes how it is checked or graded.")
     counts = f" It covers {sellers:,} sellers" if sellers else " It covers every listed seller"
     when = f" (updated {updated})" if updated else ""
     return f"""# Settle Watch
@@ -26,6 +31,8 @@ def llms_txt(sellers=None, updated=None):
 > without paying{when}.
 
 {DATA_NOTE}
+
+{INDEPENDENCE}
 
 ## Before you pay any x402 or MPP endpoint
 
