@@ -155,7 +155,8 @@ def load(conn, now=None):
 
 
 def summary(rec):
-    """Short text: 'delivered 3 of 3 paid calls' or '1 of 2 settled with nothing delivered'."""
+    """Short text: 'delivered 3 of 3 paid calls; last delivered 2026-12-14' or '... 1 settled with nothing delivered'.
+    Counts only, never a rate: almost every URL has one or two paid calls in 30 days."""
     if not rec or not rec.get("attempts"):
         return None
     n, d, nd = rec["attempts"], rec["delivered"], rec["not_delivered"]
@@ -163,4 +164,7 @@ def summary(rec):
     text = f"delivered {d:,} of {calls}"
     if nd:
         text += f"; {nd:,} settled with nothing delivered"
+    last = rec.get("last_delivered")
+    if d and last:   # vet402's suggestion: with so few calls, the last delivery says more than a rate would
+        text += f"; last delivered {last[:10]}"
     return text

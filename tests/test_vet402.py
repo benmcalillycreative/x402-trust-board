@@ -99,6 +99,12 @@ class Vet402(unittest.TestCase):
         self.assertIsNone(vet402.summary(None))
         self.assertIsNone(vet402.summary({"attempts": 0, "delivered": 0, "not_delivered": 0}))
         self.assertEqual(vet402.summary({"attempts": 1, "delivered": 1, "not_delivered": 0}), "delivered 1 of 1 paid call")
+        self.assertEqual(vet402.summary({"attempts": 1, "delivered": 1, "not_delivered": 0,
+                                         "last_delivered": "2026-12-14T09:30:00Z"}),
+                         "delivered 1 of 1 paid call; last delivered 2026-12-14")
+        self.assertEqual(vet402.summary({"attempts": 1, "delivered": 0, "not_delivered": 1,
+                                         "last_delivered": "2026-12-14T09:30:00Z"}),
+                         "delivered 0 of 1 paid call; 1 settled with nothing delivered", "no date when nothing was delivered")
         self.assertEqual(vet402.summary({"attempts": 2, "delivered": 1, "not_delivered": 1}),
                          "delivered 1 of 2 paid calls; 1 settled with nothing delivered")
 
