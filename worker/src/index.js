@@ -28,6 +28,7 @@ import { oneClick } from "./domainconnect.js";
 import { recoverMessageAddress } from "viem";
 import { evmPaywall } from "@x402/paywall/evm";
 import { analyze, findPayTo, parseListingInput, LISTING_FREE_PER_DAY } from "./listing.js";
+import { OFAC_EVM } from "../../packages/x402-trust-guard/sanctions.js";
 
 const BASE = "eip155:8453";
 const DEFAULT_PRICE = "$0.01";
@@ -221,6 +222,19 @@ async function listingCheck(c) {
 }
 
 const app = new Hono();
+
+// Payments from wallets on the US Treasury's sanctions (OFAC SDN) list are refused before anything is verified
+// or settled: a 4xx is never settled, so no money from those addresses ever reaches the payout wallet. Runs
+// ahead of every paid route (the check and the seller plan) because it's registered first.
+export function sanctionedPayer(header) {
+  const payer = payerOf(header);
+  return payer && OFAC_EVM.has(payer) ? payer : null;
+}
+app.use("/v1/*", async (c, next) => {
+  const blocked = sanctionedPayer(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT"));
+  if (blocked) return c.json({ error: "Settle Watch can't accept payment from this address (US sanctions list). Nothing was charged." }, 451);
+  return next();
+});
 
 app.get("/", (c) =>
   c.json({
