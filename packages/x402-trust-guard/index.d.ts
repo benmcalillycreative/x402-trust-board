@@ -138,8 +138,10 @@ export declare function limitPayments(client: { onBeforePaymentCreation: (hook: 
   onPaymentCreationFailure: (hook: any) => unknown; onPaymentResponse: (hook: any) => unknown },
   opts?: { perTurn?: number; exempt?: string[]; returnSlotOnRefusal?: boolean;
     onBlocked?: (info: { url: string; used: number; perTurn: number }) => void }): PaymentLimit;
-/** One payment counted by limitSpending, as saved by `state()`. Amounts are base units, times are ms. */
-export interface SpendingHold { amount: string; at: number; until: number; settled: boolean; nonce: string | null; }
+/** One payment counted by limitSpending, as saved by `state()`. Amounts are base units, times are ms. Rows with a
+ * `channel` belong to a running total; one of them, with amount 0, remembers the most signed for on that channel. */
+export interface SpendingHold { amount: string; at: number; until: number; settled: boolean; nonce: string | null;
+  channel?: string; ceiling?: string; released?: boolean; }
 export interface SpendingLimit {
   /** Signed and still collectable (or signed within the window with no receipt). */
   readonly held: bigint;
@@ -148,16 +150,23 @@ export interface SpendingLimit {
   readonly remaining: bigint;
   /** Plain JSON to save and pass back as `state` after a restart. */
   state(): SpendingHold[];
+  /** Drop the holds on a payment channel you've closed, once its money is back. That channel is refused afterwards. */
+  release(channelId: string): void;
+  /** Resolves when the chain lookups running now have finished. */
+  confirmed(): Promise<void>;
 }
 /**
  * Cap what the agent can owe over a rolling window (default a day). A signature counts as a hold until a receipt
  * says it settled or it can no longer be collected, even when that outlasts the window. Register it last.
+ * `rpc` (a node URL or request function per network) frees the unused part of an `upto` maximum once the chain
+ * confirms it. `maxDeposit` (default `max`) is the most one payment may deposit into a payment channel.
  */
 export declare function limitSpending(client: { onBeforePaymentCreation: (hook: any) => unknown;
   onAfterPaymentCreation: (hook: any) => unknown; onPaymentCreationFailure: (hook: any) => unknown;
   onPaymentResponse: (hook: any) => unknown },
   opts: { max: string | number | bigint; windowSeconds?: number; assets?: Record<string, string> | string[];
-    trustReceipts?: boolean; state?: SpendingHold[]; onChange?: (state: SpendingHold[]) => void;
+    trustReceipts?: boolean; maxDeposit?: string | number | bigint;
+    rpc?: Record<string, string | ((req: { method: string; params: any[] }) => Promise<any>)>; state?: SpendingHold[]; onChange?: (state: SpendingHold[]) => void;
     onBlocked?: (info: { url: string; amount: bigint | null; held: bigint; spent: bigint; max: bigint; reason: string }) => void }): SpendingLimit;
 /** A retry of a purchase whose outcome is unknown resends the payment already signed for it, so it can't charge twice. */
 export declare function reusePaymentOnRetry<T extends { createPaymentPayload: (pr: any) => Promise<any>; onPaymentResponse: (hook: any) => unknown }>(

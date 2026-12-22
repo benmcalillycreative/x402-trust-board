@@ -278,6 +278,20 @@ with no receipt it stays held for as long as it can be collected. Receipts come 
 `trustReceipts: false` keeps every hold until its signature expires. It counts USDC on Base by default and
 refuses other assets; pass `assets` for more. (Suggested by PayAgentic.)
 
+Two x402 payment types don't sign for the exact price, and the limit handles each:
+
+- **A signed maximum (`upto`)** counts in full. To free the part the seller didn't take, give the limit a node to
+  ask: `rpc: { "eip155:8453": "https://your-node" }`. It checks that this signature was used up and how much moved
+  in that block. The seller's own figure frees nothing, and if the node can't confirm, the maximum stays counted.
+- **A running total (`batch-settlement`)** counts by how much each voucher raises what the seller may claim.
+  Vouchers never expire, so one that got no receipt stays held until a later one on that channel is accepted, or
+  until you close the channel, have the money back, and call `budget.release(channelId)`. With
+  `trustReceipts: false` that's the only way a voucher's hold ends.
+
+The first running-total payment also moves a deposit, several times the price, into the channel. What isn't claimed
+can be withdrawn, so it doesn't count as spending, but `maxDeposit` (default: `max`) refuses one that's too big.
+Save the state if you use these: it remembers what was already signed for on each channel.
+
 For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
 
 ## Payout proofs on their own (for any client, wallet or checker)
