@@ -57,3 +57,12 @@ export function message(domain: string, address: string, issued: string, network
 export function registrable(host: string): string | null;
 export function dnsNames(host: string): string[];
 export function appliesTo(proof: { network?: string | null }, network?: string | null): boolean;
+
+/** The cross-chain part (NEAR Intents) of a payment requirement, or null for an ordinary payment. */
+export interface CrossChainDeposit { payTo: string; memo: string | null; resolved: boolean;
+  destination: { recipient: string; network: string; asset: string; amount: string }; }
+export interface DepositCheck { status: "confirmed" | "refused" | "unproven"; reason: string; }
+export declare function depositOf(requirements: any): CrossChainDeposit | null;
+/** Ask NEAR Intents whether a single-use deposit address really pays the seller's wallet and refunds you. */
+export declare function checkDeposit(requirements: any, opts?: { refundTo?: string | string[]; fetch?: typeof fetch;
+  api?: string; now?: () => number; retryMs?: number }): Promise<DepositCheck>;

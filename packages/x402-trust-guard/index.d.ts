@@ -84,6 +84,10 @@ export interface GuardOptions {
   manifests?: boolean;
   /** A manifest refusal: restored below a floor (refused-rollback), or a complete manifest without this payTo (excluded). Default "block". */
   onManifestRefusal?: "block" | "allow";
+  /** Your wallet(s) for refunds, for cross-chain payments through NEAR Intents: without it a deposit address can't be confirmed. */
+  refundTo?: string | string[];
+  /** A cross-chain deposit address that couldn't be confirmed or ruled out. Default "block". */
+  onUnprovenDeposit?: "block" | "allow";
   /** Origin -> minimum manifest sequence learned out of band (a pinned floor). */
   pinnedFloors?: Record<string, number>;
   /** Keep this Map to carry the highest sequence seen per origin across restarts. */
@@ -211,3 +215,12 @@ export declare function verifyReceipt(answer: { receipt?: Receipt } & object,
 /** The field of a receipt's `checked` that differs from `expect`, or null. */
 export declare function checkedMismatch(checked: Receipt["checked"] | undefined,
   expect?: { url?: string; payTo?: string; amount?: string; network?: string; asset?: string }): string | null;
+
+/** The cross-chain part (NEAR Intents) of a payment requirement, or null for an ordinary payment. */
+export interface CrossChainDeposit { payTo: string; memo: string | null; resolved: boolean;
+  destination: { recipient: string; network: string; asset: string; amount: string }; }
+export interface DepositCheck { status: "confirmed" | "refused" | "unproven"; reason: string; }
+export declare function depositOf(requirements: any): CrossChainDeposit | null;
+/** Ask NEAR Intents whether a single-use deposit address really pays the seller's wallet and refunds you. */
+export declare function checkDeposit(requirements: any, opts?: { refundTo?: string | string[]; fetch?: typeof fetch;
+  api?: string; now?: () => number; retryMs?: number }): Promise<DepositCheck>;

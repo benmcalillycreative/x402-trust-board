@@ -15,6 +15,7 @@
 // which is what catches a redirect to a look-alike host or a "free" link that lands on a paid one.
 
 import { OFAC_EVM } from "./sanctions.js";
+import { depositOf, quoteOnly } from "./deposit.js";
 
 // Circle's GatewayWallet contract, the same address on every EVM chain it supports (developers.circle.com/gateway/
 // references/contract-addresses). The mainnet contract counts only on a mainnet, the testnet one only on a testnet,
@@ -43,6 +44,7 @@ const BURN = new Set(["0x0000000000000000000000000000000000000000", "0x000000000
   // XRPL's black-hole accounts (ACCOUNT_ZERO, ACCOUNT_ONE), compared lower-cased like the rest
   "rrrrrrrrrrrrrrrrrrrrrholvtp", "rrrrrrrrrrrrrrrrrrrrbzbvji"]);
 
+const finalWallet = (r) => depositOf(r)?.destination.recipient;   // where a cross-chain payment is delivered
 const lower = (x) => String(x ?? "").toLowerCase();
 const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch { return null; } };
 const protoOf = (u) => { try { return new URL(u).protocol; } catch { return null; } };
@@ -95,6 +97,7 @@ export function expectPurchase(client, opts = {}) {
     !assetsFor(r.network).includes(lower(r.asset)) ? `asset ${r.asset} isn't one this agent pays with` :
     BURN.has(lower(r.payTo)) ? `payTo ${r.payTo} is a burn address` :
     sanctioned(r.payTo) ? `payTo ${r.payTo} is on a sanctions list` :
+    finalWallet(r) && (BURN.has(lower(finalWallet(r))) || sanctioned(finalWallet(r))) ? `it ends up at ${finalWallet(r)}, a burn or sanctioned address` :
     big(r.amount) == null ? "amount isn't a whole number" :
     ceiling != null && big(r.amount) > ceiling ? `asks ${r.amount}, over the ceiling of ${ceiling}` :
     Number(r.maxTimeoutSeconds) > windowLimit(r) ? `the payment would stay valid for ${r.maxTimeoutSeconds}s` : null;
@@ -127,7 +130,7 @@ export function expectPurchase(client, opts = {}) {
   // Count what was signed toward the task's budget. A signature counts as spent: whoever holds it can settle
   // it until it expires, whatever the seller answers. (A retry that resends it doesn't sign again.)
   client.onAfterPaymentCreation(async ({ selectedRequirements: r }) => {
-    if (current) spent += big(r?.amount) ?? 0n;
+    if (current && !quoteOnly(r)) spent += big(r?.amount) ?? 0n;
   });
 
   return {

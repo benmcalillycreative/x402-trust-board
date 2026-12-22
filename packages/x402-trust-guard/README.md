@@ -71,6 +71,8 @@ withTrustGuard(client, {
   onNewPayout: "block",  // a new address inside the 72-hour hold (see "Wallet changes" below)
   newPayoutAllowUsd: 0,  // inside the hold, let payments up to this many dollars through
   onNewPayoutReview: undefined, // inside the hold, ask a person about anything bigger
+  refundTo: undefined,   // your wallet, for cross-chain payments (see "Cross-chain payments" below)
+  onUnprovenDeposit: "block", // a cross-chain deposit address that couldn't be confirmed
   manifests: false,      // also check the seller's signed payout manifest (see below)
   // d.action is what the agent then did ("proceed", "block", "continue") and d.policy the setting that
   // decided it, like "onUnknown: allow", so a log never counts an unchecked payment as a checked one.
@@ -156,6 +158,21 @@ sees every option before the client picks one, which is why it checks them all. 
 the board, so the check that matters here is the server's own DNS payout proof. `onUnknown: "block"` pays
 only sellers the board knows, which also turns away a server whose proof checks out but isn't listed. Tested against `agents` 0.35 with a
 `withX402` server: a payee in the server's proof is paid, one that isn't is declined before signing.
+
+## Cross-chain payments (NEAR Intents)
+
+With x402's NEAR Intents scheme the agent pays a new, single-use address every time, so it's never in the seller's
+payout proof. The guard checks the wallet the seller is finally paid at instead, then asks NEAR Intents, which made
+the address, whether it really pays that wallet and sends refunds back to you. It refuses if either is wrong, if
+the address was already used, or if more than 5% would go to someone else as fees.
+
+```js
+withTrustGuard(client, { refundTo: "0xYourWallet" });   // the refund address you give for quotes
+```
+
+The label alone gets a seller nothing: a hacked server can name the real wallet and still ask for its own address,
+so an address that can't be confirmed is blocked (`onUnprovenDeposit`). This follows the published spec; no x402
+client library ships the scheme yet. `depositOf` and `checkDeposit` are exported for use on their own.
 
 ## When a payment is blocked
 

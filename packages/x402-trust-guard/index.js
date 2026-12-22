@@ -21,9 +21,11 @@ import { ProofCache, reconcile } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
 import { checkedMismatch, answerSha256 } from "./receipt.js";
+import { depositOf, checkDeposit } from "./deposit.js";
 
 export { limitPayments, limitSpending, reusePaymentOnRetry } from "./limits.js";
 export { expectPurchase, USDC } from "./expect.js";
+export { depositOf, checkDeposit } from "./deposit.js";
 export { OFAC_EVM, SANCTIONS_AS_OF } from "./sanctions.js";
 export { verifyReceipt, checkedMismatch } from "./receipt.js";
 export { verifyManifest, checkManifest, manifestRequest, ManifestCache } from "./manifest.js";
@@ -104,6 +106,10 @@ export function blockedBy(error) {
  * @param {Record<string, number>} [opts.pinnedFloors]  origin -> minimum manifest sequence learned out of band
  * @param {Map<string, {highest_seen: number}>} [opts.manifestState]  keep this Map to carry the highest
  *        sequence seen per origin across restarts (in memory by default, so a new process starts cold)
+ * @param {string|string[]} [opts.refundTo]  your wallet(s) for refunds, for cross-chain payments through NEAR Intents.
+ *        Those pay a single-use deposit address, so the seller's proof is checked against the wallet it's finally
+ *        paid at, and NEAR Intents is asked whether the deposit address leads there and refunds come back to you
+ * @param {"block"|"allow"} [opts.onUnprovenDeposit="block"]  a deposit address that couldn't be confirmed or ruled out
  * @param {string} [opts.doh]  DNS-over-HTTPS JSON endpoint (default Cloudflare)
  * @param {(result: object) => void} [opts.onResult]  called with every verdict (for logging)
  * @param {(receipt: object, answer: object) => void} [opts.onReceipt]  paid mode: called with the signed
@@ -132,7 +138,7 @@ export function withTrustGuard(client, opts = {}) {
 export function trustGuardHook(opts = {}) {
   const o = {
     mode: opts.apiKey ? "partner" : opts.client ? "paid" : "free", onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
-    dnsProofs: true, onProofMismatch: "block", onNewPayout: "block", manifests: false, onManifestRefusal: "block",
+    dnsProofs: true, onProofMismatch: "block", onNewPayout: "block", manifests: false, onManifestRefusal: "block", onUnprovenDeposit: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
   };
   const client = o.client;
@@ -209,9 +215,9 @@ export function trustGuardHook(opts = {}) {
     return result;
   }
 
-  const hook = async ({ paymentRequired, selectedRequirements }) => {
-    const url = paymentRequired?.resource?.url ?? selectedRequirements?.resource;  // v1 names it per offer
-    if (ownCheck(url, selectedRequirements)) return; // never check the checker
+  const hook = async ({ paymentRequired, selectedRequirements: offered }) => {
+    const url = paymentRequired?.resource?.url ?? offered?.resource;  // v1 names it per offer
+    if (ownCheck(url, offered)) return; // never check the checker
     // While a check is out, a payment under the check API's name that isn't at a check's price is refused:
     // checking it would only ask the same API again.
     if (checking > 0 && claimsApi(url))
@@ -221,6 +227,24 @@ export function trustGuardHook(opts = {}) {
       const stop = o.onUnknown === "block";
       o.onResult?.(result, await decided(result, stop ? "block" : "proceed", "onUnknown", o.onUnknown, false));
       return stop ? { abort: true, reason: new PaymentBlocked(result).message } : undefined;
+    }
+    // A cross-chain payment goes to a single-use deposit address. The seller is judged by the wallet it's finally
+    // paid at; the deposit address itself has to be confirmed by the service that made it.
+    const deposit = depositOf(offered);
+    const selectedRequirements = deposit ? { ...offered, ...deposit.destination, payTo: deposit.destination.recipient } : offered;
+    let leg = null;
+    if (deposit?.resolved) {
+      leg = { address: deposit.payTo, ...await checkDeposit(offered, { refundTo: o.refundTo, fetch: o.fetch, api: o.oneClick }) };
+      if (leg.status !== "confirmed") {
+        const no = leg.status === "refused";
+        const result = { url, host: parseTarget(url).host, verdict: no ? "avoid" : "unknown", reasons: [leg.reason],
+          pay_to: { address: selectedRequirements.payTo }, deposit: leg };
+        const stop = no || o.onUnprovenDeposit === "block";
+        if (stop) {
+          o.onResult?.(result, await decided(result, "block", no ? null : "onUnprovenDeposit", o.onUnprovenDeposit, false));
+          return { abort: true, reason: new PaymentBlocked(result).message };
+        }
+      }
     }
     const payTo = selectedRequirements?.payTo;
     const target = parseTarget(url);
@@ -265,6 +289,7 @@ export function trustGuardHook(opts = {}) {
     const answer = result; // as the checker returned it: on a paid answer, what its receipt signs
     if (live && live.status !== "mismatch") result = reconcile(result, live);
     if (manifest) result = { ...result, manifest };
+    if (leg) result = { ...result, deposit: leg, ...(leg.status !== "confirmed" && { reasons: [...(result.reasons || []), leg.reason] }) };
     if (result.verdict === "avoid" && holdIsTheOnlyStop(result)) result = await decideHeld(result, url, target, payTo, selectedRequirements);
     const block =
       result.verdict === "avoid" ||

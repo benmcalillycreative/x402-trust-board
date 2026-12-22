@@ -18,6 +18,7 @@
  */
 import { ProofCache } from "./proofs.js";
 
+export { depositOf, checkDeposit } from "./deposit.js";
 export { ProofCache, decide, parseRecord, message, registrable, dnsNames, appliesTo } from "./proofs.js";
 
 // Signature check for signed records, when viem is installed (it comes with @x402/evm). A smart-contract

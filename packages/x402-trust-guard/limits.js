@@ -12,11 +12,13 @@
 //       (After PayAgentic's point that a week-long Circle Gateway signature is still owed next Tuesday.)
 
 import { USDC } from "./expect.js";
+import { quoteOnly } from "./deposit.js";
 
 /** Set by withTrustGuard: (url, requirements) => whether this is its own one-cent check, never a purchase. */
 export const GUARD_API = Symbol.for("x402-trust-guard.api");
 
 function exempted(client, exempt, url, requirements) {
+  if (quoteOnly(requirements)) return true;   // asking for a cross-chain quote pays nothing; the payment comes next
   if (!url) return false;
   return exempt.some((p) => p && url.startsWith(p)) || !!client[GUARD_API]?.(url, requirements);
 }
@@ -297,6 +299,7 @@ export function limitSpending(client, opts = {}) {
   const changed = () => opts.onChange?.(state());
 
   client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements: r }) => {
+    if (quoteOnly(r)) return;
     const url = paymentRequired?.resource?.url;
     const amount = wholeAmount(r?.amount ?? r?.maxAmountRequired);
     const h = held(), s = spent();
