@@ -66,6 +66,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/discovery":
             return self.reply(200, json.dumps({"items": STATE["bazaar"],
                                                "pagination": {"total": len(STATE["bazaar"])}}).encode())
+        if path.startswith("/open"):
+            return self.reply(200, b'{"models": []}', [("Content-Type", "application/json")])
         body = {"x402Version": 2, "accepts": [{"scheme": "exact", "network": "eip155:8453", "asset": USDC,
                                                "amount": "1000", "payTo": PAY}]}
         return self.reply(402, json.dumps(body).encode(), [("Content-Type", "application/json")])
@@ -167,6 +169,36 @@ class Circle(unittest.TestCase):
         self.assertNotIn("no_payers", json.loads(s["flags"]))
         rows = report.load(self.conn)
         self.assertEqual(rows[0]["source"], "circle")
+
+    def test_free_helper_routes_are_not_listed_as_paid(self):
+        """Circle lists a seller's free helper routes (Venice's /models) with no payment options. Answering
+        those for free matches the listing; answering a priced one for free doesn't."""
+        STATE["bazaar"] = []
+        helper = circle_item("/open/models")
+        helper["accepts"] = []
+        STATE["circle"] = [helper, circle_item("/open/zero", amount="0"), circle_item("/open/priced")]
+        crawl_circle.run(self.conn, log=lambda *_: None)
+        for _ in range(config.MIN_PROBES_FOR_GRADE):
+            probe.run(self.conn, log=lambda *_: None)
+        score.run(self.conn, log=lambda *_: None)
+        got = {r[0].rsplit("/", 1)[-1]: (json.loads(r[1]), r[2]) for r in
+               self.conn.execute("SELECT resource, flags, score FROM scores")}
+        self.assertNotIn("free_but_listed", got["models"][0])
+        self.assertNotIn("free_but_listed", got["zero"][0])
+        self.assertIn("free_but_listed", got["priced"][0])
+        self.assertGreater(got["models"][1], 69, "the score cap for wrong listings doesn't apply")
+        self.assertLessEqual(got["priced"][1], 69)
+
+
+class ListedAsPaid(unittest.TestCase):
+    def test_what_counts_as_a_price(self):
+        for listing, want in (({}, False), ({"accepts": None}, False), ({"accepts": []}, False),
+                              ({"accepts": ["x"]}, False), ({"accepts": [{"amount": "0"}]}, False),
+                              ({"accepts": [{"amount": "1000"}]}, True),
+                              ({"accepts": [{"maxAmountRequired": "5"}]}, True),
+                              ({"accepts": [{"amount": "0"}, {"amount": "5"}]}, True),
+                              ({"accepts": [{"scheme": "upto", "amount": None}]}, True)):
+            self.assertEqual(score.listed_as_paid(listing), want, listing)
 
 
 if __name__ == "__main__":

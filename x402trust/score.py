@@ -235,6 +235,26 @@ def payment_window(listing):
     return longest
 
 
+def listed_as_paid(listing):
+    """True when the catalog entry asks for a payment. Circle's marketplace also lists a seller's free helper
+    routes (a model list, a health check) with no payment options at all; answering those for free is right."""
+    accepts = listing.get("accepts") if isinstance(listing, dict) else None
+    if not isinstance(accepts, list):
+        return False
+    for a in accepts:
+        if not isinstance(a, dict):
+            continue
+        amt = a.get("amount", a.get("maxAmountRequired"))
+        if amt is None:
+            return True  # variable pricing: a paid route whose price isn't fixed in the listing
+        try:
+            if int(str(amt)) > 0:
+                return True
+        except ValueError:
+            return True  # a price we can't read is still a price
+    return False
+
+
 def catalog_terms(ep):
     try:
         accepts = json.loads(ep["catalog_json"] or "{}").get("accepts") or []
@@ -520,7 +540,7 @@ def score_endpoint(ep, probes, ctx):
         flags.add("gone" if all(o == "not_found" for o in counted) else "dead")
     elif n and uptime < 0.9:
         flags.add("flaky")
-    if "free" in outcomes:
+    if "free" in outcomes and listed_as_paid(listing):
         flags.add("free_but_listed")
     if "broken_402" in outcomes:
         flags.add("broken_terms")
