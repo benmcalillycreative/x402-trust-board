@@ -58,6 +58,47 @@ class ProvenIndex(unittest.TestCase):
         self.conn.commit()
         self.assertEqual(provenindex.compute(self.conn)["usd_total"], 100.0)
 
+    def proof(self, host, source, address, signer="unsigned"):
+        self.conn.execute("INSERT INTO payout_proofs (host, source, domain, address, issued, signer) VALUES (?,?,?,?,?,?)",
+                          (host, source, host, address, None, signer))
+
+    def endpoint(self, host, address):
+        self.conn.execute("INSERT INTO endpoints (resource, host, pay_to, first_seen, last_seen) VALUES (?,?,?,?,?)",
+                          (f"https://{host}/x", host, address, db.now(), db.now()))
+
+    def test_a_manifest_is_not_a_proof(self):
+        """The Dec 16-22 bug: a directory's /.well-known/x402 named big sellers' wallets, and all their money counted."""
+        self.proof("directory.example", "manifest", U)
+        self.assertEqual(provenindex.compute(self.conn)["share_proven"], 0.4)
+
+    def test_naming_someone_elses_wallet_proves_nothing(self):
+        self.endpoint("bigseller.example", U)
+        self.proof("directory.example", "dns", U)
+        self.assertEqual(provenindex.compute(self.conn)["share_proven"], 0.4)
+        self.proof("bigseller.example", "site", U)          # the seller itself proves it, but the directory
+        self.endpoint("directory.example", U)               # is a site that proves it too: nobody unproven asks
+        self.assertEqual(provenindex.compute(self.conn)["share_proven"], 1.0)
+
+    def test_a_signed_proof_counts_whoever_else_asks(self):
+        self.endpoint("reseller.example", S)
+        self.assertEqual(provenindex.compute(self.conn)["share_proven"], 0.4)
+        self.endpoint("reseller.example.org", P)            # P's proof is unsigned and someone else asks for it
+        self.assertEqual(provenindex.compute(self.conn)["share_proven"], 0.3)
+
+    def test_old_readings_are_recomputed_or_dropped(self):
+        self.proof("directory.example", "manifest", U)
+        self.conn.execute(provenindex.SCHEMA.strip().rstrip(";"))
+        day = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%d")
+        for n in (0, 200):
+            self.conn.execute("INSERT INTO proven_index VALUES (?,?)", (day(n), json.dumps(
+                {"date": day(n), "share_proven": 0.9, "share_strongest": 0, "usd_total": 1, "addresses_paid_proven": 9})))
+        self.conn.execute("INSERT INTO proven_index VALUES (?,?)", (day(1), json.dumps(
+            {"date": day(1), "share_proven": 0.9, "share_strongest": 0, "usd_total": 1, "addresses_paid_proven": 9})))
+        _, series = provenindex.record(self.conn)
+        self.assertNotIn(day(200), [d["date"] for d in series], "no payment data left to recompute it from")
+        self.assertEqual({d["method"] for d in series}, {provenindex.METHOD})
+        self.assertNotIn(0.9, [d["share_proven"] for d in series])
+
     def test_one_reading_a_day_and_a_page_that_names_no_one(self):
         today, series = provenindex.record(self.conn)
         provenindex.record(self.conn)
