@@ -257,6 +257,27 @@ await limit.turn(() => runAgentStep());   // or wrap one step
   payment refused again after a resend is one the seller won't take, so the purchase after that is
   signed fresh.
 
+**`limitSpending`: a daily limit that remembers what's still out.** A signed payment works like a hold on a
+card: the money is spoken for until it's charged or the hold runs out. Most x402 signatures last minutes, but a
+Circle Gateway one lasts a week, and a limit that forgets it at midnight lets an agent sign a full day's budget
+every day.
+
+```js
+import { limitSpending } from "x402-trust-guard";
+
+const budget = limitSpending(client, {
+  max: "5000000",                       // $5 in USDC base units, over a rolling 24 hours
+  state: load(),                        // holds outlast the process, so save them
+  onChange: (state) => save(state),
+});                                     // register it last
+budget.held; budget.spent; budget.remaining;
+```
+
+A payment counts from the moment it's signed. A receipt saying it settled turns the hold into ordinary spend;
+with no receipt it stays held for as long as it can be collected. Receipts come from the seller, so
+`trustReceipts: false` keeps every hold until its signature expires. It counts USDC on Base by default and
+refuses other assets; pass `assets` for more. (Suggested by PayAgentic.)
+
 For a cap on each payment's size, use the x402 client's own `spendControls` (`$1` per payment by default).
 
 ## Payout proofs on their own (for any client, wallet or checker)

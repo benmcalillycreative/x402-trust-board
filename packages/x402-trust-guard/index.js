@@ -22,12 +22,14 @@ import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
 import { checkedMismatch, answerSha256 } from "./receipt.js";
 
-export { limitPayments, reusePaymentOnRetry } from "./limits.js";
+export { limitPayments, limitSpending, reusePaymentOnRetry } from "./limits.js";
 export { expectPurchase, USDC } from "./expect.js";
 export { OFAC_EVM, SANCTIONS_AS_OF } from "./sanctions.js";
 export { verifyReceipt, checkedMismatch } from "./receipt.js";
 export { verifyManifest, checkManifest, manifestRequest, ManifestCache } from "./manifest.js";
 
+// The most a payment for the guard's own check can ask (5 cents; a check costs one).
+const CHECK_MAX = 50_000n;
 export const DEFAULT_API = "https://api.settlewatch.com";
 export const DEFAULT_BOARD = "https://settlewatch.com/";
 
@@ -111,8 +113,9 @@ export function blockedBy(error) {
  * @param {string} [opts.board]
  */
 export function withTrustGuard(client, opts = {}) {
-  client[GUARD_API] = opts.api || DEFAULT_API; // so limitPayments never counts the check's own cent as a purchase
-  client.onBeforePaymentCreation(trustGuardHook({ mode: opts.apiKey ? "partner" : "paid", ...opts, client }));
+  const hook = trustGuardHook({ mode: opts.apiKey ? "partner" : "paid", ...opts, client });
+  client[GUARD_API] = hook.ownCheck; // so limitPayments never counts the check's own cent as a purchase
+  client.onBeforePaymentCreation(hook);
   return client;
 }
 
@@ -141,6 +144,13 @@ export function trustGuardHook(opts = {}) {
     ? new ManifestCache({ fetch: o.fetch, doh: o.doh, pinnedFloors: o.pinnedFloors, state: o.manifestState })
     : null;
   let paidFetch = null;
+  let checking = 0;   // paid checks this guard has out right now
+
+  // The guard's own payment for a check. A 402's URL is the seller's claim, so the URL alone proves nothing:
+  // it's only ours while a check is out, and only at a check's price.
+  const claimsApi = (url) => typeof url === "string" && url.startsWith(`${o.api}/`);
+  const checkPriced = (r) => /^\d+$/.test(String(r?.amount ?? "")) && BigInt(r.amount) <= CHECK_MAX;
+  const ownCheck = (url, r) => o.mode === "paid" && checking > 0 && claimsApi(url) && checkPriced(r);
 
   async function lookup(target, payTo, req) {
     if (o.mode === "free") {
@@ -167,7 +177,9 @@ export function trustGuardHook(opts = {}) {
     // The quote being paid: the signed receipt names it, so it can't vouch for a different payment.
     const quote = quoteOf(req);
     for (const [k, v] of Object.entries(quote)) q.set(k, v);
-    const res = await paidFetch(`${o.api}/v1/check?${q}`);
+    checking++;
+    let res;
+    try { res = await paidFetch(`${o.api}/v1/check?${q}`); } finally { checking--; }
     if (!res.ok) throw new Error(`check API returned HTTP ${res.status}`);
     const answer = await res.json();
     // A receipt that names something other than what was asked is an answer about another payment. Fields a
@@ -197,9 +209,19 @@ export function trustGuardHook(opts = {}) {
     return result;
   }
 
-  return async ({ paymentRequired, selectedRequirements }) => {
-    const url = paymentRequired?.resource?.url;
-    if (!url || url.startsWith(o.api)) return; // never check the checker
+  const hook = async ({ paymentRequired, selectedRequirements }) => {
+    const url = paymentRequired?.resource?.url ?? selectedRequirements?.resource;  // v1 names it per offer
+    if (ownCheck(url, selectedRequirements)) return; // never check the checker
+    // While a check is out, a payment under the check API's name that isn't at a check's price is refused:
+    // checking it would only ask the same API again.
+    if (checking > 0 && claimsApi(url))
+      return { abort: true, reason: `x402-trust-guard refused a payment to ${url}: it isn't the price of a check` };
+    if (typeof url !== "string" || !parseTarget(url)) {
+      const result = { url: url ?? null, verdict: "unknown", reasons: ["The payment request doesn't say which URL it's for, so nothing could be checked."] };
+      const stop = o.onUnknown === "block";
+      o.onResult?.(result, await decided(result, stop ? "block" : "proceed", "onUnknown", o.onUnknown, false));
+      return stop ? { abort: true, reason: new PaymentBlocked(result).message } : undefined;
+    }
     const payTo = selectedRequirements?.payTo;
     const target = parseTarget(url);
     // The seller's own DNS proof, read live (cached by TTL). A mismatch blocks without asking anyone else.
@@ -255,6 +277,8 @@ export function trustGuardHook(opts = {}) {
     o.onResult?.(result, await decided(answer, block ? "block" : "proceed", rule || null, rule ? o[rule] : null));
     if (block) return { abort: true, reason: new PaymentBlocked(result).message };
   };
+  hook.ownCheck = ownCheck;
+  return hook;
 
   // A new payout address inside the 72-hour hold, with nothing else wrong: the waiting list (after Ishween
   // Kaur's allow / block / waiting-list model). onNewPayout "allow" lets every such payment through as caution;

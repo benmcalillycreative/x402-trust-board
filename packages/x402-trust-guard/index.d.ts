@@ -138,6 +138,27 @@ export declare function limitPayments(client: { onBeforePaymentCreation: (hook: 
   onPaymentCreationFailure: (hook: any) => unknown; onPaymentResponse: (hook: any) => unknown },
   opts?: { perTurn?: number; exempt?: string[]; returnSlotOnRefusal?: boolean;
     onBlocked?: (info: { url: string; used: number; perTurn: number }) => void }): PaymentLimit;
+/** One payment counted by limitSpending, as saved by `state()`. Amounts are base units, times are ms. */
+export interface SpendingHold { amount: string; at: number; until: number; settled: boolean; nonce: string | null; }
+export interface SpendingLimit {
+  /** Signed and still collectable (or signed within the window with no receipt). */
+  readonly held: bigint;
+  /** Settled within the window. */
+  readonly spent: bigint;
+  readonly remaining: bigint;
+  /** Plain JSON to save and pass back as `state` after a restart. */
+  state(): SpendingHold[];
+}
+/**
+ * Cap what the agent can owe over a rolling window (default a day). A signature counts as a hold until a receipt
+ * says it settled or it can no longer be collected, even when that outlasts the window. Register it last.
+ */
+export declare function limitSpending(client: { onBeforePaymentCreation: (hook: any) => unknown;
+  onAfterPaymentCreation: (hook: any) => unknown; onPaymentCreationFailure: (hook: any) => unknown;
+  onPaymentResponse: (hook: any) => unknown },
+  opts: { max: string | number | bigint; windowSeconds?: number; assets?: Record<string, string> | string[];
+    trustReceipts?: boolean; state?: SpendingHold[]; onChange?: (state: SpendingHold[]) => void;
+    onBlocked?: (info: { url: string; amount: bigint | null; held: bigint; spent: bigint; max: bigint; reason: string }) => void }): SpendingLimit;
 /** A retry of a purchase whose outcome is unknown resends the payment already signed for it, so it can't charge twice. */
 export declare function reusePaymentOnRetry<T extends { createPaymentPayload: (pr: any) => Promise<any>; onPaymentResponse: (hook: any) => unknown }>(
   client: T, opts?: { maxSeconds?: number }): T;
