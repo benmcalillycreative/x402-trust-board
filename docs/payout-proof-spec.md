@@ -1,7 +1,9 @@
 # x402 Payout Proofs (draft)
 
 **Status:** draft for discussion · **Version:** `x402payto1` · **Reference verifier:**
-[`x402trust/payout.py`](../x402trust/payout.py) · **Live data:** [payouts.json](https://settlewatch.com/payouts.json)
+[`x402trust/payout.py`](../x402trust/payout.py) · **Live data:** [payouts.json](https://settlewatch.com/payouts.json) ·
+**License:** [Apache 2.0](LICENSE-payout-proof), for this spec and its [test vectors](payout-proof-vectors.json). For code to
+reuse, take the MIT-licensed [guard](../packages/x402-trust-guard); `payout.py` is for reading only.
 
 ## 1. Problem
 

@@ -17,7 +17,13 @@ The live board: https://settlewatch.com/
 
 **Source available, all rights reserved.** This code is public so that anyone, sellers included,
 can see exactly how the board grades endpoints. It is not open source: no license is granted to
-copy, modify or redistribute it. © 2026 Ben McAlilly.
+copy, modify or redistribute it, except for two parts anyone can build on:
+
+- the payout-proof spec, extension text and test vectors in [`docs/`](docs/), under
+  [Apache 2.0](docs/LICENSE-payout-proof), the license x402 itself uses
+- the guard in [`packages/x402-trust-guard/`](packages/x402-trust-guard/), under [MIT](packages/x402-trust-guard/LICENSE)
+
+© 2026 Ben McAlilly.
 
 ## Get it running (5 minutes)
 
@@ -241,7 +247,7 @@ the last 30 days (`uptime_30d`, `probes_30d`, `history_days`). Seller pages and 
 Coinbase's bar for featured listings (99% over 30 days), and watchers get an alert when an endpoint crosses that bar.
 
 `packages/x402-trust-guard/` is a one-line add-on for x402 clients (`withTrustGuard(client)`) that runs that
-check before every payment and refuses red flags. It is MIT-licensed (unlike the rest of this repo) so anyone
+check before every payment and refuses red flags. It is MIT-licensed (unlike the board itself) so anyone
 can ship it; publish it with `cd packages/x402-trust-guard && npm publish`.
 
 ## State of agent payments (monthly)

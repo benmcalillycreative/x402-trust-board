@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 (LICENSE-payout-proof) -->
 # Extension: `payout-proof`
 
 ## Summary
