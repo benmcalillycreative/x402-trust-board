@@ -17,6 +17,7 @@ The cycle
   backup    daily encrypted backup to Cloudflare R2 (run.sh calls it after publishing; --force to rerun)
   fingerprint        publish yesterday's history fingerprint and timestamp it (run.sh calls it before publishing)
   fingerprint DAY    check that a published day still matches this database
+  market    month-by-month payments to watched sellers, also on a fixed set of addresses (private)
 
 Owner notes (what sellers tell you about their own endpoints)
   note HOST_OR_URL retired|intended "what they said" [--when-http 410]
@@ -35,12 +36,12 @@ import os
 import sys
 import time
 
-from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, facilitators, failures, crawl_l402, monthly, notes, payout, paywall, plans, probe, teppi, vet402,
+from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, facilitators, failures, crawl_l402, market, monthly, notes, payout, paywall, plans, probe, teppi, vet402,
                report, score, signups, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
 MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures", "facilitators", "buyers",
-          "backup", "fingerprint"]
+          "backup", "fingerprint", "market"]
 
 
 def status(conn):
@@ -116,6 +117,8 @@ def manage(args):
     elif args.command == "watchers":
         for w in alerts.load_watchers():
             print(f"{w['added']}  {w['email']:<32} {w['match']}  {w.get('name', '')}")
+    elif args.command == "market":  # private: month-by-month on-chain payments, never published
+        print(market.text(db.connect()))
     elif args.command == "buyers":  # private: share of outside buyers per seller, never published
         print(chain.buyers_text(db.connect(), a[0] if a else None))
     elif args.command == "facilitators":  # private: facilitator settlement wallets, never published
