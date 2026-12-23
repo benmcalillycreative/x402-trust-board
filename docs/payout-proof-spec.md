@@ -503,9 +503,9 @@ Exceptions verifiers should handle:
 
 ### 9.1 Implementations
 
-Shared test vectors for the chain-family rule, `n`, the forwarded list and look-alike addresses:
-[`payout-proof-vectors.json`](payout-proof-vectors.json) (36 cases, real EIP-191 signatures from test keys whose
-seeds are public). x402-trust-guard runs them, along with four deliberate breaks of the rules that must each fail
+Shared test vectors for the chain-family rule, `n`, `c`, repeated keys, the forwarded list and look-alike addresses:
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (41 cases since version 1.3.0, real EIP-191 signatures from test keys whose
+seeds are public). x402-trust-guard runs them, along with deliberate breaks of the rules that must each fail
 exactly the cases written to catch them.
 
 Verifiers:

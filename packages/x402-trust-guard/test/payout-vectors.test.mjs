@@ -26,8 +26,8 @@ async function failures(decide) {
   return failed;
 }
 
-test("vector file: 36 cases, test keys match their addresses", async () => {
-  assert.equal(doc.cases.length, 36);
+test("vector file: 41 cases, test keys match their addresses", async () => {
+  assert.equal(doc.cases.length, 41);
   const { privateKeyToAccount } = await import("viem/accounts");
   for (const k of doc.keys) assert.equal(privateKeyToAccount(k.private_key).address, k.address);
 });
@@ -86,6 +86,17 @@ SABOTAGE["message-without-network"] = [['(network ? `Network: ${network}\\n` : "
 // c= that disagrees with n= or isn't CAIP-2 is read as unscoped instead of malformed.
 SABOTAGE["lenient-scope"] = [["if (!m || (n !== null && n !== m[1])) return { malformed: true };", "if (!m || (n !== null && n !== m[1])) { f.c = undefined; } else"],
   ["scope-family-disagrees", "scope-not-caip2"]];
+// A repeated key keeps its last value instead of making the record malformed (spec 3.1).
+SABOTAGE["last-key-wins"] = [["if (repeated) return { malformed: true };", ""],
+  ["duplicate-address-key", "duplicate-key-other-case", "duplicate-key-same-value", "duplicate-key-beside-good-record"]];
+// A repeated key keeps its first value.
+SABOTAGE["first-key-wins"] = [["    if (Object.hasOwn(f, k)) repeated = true;", "    if (Object.hasOwn(f, k)) continue;"],
+  ["duplicate-address-key", "duplicate-key-other-case", "duplicate-key-same-value"]];
+// a= and A= are read as two different keys when looking for repeats.
+SABOTAGE["repeat-check-case-sensitive"] = [["if (Object.hasOwn(f, k)) repeated = true;", "if (part.slice(0, i).trim() === k && Object.hasOwn(f, k)) repeated = true;"],
+  ["duplicate-key-other-case"]];
+// An untagged address of any shape is accepted.
+SABOTAGE["untagged-anything"] = [["return (n ? TAGGED : LEGACY).test(a) ? null", "return TAGGED.test(a) ? null"], ["untagged-not-base58"]];
 
 const src = readFileSync(new URL("../proofs.js", import.meta.url), "utf8");
 for (const [mode, [[from, to], expect]] of Object.entries(SABOTAGE)) {

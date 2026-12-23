@@ -135,11 +135,17 @@ function badAddress(a, n) {
 /** One TXT record -> a proof, { malformed: true } for an x402payto1 record that can't be used, or null. */
 export function parseRecord(text, domain) {
   const f = {};
+  let ours = false, repeated = false;
   for (const part of text.split(";")) {
     const i = part.indexOf("=");
-    if (i > 0) f[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim();
+    const k = i > 0 ? part.slice(0, i).trim().toLowerCase() : "";
+    if (!k) continue;
+    if (Object.hasOwn(f, k)) repeated = true;
+    f[k] = part.slice(i + 1).trim();
+    if (k === "v" && f.v === "x402payto1") ours = true;
   }
-  if (f.v !== "x402payto1") return null; // some other TXT record at that name
+  if (!ours) return null; // some other TXT record at that name
+  if (repeated) return { malformed: true }; // the same key twice: verifiers could keep different values (spec 3.1)
   const n = f.n === undefined ? null : f.n.toLowerCase();
   // c= scopes the proof to one network; its namespace is the family, and an n= that disagrees is malformed.
   let network = null;

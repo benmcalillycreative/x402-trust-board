@@ -131,6 +131,15 @@ class Formats(unittest.TestCase):
         self.assertEqual(payout.parse_txt([rec, "v=spf1 -all"], "example.com"),
                          [("example.com", ADDR, "2026-11-04", SIG_ROOT, "eip155", None)])
 
+    def test_txt_with_a_repeated_key_is_malformed(self):
+        for rec in (f"v=x402payto1; a={ADDR}; a={ADDR}", f"v=x402payto1; A={ADDR}; a={ADDR}", f"v=x402payto1; v=x402payto1; a={ADDR}",
+                    f"v=x402payto1; a={ADDR}; note=1; note=2"):
+            self.assertEqual(payout.parse_txt([rec], "example.com"), [], rec)
+
+    def test_txt_stray_separators_are_not_repeated_keys(self):
+        for rec in (f"v=x402payto1; a={ADDR};;", f"; v=x402payto1; ; a={ADDR}; ", f"v=x402payto1; a={ADDR}; =1; =2; x; x"):
+            self.assertEqual(len(payout.parse_txt([rec], "example.com")), 1, rec)
+
     def test_dns_names_skip_shared_hosting(self):
         self.assertEqual(payout.dns_names("api.example.com"), ["api.example.com", "example.com"])
         self.assertEqual(payout.dns_names("thing.onrender.com"), [])

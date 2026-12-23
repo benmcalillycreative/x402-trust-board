@@ -67,6 +67,24 @@ add("eip155-tag-on-non-0x", "n=eip155 on an address that isn't 0x is malformed; 
 add("bad-namespace-tag", "n= that isn't a CAIP-2 namespace is malformed.",
   { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; n=Not A Namespace`], file: null },
   { outcome: "malformed", forwarded_list: "none" });
+add("untagged-not-base58", "No n= or c=, and the address is neither 0x nor base58 (an Algorand address without its tag): malformed.",
+  { host: S, quote: { payTo: ALGO_SELLER, network: ALGO_NET }, dns: [`v=x402payto1; a=${ALGO_SELLER}`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+
+// ---- the same key twice in one record (3.1)
+add("duplicate-address-key", "Two a= values in one record: malformed. A verifier that keeps the last value would call this verified; one that keeps the first would call it a mismatch.",
+  { host: S, quote: { payTo: addr(THIEF), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; a=${addr(THIEF)}`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+add("duplicate-key-other-case", "Keys are case-insensitive, so a= and A= are the same key twice: malformed.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; A=${addr(THIEF)}`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+add("duplicate-key-same-value", "The same key twice with the same value is malformed too: the rule doesn't look at the values.",
+  { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [`v=x402payto1; a=${addr(SELLER)}; a=${addr(SELLER)}`], file: null },
+  { outcome: "malformed", forwarded_list: "none" });
+add("duplicate-key-beside-good-record", "Beside a good record, the one with the repeated key proves nothing: the address it adds is still a mismatch.",
+  { host: S, quote: { payTo: addr(THIEF), network: BASE },
+    dns: [await record(SELLER, S), `v=x402payto1; a=${addr(SELLER)}; a=${addr(THIEF)}`], file: null },
+  { outcome: "mismatch", forwarded_list: "none" });
 
 // ---- network scope: c= and a file entry's network (3.1, 3.2, 4, 6.2)
 add("scoped-own-network", "A proof scoped with c= to Base, signed over the message with its Network line, proves the address on Base.",
@@ -163,8 +181,8 @@ add("forwarded-list-duplicate-address", "Duplicates are collapsed, not an error:
 
 const out = {
   name: "x402 payout proof vectors",
-  version: "1.2.0",
-  spec: "docs/payout-proof-spec.md, sections 3.1 (n=, c=), 3.2 (forwarded, entry network), 4 and 4.4, and 6.2 (chain family, network scope, forwarded)",
+  version: "1.3.0",
+  spec: "docs/payout-proof-spec.md, sections 3.1 (n=, c=, repeated keys), 3.2 (forwarded, entry network), 4 and 4.4, and 6.2 (chain family, network scope, forwarded)",
   notes: "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host " +
     "([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; " +
     "a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",

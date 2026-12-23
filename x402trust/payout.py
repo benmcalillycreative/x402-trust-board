@@ -372,10 +372,16 @@ def parse_manifest(text):
 def parse_txt(records, domain):
     out = []
     for rec in records:
-        fields = {}
+        fields, repeated = {}, False
         for part in rec.split(";"):
-            k, _, v = part.strip().partition("=")
-            fields[k.strip().lower()] = v.strip()
+            k, eq, v = part.partition("=")
+            k = k.strip().lower()
+            if not eq or not k:
+                continue
+            repeated = repeated or k in fields
+            fields[k] = v.strip()
+        if repeated:
+            continue  # malformed: the same key twice, so verifiers could keep different values (spec 3.1)
         if fields.get("v") == "x402payto1" and fields.get("a"):
             tag = fields["n"].lower() if "n" in fields else None
             scope = None
