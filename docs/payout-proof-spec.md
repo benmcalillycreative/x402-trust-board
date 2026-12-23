@@ -76,7 +76,8 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
 - Fields are separated by `;`, keys are case-insensitive, whitespace around keys and values is ignored.
 - A record that carries the same key twice is `malformed`: two verifiers could otherwise keep different values.
 - A record with no `n` or `c` whose `a` is neither a `0x` address nor a base58 string of 32 to 44 characters
-  is `malformed`.
+  is `malformed`. This checks the alphabet and the length only; verifiers don't decode the string. The same
+  rule covers a well-known file entry with neither `namespace` nor `network` (3.2). (Both raised by x402warehouse.)
 - Verifiers MUST join a TXT record's character strings before parsing (signatures exceed 255 bytes).
 - DNS-over-HTTPS resolvers differ in how they print TXT data: some return each character string quoted
   (RFC 1035 presentation format), others the bare text. Normalize to the joined, unquoted strings before
@@ -522,6 +523,12 @@ Verifiers:
   section 6.2 outcome per payTo, beside its own checks. Contract-wallet signatures read as `unverifiable`
   for now.
 - The Settle Watch board, which also keeps the history behind section 7's hold.
+
+Independent checkers, built from this spec by other teams. Results against the shared cases are their own reports:
+
+- [x402warehouse](https://x402warehouse.com/methodology): 41 of 41 on version 1.3.0.
+- minia2a (`minia2a.uk`): 41 of 41 on version 1.3.0.
+- naxytra, in its `x402.preflight` service: all 36 cases of version 1.2.0.
 
 Sellers publishing a DNS proof: `madebydevx.com` (signed, covers its 10 services), `api.settlewatch.com` (signed),
 `api.teppi.xyz` (signed), `agentbadge.xyz` (signed, DNS and well-known file). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
