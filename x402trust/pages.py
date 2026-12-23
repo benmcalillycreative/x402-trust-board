@@ -130,7 +130,8 @@ BRAND_HEAD = '<link rel="icon" href="/seal.svg" type="image/svg+xml"><link rel="
 BRAND_LINK = f'<a class="brand small" href="/">{SEAL_SVG}<span>Settle Watch</span></a>'
 
 
-SHARE_IMAGE = "https://settlewatch.com/og.png"
+# Bump ?v= whenever og.png changes: X and LinkedIn keep the old picture for as long as its address stays the same.
+SHARE_IMAGE = "https://settlewatch.com/og.png?v=2"
 
 
 def share_tags(title, description, image=SHARE_IMAGE):
