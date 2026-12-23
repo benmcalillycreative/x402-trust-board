@@ -74,10 +74,16 @@ _x402-payto.example.com.  TXT  "v=x402payto1; a=0xAbC…; d=2026-11-04; s=0x…"
   and funds have been lost that way. (Raised by Romeo Reynolds.)
 
 - Fields are separated by `;`, keys are case-insensitive, whitespace around keys and values is ignored.
+- A record that carries the same key twice is `malformed`: two verifiers could otherwise keep different values.
+- A record with no `n` or `c` whose `a` is neither a `0x` address nor a base58 string of 32 to 44 characters
+  is `malformed`.
 - Verifiers MUST join a TXT record's character strings before parsing (signatures exceed 255 bytes).
 - DNS-over-HTTPS resolvers differ in how they print TXT data: some return each character string quoted
   (RFC 1035 presentation format), others the bare text. Normalize to the joined, unquoted strings before
-  parsing or comparing answers from more than one resolver. (Found by AgentBadge while dogfooding.)
+  parsing or comparing answers from more than one resolver. (Found by AgentBadge while dogfooding.) This
+  belongs to the lookup, not to the decision: the test vectors in section 9.1 hold records already
+  normalized, so a verifier that feeds raw resolver output to its parser can pass them all and still misread
+  a live record.
 - A domain MAY have several records, one per address (e.g. one per network, or old and new during a
   rotation).
 - A record on `example.com` covers `example.com` and all its subdomains. Verifiers SHOULD look up the
@@ -184,6 +190,12 @@ Issued: <YYYY-MM-DD>
 
 The `Network:` line is present only for a network-scoped proof (`c`, or a file entry's `network`), so an
 unscoped proof's message is unchanged.
+
+**The message is fixed for a given version.** `v=x402payto1` (and `"version": 1` in the file) means exactly the
+text above and in 4.4. Any change to either text needs a new version tag, so a verifier can tell "signed under
+an older text" from "signed by the wrong wallet". One change was made before this rule: the `Network:` line was
+added on 2026-12-17. A network-scoped proof signed before then, without that line, reads as an invalid
+signature and has to be signed again. Unscoped proofs aren't affected. (Raised by naxytra and iris.)
 
 `<domain>` is the name the proof is published on: the DNS name the TXT record sits under (without
 `_x402-payto.`), or the file's `domain`.
@@ -492,7 +504,7 @@ Exceptions verifiers should handle:
 ### 9.1 Implementations
 
 Shared test vectors for the chain-family rule, `n`, the forwarded list and look-alike addresses:
-[`payout-proof-vectors.json`](payout-proof-vectors.json) (24 cases, real EIP-191 signatures from test keys whose
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (36 cases, real EIP-191 signatures from test keys whose
 seeds are public). x402-trust-guard runs them, along with four deliberate breaks of the rules that must each fail
 exactly the cases written to catch them.
 
