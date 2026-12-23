@@ -259,6 +259,38 @@ class DnsDecides(unittest.TestCase):
             proofs, _ = payout.check_host("api.example.com")
         self.assertEqual([p["address"] for p in proofs], [OTHER])
 
+    def test_a_broken_dns_record_does_not_let_the_file_count(self):
+        """A record that can't be used isn't "no record" (spec 6, step 1): whoever takes over the web server could
+        write the file, so it must not stand in for a seller's broken DNS."""
+        from unittest import mock
+        attacker_file = json.dumps({"version": 1, "domain": "api.example.com", "payTo": [{"address": OTHER}]})
+        broken, good = f"v=x402payto1; a={ADDR}; a={ADDR}", f"v=x402payto1; a={ADDR}"
+
+        def check(records):
+            with mock.patch.object(payout, "fetch_file", side_effect=lambda h, path=payout.WELL_KNOWN:
+                                   (attacker_file, "") if path == payout.WELL_KNOWN else (None, "HTTP 404")), \
+                    mock.patch.object(payout, "fetch_txt", side_effect=lambda name, with_dnssec=False:
+                                      (records if name == "_x402-payto.example.com" else [], "unknown")):
+                return payout.check_host("api.example.com")
+        proofs, summary = check([broken])
+        self.assertEqual(proofs, [])
+        self.assertIn("1 broken record(s)", summary)
+        self.assertIn("site file ignored", summary)
+        proofs, summary = check([broken, good])   # a good record beside it decides, as before
+        self.assertEqual({(p["source"], p["address"]) for p in proofs}, {("dns", ADDR), ("site", OTHER)})
+        self.assertNotIn("ignored", summary)
+        proofs, _ = check(["v=spf1 -all", "see x402payto1 docs"])   # other TXT records aren't broken proofs
+        self.assertEqual([p["address"] for p in proofs], [OTHER])
+
+    def test_decide_with_a_broken_dns_record(self):
+        file = {"version": 1, "domain": "s.example", "payTo": [ADDR]}
+        out = lambda dns, pay: payout.decide("s.example", dns, file, pay, "eip155:8453")["outcome"]
+        broken = [f"v=x402payto1; a={OTHER}; a={OTHER}"]
+        self.assertEqual(out(broken, ADDR), "malformed")   # not verified through the file
+        self.assertEqual(out(broken, OTHER), "malformed")
+        self.assertEqual(out([], ADDR), "verified")
+        self.assertEqual(out([], OTHER), "mismatch")
+
 
 from x402trust.db import SCHEMA as SCHEMA_DB  # noqa: E402
 

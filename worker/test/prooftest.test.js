@@ -55,3 +55,10 @@ test("proof-test: shared hosting reads only the file, and bad input is refused b
   assert.ok((await proofTest({ domain: "example.com", address: "nope", fetch: f })).error);
   assert.equal(asked.length, n);
 });
+
+test("proof-test: a broken DNS record isn't rescued by the file", async () => {
+  const file = { version: 1, domain: "example.com", payTo: [ADDR] };
+  const at = (dns) => proofTest({ domain: "example.com", address: ADDR, fetch: stub({ dns: { "_x402-payto.example.com": dns }, file }).f });
+  assert.equal((await at([`v=x402payto1; a=${ADDR}; a=${ADDR}`])).outcome, "malformed");
+  assert.equal((await at(["v=spf1 -all"])).outcome, "verified");
+});

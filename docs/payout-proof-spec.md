@@ -330,7 +330,8 @@ there.
 A record that can't be used is skipped, and the rest decide. The outcome is `malformed` only when the domain has
 no usable proof at all: beside a usable proof, an address that proof doesn't cover still reads `mismatch`, or
 `absent` when the proof is for another family or network. A verifier SHOULD still tell the seller about the broken
-record. (Raised by iris.)
+record. (Raised by iris.) A domain whose only DNS records are broken still uses DNS, so the well-known file
+doesn't stand in for them (section 6, step 1) and the outcome is `malformed`, whatever the file lists.
 
 Every result also reports `history`, the verifier's mode: `none` when it had no record of the domain's
 earlier addresses to consult, `local` when it kept its own, `monitor` when it consulted a monitor's. `held` can

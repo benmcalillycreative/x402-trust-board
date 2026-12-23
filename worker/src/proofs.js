@@ -204,11 +204,12 @@ export async function decide({ host, dns = [], file = null, payTo, network = nul
     } catch { return "unverifiable"; }
   };
   let malformed = false;
+  let dnsBroken = false;
   const dnsProofs = [];
   for (const text of dns) {
     const r = parseRecord(text, h);
     if (!r) continue;
-    if (r.malformed) { malformed = true; continue; }
+    if (r.malformed) { malformed = dnsBroken = true; continue; }
     dnsProofs.push({ ...r, source: "dns" });
   }
   const fileOk = file && typeof file === "object" && norm(file.domain) === h;
@@ -232,7 +233,9 @@ export async function decide({ host, dns = [], file = null, payTo, network = nul
     }
   }
   // DNS decides when it exists (spec 6, step 1); file entries then don't count for any family.
-  const own = dnsProofs.length ? dnsProofs : fileProofs;
+  // A broken record isn't "no record": the seller uses DNS, so the file can't stand in for it. Whoever takes over
+  // the web server can write that file.
+  const own = dnsProofs.length ? dnsProofs : dnsBroken ? [] : fileProofs;
   for (const p of own) {
     p.signatureStatus = p.issued ? await check(p.address, message(p.domain, p.address, p.issued, p.network), p.signature)
       : p.signature ? "unverifiable" : "none";

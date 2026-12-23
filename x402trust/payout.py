@@ -369,6 +369,12 @@ def parse_manifest(text):
     return sorted(a for a in found if re.fullmatch(r"0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44}", a))
 
 
+def is_proof_txt(rec):
+    """Whether a TXT record is meant as a payout proof (v=x402payto1), usable or not."""
+    return any(k.strip().lower() == "v" and v.strip() == "x402payto1"
+               for k, _, v in (part.partition("=") for part in rec.split(";")))
+
+
 def parse_txt(records, domain):
     out = []
     for rec in records:
@@ -484,7 +490,7 @@ def check_host(host):
     if named:
         notes.append(f"x402 manifest: {len(named)} address(es)")
         proofs += [("manifest", host, a, None, None, family_of(a), None) for a in named]
-    dnssec = {}
+    dnssec, dns_broken = {}, False
     for name in dns_names(host):
         try:
             records, dnssec[name] = fetch_txt(DNS_LABEL + name, with_dnssec=True)
@@ -493,9 +499,19 @@ def check_host(host):
             dns_failed = True
             continue
         entries = parse_txt(records, name)
+        broken = sum(map(is_proof_txt, records)) - len(entries)
+        if broken:
+            dns_broken = True
+            notes.append(f"dns {name}: {broken} broken record(s)")
         if entries:
             notes.append(f"dns {name}: {len(entries)} record(s)")
             proofs += [("dns",) + e for e in entries]
+    if dns_broken and not any(p[0] == "dns" for p in proofs):
+        # A broken record isn't "no record" (spec 6, step 1): the file can't stand in, because whoever takes over
+        # the web server can write it. The seller has no usable proof until the record is fixed.
+        if fw is not None or any(p[0] == "site" for p in proofs):
+            notes.append("site file ignored: the DNS record is broken")
+        proofs, fw = [p for p in proofs if p[0] != "site"], None
     checked = []
     for source, domain, address, issued, signature, family, scope in proofs:
         signer, detail = check_signature(domain, address, issued, signature, scope)
@@ -779,16 +795,16 @@ def decide(host, dns=(), file=None, pay_to=None, network=None):
     proofs.js decide(), checked against docs/payout-proof-vectors.json. dns: TXT record texts; file: parsed
     well-known file or None. Returns {outcome, level?, forwarded_list, history}."""
     host = host.lower()
-    malformed = False
     dns_entries = parse_txt(list(dns), host)
-    if sum(1 for r in dns if "x402payto1" in r) > len(dns_entries):
-        malformed = True
+    dns_broken = sum(map(is_proof_txt, dns)) > len(dns_entries)
+    malformed = dns_broken
     file_entries = []
     if file is not None:
         file_entries, problem = parse_file(json.dumps(file), host)
         if problem and ("domain" in problem or "unusable" in problem or not isinstance(file, dict)):
             malformed = True
-    own = [("dns",) + e for e in dns_entries] if dns_entries else [("site",) + e for e in file_entries]
+    # A broken DNS record isn't "no record": the file can't stand in for it (spec 6, step 1).
+    own = [("dns",) + e for e in dns_entries] if dns_entries else [] if dns_broken else [("site",) + e for e in file_entries]
     proven = []
     for source, domain, address, issued, signature, family, scope in own:
         signer, _ = check_signature(domain, address, issued, signature, scope)

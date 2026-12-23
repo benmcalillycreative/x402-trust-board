@@ -39,3 +39,14 @@ test("the lower-level pieces are exported", () => {
   assert.equal(typeof decide, "function");
   assert.match(message("example.com", GOOD, "2026-12-18"), /example\.com/);
 });
+
+test("decide: a broken DNS record isn't \"no record\", so the well-known file can't stand in for it", async () => {
+  const A = "0x" + "a".repeat(40), B = "0x" + "b".repeat(40);
+  const file = { version: 1, domain: "s.example", payTo: [A] };
+  const out = async (dns, payTo) => (await decide({ host: "s.example", dns, file, payTo, network: "eip155:8453", verify: null })).outcome;
+  const broken = [`v=x402payto1; a=${B}; a=${B}`];
+  assert.equal(await out(broken, A), "malformed");
+  assert.equal(await out(broken, B), "malformed");
+  assert.equal(await out([...broken, `v=x402payto1; a=${B}`], A), "mismatch");
+  assert.equal(await out([], A), "verified");
+});
