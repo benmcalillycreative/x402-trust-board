@@ -327,6 +327,11 @@ there.
 | `absent` | No proof published, or none in `P`'s family | Normal policy. Not a verdict on the seller |
 | `unchecked` | The check didn't run or couldn't finish (offline, policy, DNS timeout) | Normal policy. Never reported as `absent` or `mismatch` |
 
+A record that can't be used is skipped, and the rest decide. The outcome is `malformed` only when the domain has
+no usable proof at all: beside a usable proof, an address that proof doesn't cover still reads `mismatch`, or
+`absent` when the proof is for another family or network. A verifier SHOULD still tell the seller about the broken
+record. (Raised by iris.)
+
 Every result also reports `history`, the verifier's mode: `none` when it had no record of the domain's
 earlier addresses to consult, `local` when it kept its own, `monitor` when it consulted a monitor's. `held` can
 only appear with `local` or `monitor`. Two verifiers may then return different outcomes for the same address
