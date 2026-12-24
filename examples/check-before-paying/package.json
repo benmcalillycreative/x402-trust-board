@@ -12,7 +12,7 @@
     "@x402/fetch": "^2",
     "dotenv": "^16.4.7",
     "viem": "^2",
-    "x402-trust-guard": "^0.18.0"
+    "x402-trust-guard": "^0.20.0"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
