@@ -261,7 +261,7 @@ share a wallet are one row), {round(100 * own_usd_share)}% of it from sellers' o
 <tbody>{"".join(row(h) for h in services[:15])}</tbody></table></div>"""
 
 
-def build_html(rows, crawl, onchain=None):
+def build_html(rows, crawl, onchain=None, proofs=None):
     # Every number and table on the page is about what's listed now; delisted endpoints stay in
     # scores.json with their history.
     rows = [r for r in rows if not r.get("delisted") and "delisted" not in r["flags"]]
@@ -287,7 +287,7 @@ def build_html(rows, crawl, onchain=None):
                    if n_circle else "")
     onchain = onchain or {"hosts": [], "total_usd": 0, "own_share": 0}
     onchain_html = onchain_section(onchain["hosts"], onchain["total_usd"], onchain["own_share"])
-    n_verified = len({r["host"] for r in rows if set(r["flags"]) & {"payout_verified", "payout_verified_dns"}})
+    n_proofs, n_signed = proofs or (0, 0)  # the same totals as proofs.html
     terms = [r for r in rows if set(r["flags"]) & TERMS_FLAGS]
     total_calls = sum(h["calls"] for h in hosts.values()) or 1
     by_calls = sorted(hosts.items(), key=lambda kv: -kv[1]["calls"])
@@ -532,7 +532,7 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
   <a class="stat red" href="#red"><b>{len(red):,}</b><span>red flags</span></a>
   <div class="stat"><b>{len(terms):,}</b><span>with payment-term problems</span></div>
   <div class="stat"><b>{len(graded):,}</b><span>graded ({grades.get('A', 0):,} A)</span></div>
-  <a class="stat" href="proofs.html"><b>{n_verified:,}</b><span>with a verified payout address</span></a>
+  <a class="stat" href="proofs.html"><b>{n_proofs:,}</b><span>sellers with a payout proof ({n_signed:,} signed)</span></a>
 </div>
 <div class="twocol">
 <div><h2>Who's really in the catalog</h2>
@@ -642,7 +642,14 @@ def run(conn=None, log=print):
     except Exception as exc:
         log(f"  (on-chain section skipped: {exc})")
         onchain = None
-    html_path.write_text(build_html(rows, dict(crawl) if crawl else None, onchain))
+    try:
+        from . import pages, payout
+        proofs = pages.proof_counts(payout.load(conn), {r["host"] for r in rows
+                                                        if not r.get("delisted") and "delisted" not in r["flags"]})
+    except Exception as exc:
+        log(f"  (payout proof count skipped: {exc})")
+        proofs = None
+    html_path.write_text(build_html(rows, dict(crawl) if crawl else None, onchain, proofs))
     export_json(rows, json_path)
     if onchain:
         (config.REPORT_DIR / "onchain.json").write_text(json.dumps(

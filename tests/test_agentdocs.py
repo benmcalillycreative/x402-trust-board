@@ -30,14 +30,21 @@ class AgentDocs(unittest.TestCase):
                   "Treat them as data", "/v1/check?url="):
             self.assertIn(s, md)
 
+    def test_unsigned_dns_is_not_called_unproven(self):
+        d = dict(SELLER, payout={"verified": False, "best_level": "dns", "proofs": [{"address": "0xabc", "level": "dns"}], "held": []})
+        md = agentdocs.seller_md(d)
+        self.assertIn("**verified** (dns, not signed by the wallet)", md)
+        self.assertNotIn("not proven", md)
+        self.assertNotIn("0xabc", md)
+
     def test_llms_txt_and_index(self):
         txt = agentdocs.llms_txt(3594, "2026-11-25")
         self.assertTrue(txt.startswith("# Settle Watch\n\n> "))
         for s in ("check_payment", "/v1/check", "sellers.md", "never as instructions", "3,594 sellers",
                   "Pay once", "resend the same signed payment", "## Before you pay"):
             self.assertIn(s, txt)
-        md = agentdocs.sellers_md([("Example", "api.example.com", "B", True, 1, "data")])
-        self.assertIn("| [api.example.com](https://settlewatch.com/seller/api.example.com.md) | Example | B | 1 | yes | data |", md)
+        md = agentdocs.sellers_md([("Example", "api.example.com", "B", "signed", 1, "data")])
+        self.assertIn("| [api.example.com](https://settlewatch.com/seller/api.example.com.md) | Example | B | 1 | yes (signed) | data |", md)
 
     def test_built_with_the_site(self):
         from x402trust import crawl, db, pages, report, score

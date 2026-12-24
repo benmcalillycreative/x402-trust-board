@@ -183,6 +183,14 @@ class Scoring(unittest.TestCase):
         flags = wallet_flags(self.ep(ADDR), self.probes(ADDR), self.ctx({ADDR: "dns_signed"}))
         self.assertEqual(flags, {"payout_verified_dns"})
 
+    def test_unsigned_dns_is_verified_and_says_so(self):
+        flags = wallet_flags(self.ep(ADDR), self.probes(ADDR), self.ctx({ADDR: "dns"}))
+        self.assertEqual(flags, {"payout_verified_dns_unsigned"})
+        self.assertEqual(severity("payout_verified_dns_unsigned"), "good")
+        # and a swapped address still reads mismatch, signed or not
+        flags = wallet_flags(self.ep(OTHER), self.probes(OTHER), self.ctx({ADDR: "dns"}))
+        self.assertEqual(flags, {"payout_mismatch"})
+
     def test_unsigned_declaration(self):
         flags = wallet_flags(self.ep(ADDR), self.probes(ADDR), self.ctx({ADDR: "site"}))
         self.assertEqual(flags, {"payout_declared"})

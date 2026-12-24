@@ -131,6 +131,10 @@ def seller_md(d):
         n = len(p.get("proofs") or [])
         out.append(f"- Payout address: **verified** ({p.get('best_level')}), {n} address{'es' if n != 1 else ''} "
                    "proven. To check the one a 402 asks for, use the check API or check_payment.")
+    elif p.get("best_level") == "dns":
+        n = len(p.get("proofs") or [])
+        out.append(f"- Payout address: **verified** (dns, not signed by the wallet), {n} address{'es' if n != 1 else ''} "
+                   "proven. To check the one a 402 asks for, use the check API or check_payment.")
     else:
         out.append("- Payout address: not proven by the seller (no DNS record or signed site file)")
     if p.get("held"):
@@ -181,7 +185,8 @@ def seller_md(d):
 
 
 def sellers_md(index, updated=None):
-    """index: (name, slug, grade, verified, endpoints, category) tuples, as pages.build collects them."""
+    """index: (name, slug, grade, verified ("signed", "DNS" or ""), endpoints, category) tuples, as pages.build
+    collects them."""
     out = ["# Settle Watch: all sellers", "",
            f"{len(index):,} sellers with paid endpoints listed in the x402 Bazaar, Circle's Agent Marketplace, the "
            f"MPP directory or 402 Index (L402){f', updated {updated}' if updated else ''}. {DATA_NOTE} Each seller's full record: "
@@ -189,7 +194,7 @@ def sellers_md(index, updated=None):
            "| Seller | Name | Grade | Endpoints | Payout verified | Category |", "|---|---|---|---|---|---|"]
     for name, s, grade, verified, n, cat in index:
         out.append(f"| [{s}]({BOARD}seller/{s}.md) | {_cell(name if name != s else '')} | {grade or 'n/a'} | {n} | "
-                   f"{'yes' if verified else 'no'} | {cat} |")
+                   f"{f'yes ({verified})' if verified else 'no'} | {cat} |")
     return "\n".join(out) + "\n"
 
 

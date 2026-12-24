@@ -55,7 +55,9 @@ function advice(r, { shared, fileStatus, dnsCount, dnsError }) {
       if (r.signature === "valid") return `It works: your ${r.level === "dns_signed" ? "DNS record" : "file"} lists this address and the wallet's signature checks out. ${later}`;
       if (r.signature === "invalid") return "Found it, but the signature doesn't match. Sign the exact message again, with the same domain, address and date, and replace the signature.";
       if (r.signature === "unverifiable") return `Found it. The signature couldn't be checked here (common for smart wallets); the board checks those on Base, and the proof counts either way. ${later}`;
-      return `Found it, but it isn't signed. It counts as a proof, and signing it with the wallet makes it the strongest kind. ${later}`;
+      return `Found it, but it isn't signed. It counts as a proof, and signing it with the wallet makes it the strongest kind. ` +
+        (r.level === "dns" ? later.replace("payout verified", "payout in DNS") + " Once it's signed, the badge reads \"payout verified\"."
+          : later.replace(/, and then your badge reads "payout verified"/, ""));
     case "forwarded":
       return "This address is in your signed forwarded list, so it counts.";
     case "mismatch":

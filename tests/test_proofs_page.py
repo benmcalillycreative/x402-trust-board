@@ -25,6 +25,13 @@ class ProofsPage(unittest.TestCase):
         self.assertIn("<b>0 of 100</b>", html)
 
 
+class Counts(unittest.TestCase):
+    def test_same_totals_as_the_page(self):
+        levels = {"a.example": {"0x1": "dns_signed"}, "b.example": {"0x2": "dns"}, "c.example": {"0x3": "site"},
+                  "d.example": {"0x4": "manifest"}, "gone.example": {"0x5": "dns_signed"}}
+        self.assertEqual(pages.proof_counts(levels, {"a.example", "b.example", "c.example", "d.example", "e.example"}), (3, 1))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -39,7 +46,7 @@ class OutsideTheCatalogs(unittest.TestCase):
         self.assertEqual(payout.extra_hosts(Path("/nonexistent/x.txt")), [])
 
     def test_outside_section_lists_domains_without_seller_links(self):
-        from x402trust.pages import proofs_page
+        from x402trust.pages import proof_counts, proofs_page
         html = proofs_page([], 10, outside=[("agentbadge.xyz", "dns_signed", 1)])
         self.assertIn("Outside the catalogs", html)
         self.assertIn('href="https://agentbadge.xyz"', html)

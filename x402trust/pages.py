@@ -22,7 +22,7 @@ GRADE_COLOR = {"A": "#1f7a4d", "B": "#4f8a2b", "C": "#a07a12", "D": "#c05a17", "
 LEVEL_TEXT = {
     "dns_signed": "Verified: domain DNS + wallet signature",
     "site_signed": "Verified: file on the seller's site + wallet signature",
-    "dns": "Declared in DNS (not signed)",
+    "dns": "Verified: domain DNS (not signed by the wallet)",
     "site": "Declared on the seller's site (not signed)",
     "manifest": "Listed in the seller's x402 manifest",
 }
@@ -65,12 +65,14 @@ def best_level(levels):
 BADGE_GREEN, BADGE_RED, BADGE_GREY = "#1f6b45", "#b3261e", "#8a8a85"
 
 
-def badge_state(grade, verified, red=0):
+def badge_state(grade, verified, red=0, dns=False):
     """What a seller's badge says. A red flag always wins, so a badge never vouches for a payout that went wrong."""
     if red:
         return "red flag", BADGE_RED
     if verified:
         return "payout verified \u2713" + (f" \u00b7 {grade}" if grade else ""), BADGE_GREEN
+    if dns:  # an unsigned DNS record: says how it's proven, so nobody reads it as signed by the wallet
+        return "payout in DNS \u2713" + (f" \u00b7 {grade}" if grade else ""), BADGE_GREEN
     return (f"grade {grade}" if grade else "not graded"), GRADE_COLOR.get(grade, BADGE_GREY)
 
 
@@ -79,9 +81,9 @@ def _text_w(t):
     return int(sum(7.5 if (c.isupper() or c in "\u2713\u00b7mw") else 6.1 for c in t)) + 1
 
 
-def badge_svg(grade, verified, red=0):
+def badge_svg(grade, verified, red=0, dns=False):
     left = "Settle Watch"
-    right, color = badge_state(grade, verified, red)
+    right, color = badge_state(grade, verified, red, dns)
     lw, rw = _text_w(left) + 14, _text_w(right) + 14
     w = lw + rw
     return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="20" role="img" '
@@ -235,6 +237,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
     grade, avg = host_grade(rows)
     level = best_level(levels)
     verified = level in ("dns_signed", "site_signed")
+    dns = level == "dns"
     color = GRADE_COLOR.get(grade, "#8a8a85")
     names = Counter(r["service_name"] for r in rows if r.get("service_name"))
     name = (sanitize.seller_text(names.most_common(1)[0][0]) if names else None) or host
@@ -364,7 +367,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
             f'<button type="submit">Watch {esc(host)}</button></form>'
             f'<p class="muted">You\'ll get a confirmation link first. Unsubscribe in one click from any alert.</p></div>')
     url = f"{BOARD}seller/{host}.html"
-    label, _ = badge_state(grade, verified, red)
+    label, _ = badge_state(grade, verified, red, dns)
     snippet = (f'<a href="{url}"><img src="{BOARD}badge/{host}.svg" alt="Settle Watch: {label}"></a>')
     md_snippet = f'[![Settle Watch: {label}]({BOARD}badge/{host}.svg)]({url})'
     body.append('<p class="muted">Run this service? <a href="../pro.html">See what sellers get</a>, '
@@ -374,6 +377,10 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                  'see the proof, and it updates every time the board refreshes.')
     elif red:
         intro = 'The badge shows the red flag above until it is fixed. It updates every time the board refreshes.'
+    elif dns:
+        intro = ('Your DNS record confirms your payout address, and the badge says so. Add a '
+                 '<a href="../verify.html">wallet signature</a> to the record and it will say '
+                 '<b>payout verified</b>. It updates every time the board refreshes.')
     else:
         intro = ('Publish a <a href="../verify.html">payout proof</a> (free, about five minutes) and this badge turns '
                  'green and says <b>payout verified</b>. It updates every time the board refreshes.')
@@ -387,9 +394,9 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                 f'<a href="../payouts.json">payouts.json</a> · <a href="../method.html">Method and limits</a>. '
                 f'Questions or corrections: reply to any board email.</p>')
     desc = f"{name} ({host}) on Settle Watch: grade {grade or 'not graded'}, {len(rows)} endpoints" + \
-           (", payout address verified" if verified else "")
+           (", payout address verified" if verified else ", payout address verified in DNS" if dns else "")
     return (page(f"{name}: Settle Watch", "".join(body), desc, alternate=f"{slug(host)}.md"),
-            badge_svg(grade, verified, red), grade, verified, name)
+            badge_svg(grade, verified, red, dns), grade, "signed" if verified else "DNS" if dns else "", name)
 
 
 JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
@@ -698,6 +705,13 @@ PROOF_ORDER = ["dns_signed", "site_signed", "dns", "site"]
 SHORT_LEVEL = {"dns_signed": "DNS + signature", "site_signed": "Site file + signature", "dns": "DNS", "site": "Site file"}
 
 
+def proof_counts(levels, hosts):
+    """(sellers with a payout proof, how many are signed) among the listed hosts: the totals proofs.html shows."""
+    listed = {slug(h) for h in hosts} - {None}
+    best = [best_level(set(m.values())) for h, m in levels.items() if slug(h) in listed]
+    return (sum(1 for lv in best if lv in PROOF_ORDER), sum(1 for lv in best if (lv or "").endswith("_signed")))
+
+
 def proofs_page(entries, total, manifest_only=0, held=None, outside=None):
     """proofs.html: every seller that proves its payout wallet, strongest first.
 
@@ -752,6 +766,7 @@ GRADE_RANK = {g: i for i, g in enumerate(["A", "B", "C", "D", "F"])}
 
 
 CATEGORY_MIN_DAYS = 14
+PROVEN_RANK = {"signed": 0, "DNS": 1}  # signed first, as before; an unsigned DNS record ahead of none
 
 
 def categories_page(index, top=8, exclude=()):
@@ -761,7 +776,7 @@ def categories_page(index, top=8, exclude=()):
     by_cat = defaultdict(list)
     for name, s, grade, verified, n, cat in index:
         if grade in GRADE_RANK and s not in exclude:
-            by_cat[cat].append((GRADE_RANK[grade], not verified, -n, s, name, grade, verified, n))
+            by_cat[cat].append((GRADE_RANK[grade], PROVEN_RANK.get(verified, 2), -n, s, name, grade, verified, n))
     sections = []
     for cat in categories.ORDER:
         sellers = sorted(by_cat.get(cat, []))[:top]
@@ -771,7 +786,7 @@ def categories_page(index, top=8, exclude=()):
             f'<tr><td><a href="seller/{esc(s)}.html">{esc(s)}</a>'
             f'{f"<br><span class=muted>{esc(nm)}</span>" if nm and nm != s else ""}</td>'
             f'<td class="g" style="color:{GRADE_COLOR.get(g, "inherit")}">{esc(g)}</td><td>{n}</td>'
-            f'<td>{"✓" if v else ""}</td></tr>' for *_, s, nm, g, v, n in sellers)
+            f'<td>{f"✓ {v}" if v else ""}</td></tr>' for *_, s, nm, g, v, n in sellers)
         total = len(by_cat[cat])
         sections.append(
             f'<h2 id="{esc(cat)}">{esc(categories.LABELS[cat])}</h2>'
@@ -920,7 +935,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         f'<tr data-cat="{esc(cat)}"><td><a href="seller/{esc(s)}.html">{esc(s)}</a><br><span class="muted">{esc(n if n != s else "")}</span></td>'
         f'<td>{esc(categories.LABELS[cat])}</td>'
         f'<td class="g" style="color:{GRADE_COLOR.get(g, "inherit")}">{esc(g or "—")}</td><td>{c}</td>'
-        f'<td>{"✓" if v else ""}</td></tr>' for n, s, g, v, c, cat in index)
+        f'<td>{f"✓ {v}" if v else ""}</td></tr>' for n, s, g, v, c, cat in index)
     cat_counts = Counter(t[5] for t in index)
     cat_chips = '<p class="chips" id="cats"><a href="#" data-cat="" class="on">All</a> ' + " ".join(
         f'<a href="#{esc(c)}" data-cat="{esc(c)}">{esc(categories.LABELS[c])} <span class="muted">{cat_counts[c]:,}</span></a>'

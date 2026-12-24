@@ -56,6 +56,7 @@ FLAG_TEXT = {
     # good
     "payout_verified_dns": "Payout address verified (domain DNS + wallet signature)",
     "payout_verified": "Payout address verified (its site + wallet signature)",
+    "payout_verified_dns_unsigned": "Payout address verified (domain DNS, not signed by the wallet)",
     # info (no penalty)
     "payout_declared": "Payout address listed by its own site (not signed)",
     "payout_forwarded": "Pays a publisher this host forwards for, in its signed forwarded list (not the host's own address)",
@@ -89,7 +90,7 @@ FLAG_TEXT = {
 # payout_held is red because the hold is what stops the payment, but the address is bound to the domain, not
 # excluded (spec 6.2): it doesn't fail the grade the way a mismatch does.
 RED_FLAGS = {"wallet_switched", "burn_address", "private_address", "payout_mismatch", "payout_held"}
-GOOD_FLAGS = {"payout_verified_dns", "payout_verified"}
+GOOD_FLAGS = {"payout_verified_dns", "payout_verified", "payout_verified_dns_unsigned"}
 WARN_FLAGS = {"overcharge_10x", "overcharge_2x", "unlisted_wallet", "payout_changed", "self_paid", "shared_wallet", "free_but_listed",
               "broken_terms", "dead", "gone", "flaky", "slow", "test_network_only", "lookalike", "instruction_text"}
 
@@ -341,8 +342,10 @@ def wallet_flags(ep, healthy, ctx):
         if level is None and strong and not fresh_each_time:
             return {"payout_mismatch"}
         if level is not None:
-            return {"payout_verified_dns" if level == "dns_signed" else
-                    "payout_verified" if level == "site_signed" else "payout_declared"}
+            # A DNS record ties the wallet to the domain with or without a signature (spec 6.2), so it reads
+            # verified either way, and the label always says which kind of proof it is.
+            return {{"dns_signed": "payout_verified_dns", "site_signed": "payout_verified",
+                     "dns": "payout_verified_dns_unsigned"}.get(level, "payout_declared")}
     if not wallets:
         return history_flags(ep, all_quotes, fresh_each_time, ctx)
     # A seller moving to another network (most often test network -> live Base) gets a
