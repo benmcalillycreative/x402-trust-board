@@ -263,6 +263,10 @@ fix it.
 
 Given a 402 response with `payTo = P` for a resource on host `H`:
 
+`H` is the host the client sent its request to. It MUST NOT be taken from the 402 itself (`resource.url` or anything else
+in the response): whoever swapped `payTo` on a hijacked server can also name a host that publishes no proof. When the
+request was redirected, `H` is the host it was first sent to, and clients SHOULD also check the host that answered.
+
 1. Collect proofs for `H` (sections 3.1 and 3.2). Cache for at most 24 hours. **DNS decides when it exists:**
    if the domain publishes any DNS proof, only addresses in DNS count, and a well-known file entry for any
    other address is ignored. Whoever takes over the web server can rewrite that file and sign it with a

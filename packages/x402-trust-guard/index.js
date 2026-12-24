@@ -14,6 +14,8 @@
 // board's refreshes. That lookup is cached by the record's TTL (at most 24 hours) and only repeated
 // live when the quoted address isn't in the cached set: no DNS round trip on the normal path.
 //
+// The site it checks is the one the agent asked, not the one the seller's reply names (see seen.js).
+//
 // With `manifests: true` it also reads the seller's signed payout manifest (x402-foundation/x402#4564),
 // which adds a sequence floor so an old, retired address can't be restored. See manifest.js.
 import { parseTarget, verdict, RED } from "./verdict.js";
@@ -22,7 +24,9 @@ import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
 import { checkedMismatch, answerSha256 } from "./receipt.js";
 import { depositOf, checkDeposit } from "./deposit.js";
+import { watch, isWatching, whoAsked, trueUrl } from "./seen.js";
 
+export { watchFetch } from "./seen.js";
 export { limitPayments, limitSpending, reusePaymentOnRetry } from "./limits.js";
 export { expectPurchase, USDC } from "./expect.js";
 export { depositOf, checkDeposit } from "./deposit.js";
@@ -144,6 +148,7 @@ export function trustGuardHook(opts = {}) {
   const client = o.client;
   if (o.mode === "paid" && !client) throw new Error("trustGuardHook: paid mode needs `client`, an x402Client that pays for checks");
   if (o.mode === "partner" && !o.apiKey) throw new Error("trustGuardHook: partner mode needs `apiKey`");
+  watch();
   const cache = new Map();
   const proofs = new ProofCache({ fetch: o.fetch, doh: o.doh, verify: verifySig });
   const manifests = o.manifests
@@ -215,13 +220,16 @@ export function trustGuardHook(opts = {}) {
     return result;
   }
 
-  const hook = async ({ paymentRequired, selectedRequirements: offered }) => {
-    const url = paymentRequired?.resource?.url ?? offered?.resource;  // v1 names it per offer
+  const hook = async ({ paymentRequired, selectedRequirements: offered, requestUrl }) => {
+    const claimed = paymentRequired?.resource?.url ?? offered?.resource;  // v1 names it per offer
+    const asked = whoAsked(paymentRequired, offered, requestUrl);
+    const url = trueUrl(paymentRequired, offered, requestUrl);
     if (ownCheck(url, offered)) return; // never check the checker
     // While a check is out, a payment under the check API's name that isn't at a check's price is refused:
     // checking it would only ask the same API again.
     if (checking > 0 && claimsApi(url))
       return { abort: true, reason: `x402-trust-guard refused a payment to ${url}: it isn't the price of a check` };
+    if (!asked && !isWatching() && parseTarget(claimed)) cantSee();
     if (typeof url !== "string" || !parseTarget(url)) {
       const result = { url: url ?? null, verdict: "unknown", reasons: ["The payment request doesn't say which URL it's for, so nothing could be checked."] };
       const stop = o.onUnknown === "block";
@@ -250,7 +258,7 @@ export function trustGuardHook(opts = {}) {
     const target = parseTarget(url);
     // The seller's own DNS proof, read live (cached by TTL). A mismatch blocks without asking anyone else.
     // The quote's network decides its chain family: only proofs in that family can make a mismatch (spec 6.2).
-    const live = o.dnsProofs && target ? await proofs.check(target.host, payTo, { network: selectedRequirements?.network }) : null;
+    const live = o.dnsProofs && target ? await liveProof(target.host, asked, claimed, payTo, selectedRequirements?.network) : null;
     // The signed manifest, when asked for. Only a refusal (rollback below a floor, or a complete manifest
     // that leaves payTo out) stops a payment; anything it couldn't check falls back to the rest of the guard.
     let manifest = null;
@@ -270,8 +278,14 @@ export function trustGuardHook(opts = {}) {
         if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
       }
     }
+    // The seller's reply is allowed to name another site (one behind a proxy often does), so on its own that only
+    // gets a note. What it can't do is move the check to that other site.
+    const site = asked?.certain ? { site: "asked" } : { site: "claimed" };
+    const other = asked?.certain && parseTarget(claimed)?.host;
+    const note = other && other !== target.host ? [`The seller's reply says it's for ${other}, but the agent asked ${target.host}, so ${target.host} was checked.`] : [];
     if (live?.status === "mismatch") {
-      const result = reconcile({ url, host: target.host, verdict: "avoid", reasons: [], pay_to: { address: payTo } }, live);
+      const reasons = live.host !== target.host ? [`This payment also involves ${live.host}, whose proof is the one that doesn't match.`] : [];
+      const result = { ...reconcile({ url, host: target.host, verdict: "avoid", reasons: [...note, ...reasons], pay_to: { address: payTo } }, live), ...site };
       const stop = o.onProofMismatch === "block";
       o.onResult?.(result, await decided(result, stop ? "block" : "continue", "onProofMismatch", o.onProofMismatch));
       if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
@@ -288,6 +302,7 @@ export function trustGuardHook(opts = {}) {
     if (!result) return;
     const answer = result; // as the checker returned it: on a paid answer, what its receipt signs
     if (live && live.status !== "mismatch") result = reconcile(result, live);
+    result = { ...result, ...site, ...(note.length && { reasons: [...(result.reasons || []), ...note] }) };
     if (manifest) result = { ...result, manifest };
     if (leg) result = { ...result, deposit: leg, ...(leg.status !== "confirmed" && { reasons: [...(result.reasons || []), leg.reason] }) };
     if (result.verdict === "avoid" && holdIsTheOnlyStop(result)) result = await decideHeld(result, url, target, payTo, selectedRequirements);
@@ -304,6 +319,22 @@ export function trustGuardHook(opts = {}) {
   };
   hook.ownCheck = ownCheck;
   return hook;
+
+  // The seller's DNS proof for every site this payment touches: the one the agent asked, wherever it was redirected,
+  // and the one the reply names. A mismatch at any of them stops it, or a hijacked server could redirect or rename
+  // its way to a site with no proof. A match only counts at the site that was asked.
+  async function liveProof(host, asked, claimed, payTo, network) {
+    const at = async (h) => ({ ...await proofs.check(h, payTo, { network }), host: h });
+    const hosts = (urls) => [...new Set(urls.map((u) => parseTarget(u)?.host).filter(Boolean))];
+    const askedHosts = hosts((asked?.chains || []).flat());
+    if (asked && !asked.certain) {
+      // One of several sites sent this quote and it can't be told which: one that lists the wallet settles it.
+      const all = await Promise.all(askedHosts.map(at));
+      return all.find((l) => l.status === "match") || all.find((l) => l.status === "mismatch") || at(host);
+    }
+    const all = await Promise.all([...new Set([host, ...askedHosts, ...hosts([claimed])])].map(at));
+    return all.find((l) => l.status === "mismatch") || all[0];
+  }
 
   // A new payout address inside the 72-hour hold, with nothing else wrong: the waiting list (after Ishween
   // Kaur's allow / block / waiting-list model). onNewPayout "allow" lets every such payment through as caution;
@@ -349,6 +380,15 @@ async function decided(answer, action, rule, setting, fromBoard = true) {
     answer_sha256: fromBoard ? await answerSha256(answer) : null,
     answer_signed: fromBoard && !!answer?.receipt,
   };
+}
+
+// Said once per process, where the guard can't tell which site the agent asked.
+let said = false;
+function cantSee() {
+  if (said) return;
+  said = true;
+  console.warn("x402-trust-guard can't see which site your agent asked in this runtime, so it checks the one the seller's reply names. " +
+    "Wrap your fetch to fix that: wrapFetchWithPayment(watchFetch(fetch), client). If you call the hook yourself, pass it requestUrl.");
 }
 
 // The hold is the only thing stopping this payment: the address is in the seller's proof (not contradicted),

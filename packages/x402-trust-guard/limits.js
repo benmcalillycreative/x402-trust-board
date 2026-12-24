@@ -13,6 +13,7 @@
 
 import { USDC } from "./expect.js";
 import { quoteOnly } from "./deposit.js";
+import { trueUrl } from "./seen.js";
 
 /** Set by withTrustGuard: (url, requirements) => whether this is its own one-cent check, never a purchase. */
 export const GUARD_API = Symbol.for("x402-trust-guard.api");
@@ -45,7 +46,7 @@ export function limitPayments(client, opts = {}) {
   let used = 0;
 
   client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements }) => {
-    const url = paymentRequired?.resource?.url;
+    const url = trueUrl(paymentRequired, selectedRequirements);   // the site asked, not one the reply names
     if (exempted(client, exempt, url, selectedRequirements)) return;
     if (used >= perTurn) {
       opts.onBlocked?.({ url, used, perTurn });
@@ -56,7 +57,7 @@ export function limitPayments(client, opts = {}) {
   });
   // Signing failed after the slot was taken: nothing was paid.
   client.onPaymentCreationFailure(async ({ paymentRequired, selectedRequirements }) => {
-    if (!exempted(client, exempt, paymentRequired?.resource?.url, selectedRequirements)) used = Math.max(0, used - 1);
+    if (!exempted(client, exempt, trueUrl(paymentRequired, selectedRequirements), selectedRequirements)) used = Math.max(0, used - 1);
   });
   // Once a signed payment has left, the slot stays used even if the seller answers with a fresh 402 or says
   // settlement failed: the seller holds a signature it can still settle, and "that didn't go through, pay
@@ -300,7 +301,7 @@ export function limitSpending(client, opts = {}) {
 
   client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements: r }) => {
     if (quoteOnly(r)) return;
-    const url = paymentRequired?.resource?.url;
+    const url = trueUrl(paymentRequired, r);
     const amount = wholeAmount(r?.amount ?? r?.maxAmountRequired);
     const h = held(), s = spent();
     const reason = amount == null ? "its amount isn't a whole number" :

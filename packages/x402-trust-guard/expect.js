@@ -16,6 +16,7 @@
 
 import { OFAC_EVM } from "./sanctions.js";
 import { depositOf, quoteOnly } from "./deposit.js";
+import { whoAsked } from "./seen.js";
 
 // Circle's GatewayWallet contract, the same address on every EVM chain it supports (developers.circle.com/gateway/
 // references/contract-addresses). The mainnet contract counts only on a mainnet, the testnet one only on a testnet,
@@ -109,13 +110,16 @@ export function expectPurchase(client, opts = {}) {
     return ok.length ? ok : reqs;
   });
 
-  client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements: r }) => {
+  client.onBeforePaymentCreation(async ({ paymentRequired, selectedRequirements: r, requestUrl }) => {
     const url = paymentRequired?.resource?.url;
+    const asked = whoAsked(paymentRequired, r, requestUrl);
+    const from = asked?.certain ? hostOf(asked.chains[0][0]) : null;
     let why = standing(r);
     if (!why && httpsOnly && protoOf(url) !== "https:") why = "the quote isn't for an https URL";
     if (!why && current) {
       if (httpsOnly && current.proto !== "https:") why = "the URL asked for isn't https";
       else if (current.host && hostOf(url) !== current.host) why = `the 402 is for ${hostOf(url)}, not ${current.host}, the seller asked`;
+      else if (current.host && from && from !== current.host) why = `it came from ${from}, not ${current.host}, though it says it's for ${current.host}`;
       else if (current.max != null && big(r.amount) > current.max) why = `asks ${r.amount}, expected at most ${current.max}`;
       else if (current.payTo && lower(r.payTo) !== current.payTo) why = `pays ${r.payTo}, not the listed ${current.payTo}`;
       else if (current.budget != null && spent + big(r.amount) > current.budget)

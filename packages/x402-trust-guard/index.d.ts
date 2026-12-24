@@ -25,6 +25,8 @@ export interface CheckResult {
   manifest?: ManifestResult;
   /** A new payout address inside the hold, with nothing else wrong: how the guard decided. */
   hold_decision?: "allowed" | "small_amount" | "reviewed" | "review_declined" | "blocked";
+  /** Which site was checked: the one the agent asked, or (when that can't be seen) the one the seller's reply claims. */
+  site?: "asked" | "claimed";
 }
 export type ManifestOutcome = "verified" | "binding-mismatch" | "not-checked-cold-floor" | "refused-rollback" | "excluded" | "not-listed"
   | "refused-signature" | "refused-origin" | "refused-malformed" | "not-checked" | "absent";
@@ -125,8 +127,13 @@ export declare function blockedBy(error: unknown): CheckResult | null;
  * takes it as `beforePayment`). Free mode by default; pass `client` (a separate x402Client) for paid mode.
  */
 export declare function trustGuardHook(opts?: GuardOptions & { client?: { onBeforePaymentCreation: (hook: any) => unknown } }):
-  (context: { paymentRequired: any; selectedRequirements: any }) => Promise<void | { abort: true; reason: string }>;
+  (context: { paymentRequired: any; selectedRequirements: any; /** The URL the agent asked, if you know it. */ requestUrl?: string }) => Promise<void | { abort: true; reason: string }>;
 export declare function withTrustGuard<T extends { onBeforePaymentCreation: (hook: any) => unknown }>(client: T, opts?: GuardOptions): T;
+/**
+ * fetch, with the address of every 402 noted for the guard: `wrapFetchWithPayment(watchFetch(fetch), client)`.
+ * Needed only outside Node (Cloudflare Workers, Deno, Bun, browsers) or with a custom transport.
+ */
+export declare function watchFetch(fetchFn?: typeof fetch): typeof fetch;
 export declare function checkFree(url: string, payTo?: string, opts?: { board?: string; fetch?: typeof fetch }): Promise<CheckResult>;
 
 export interface PaymentLimit {

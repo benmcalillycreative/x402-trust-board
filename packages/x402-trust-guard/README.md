@@ -48,6 +48,27 @@ which you can choose to block too (`onCaution: "block"`).
 The board checks every listing in Coinbase's x402 Bazaar, Circle's Agent Marketplace and the MPP directory about once a day,
 without paying, and counts real payments on Base and Solana.
 
+## Which site gets checked
+
+The one your agent asked. A 402 says which site it's for, but the seller's server writes that, so a hijacked server
+could swap the wallet and also name some other site that has no proof. **Versions before 0.20.0 went by the name in the
+reply and could be fooled that way. Please update.**
+
+On Node there's nothing to set up: Node announces each HTTP response, and the guard matches the payment to the address
+the request went to, for `fetch`, axios and anything else built on `node:http`. Redirects are followed back to where they
+started. If the reply names a different site, or the agent was redirected, a proof that rules the wallet out at any of
+them stops the payment.
+
+Cloudflare Workers, Deno, Bun and browsers don't announce responses, so wrap your fetch there:
+
+```js
+import { withTrustGuard, watchFetch } from "x402-trust-guard";
+const pay = wrapFetchWithPayment(watchFetch(fetch), client);
+```
+
+Without that the guard warns once and falls back to the name in the reply. Each result says which it used: `site` is
+`"asked"` or `"claimed"`. A request to your own proxy on localhost or a bare IP address also reads `"claimed"`.
+
 ## Cost
 
 - **`mode: "paid"`** (default): asks the check API, $0.01 per check, paid by your own client over x402.
@@ -142,7 +163,7 @@ const guard = trustGuardHook(); // one per process: it caches
 function guardedPayment(serverUrl, onBlocked = console.warn) {
   return async (accepts) => {
     for (const req of accepts) {
-      const r = await guard({ paymentRequired: { resource: { url: serverUrl } }, selectedRequirements: req });
+      const r = await guard({ requestUrl: serverUrl, paymentRequired: { resource: { url: serverUrl } }, selectedRequirements: req });
       if (r?.abort) { onBlocked(r.reason); return false; }
     }
     return true;
