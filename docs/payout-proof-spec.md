@@ -529,6 +529,9 @@ Independent checkers, built from this spec by other teams. Results against the s
 - [x402warehouse](https://x402warehouse.com/methodology): 41 of 41 on version 1.3.0.
 - minia2a (`minia2a.uk`): 41 of 41 on version 1.3.0.
 - naxytra, in its `x402.preflight` service: all 36 cases of version 1.2.0.
+- [x402 Verify](https://verify.micropay.kr): 31 of 41 on version 1.3.0. Five of the other cases differ on purpose, because it
+  counts only records with a valid wallet signature and reports the rest as not declared. The other five need forwarded
+  lists, which it doesn't read yet.
 
 Sellers publishing a DNS proof: `madebydevx.com` (signed, covers its 10 services), `api.settlewatch.com` (signed),
 `api.teppi.xyz` (signed), `agentbadge.xyz` (signed, DNS and well-known file). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
