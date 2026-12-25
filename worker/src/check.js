@@ -43,8 +43,10 @@ export function findEndpoint(seller, target) {
 }
 
 const EVM = /^0x[0-9a-fA-F]{40}$/;
-// Capitals don't matter in a 0x address, and do in every other kind (payout-proof spec 6, step 3).
-const norm = (a) => { const s = String(a || "").trim(); return EVM.test(s) ? s.toLowerCase() : s; };
+// The board stores every wallet in lower case, so its copies can only be compared that way. Capitals matter in
+// Solana and other non-0x wallets (payout-proof spec 6, step 3): the live DNS check compares those exactly, and a
+// mismatch there overrides whatever this says (reconcile, in proofs.js).
+const norm = (a) => String(a || "").trim().toLowerCase();
 // Chain family (payout-proof spec 6.2): a proof's tag, else eip155 for a 0x address, else unknown (null).
 // The quote's family is its CAIP-2 network's namespace, else the same inference from the address.
 const proofFamily = (p) => p.family || (EVM.test(String(p.address || "")) ? "eip155" : null);

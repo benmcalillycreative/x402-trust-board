@@ -44,10 +44,14 @@ test("live check: a Solana wallet has to match exactly, a 0x wallet in any capit
   }
 });
 
-test("a check against the board's data is exact too", () => {
-  const seller = { payout: { proofs: [{ address: SOL, level: "dns", family: "solana" }], held: [], forwarded: [] } };
-  assert.equal(payToCheck(seller, null, SOL, NET).proven_by_seller, "dns");
-  assert.equal(payToCheck(seller, null, swap, NET).contradicts_seller_proof, true);
+// The board's files carry wallets in lower case. 0.20.1 compared them exactly and called a seller's real Solana
+// wallet wrong.
+test("the board's lower-case copy of a Solana wallet matches the real one", () => {
+  const seller = { payout: { proofs: [{ address: swap, level: "dns", family: "solana" }], held: [], forwarded: [] } };
+  const real = payToCheck(seller, { listed_pay_to: SOL }, SOL, NET);
+  assert.deepEqual([real.proven_by_seller, real.contradicts_seller_proof, real.matches_listing], ["dns", false, true]);
+  assert.equal(payToCheck({ payout: { proofs: [], held: [swap] } }, null, SOL, NET).on_hold, true);
+  assert.equal(payToCheck({ payout: { proofs: [], forwarded: [swap] } }, null, SOL, NET).forwarded, true);
   const evm = { payout: { proofs: [{ address: EVM, level: "dns" }] } };
   assert.equal(payToCheck(evm, null, EVM.toLowerCase(), "eip155:8453").proven_by_seller, "dns");
 });
@@ -57,6 +61,21 @@ test("a remembered answer for one wallet isn't used for another", async () => {
   const ask = (payTo) => hook({ requestUrl: "https://shop.example/x", paymentRequired: { x402Version: 2, resource: { url: "https://shop.example/x" } },
     selectedRequirements: { scheme: "exact", network: NET, amount: "1000", payTo } });
   assert.equal((await ask(SOL))?.abort, undefined);
+  assert.equal((await ask(swap))?.abort, true);
+});
+
+test("board and live together: the real Solana wallet is paid, one with other capitals isn't", async () => {
+  const live = net("shop.example", [`v=x402payto1; a=${SOL}; n=solana`]);
+  const board = { host: "shop.example", payout: { proofs: [{ address: swap, level: "dns", family: "solana" }], held: [], forwarded: [] },
+    endpoints: [{ resource: "https://shop.example/x", listed_pay_to: SOL, network: NET, grade: "A", flags: [], uptime: 1 }] };
+  const seen = [];
+  const hook = trustGuardHook({ mode: "free", onResult: (r) => seen.push(r),
+    fetch: async (u) => (String(u).includes("/seller/") ? Response.json(board) : live(u)) });
+  const ask = (payTo) => hook({ requestUrl: "https://shop.example/x", paymentRequired: { x402Version: 2, resource: { url: "https://shop.example/x" } },
+    selectedRequirements: { scheme: "exact", network: NET, amount: "1000", payTo } });
+  assert.equal((await ask(SOL))?.reason, undefined);
+  assert.equal(seen[0].pay_to.proven_by_seller, "dns", "the board's answer was used");
+  assert.equal(seen[0].pay_to.contradicts_seller_proof, false);
   assert.equal((await ask(swap))?.abort, true);
 });
 
