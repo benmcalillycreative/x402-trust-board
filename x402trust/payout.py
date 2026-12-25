@@ -728,10 +728,19 @@ def load(conn, now=None):
             # it in the same move shouldn't come out verified. Hold it if it names an address the host wasn't
             # quoting; the usual switched-wallet checks apply meanwhile. A seller who proves the address it was
             # already using, or a brand-new host with no history, isn't held.
+            #
+            # "Already using" means its own 402s asked for the address at least one hold ago, so a seller with
+            # several wallets in use has none of them held. Which was seen first doesn't matter: every such seller
+            # has one the board happened to check later. Only live 402s count. Someone else can write a directory
+            # listing that names a wallet, so a listing says nothing about what the seller was using.
             quotes = quoted_before(conn, host, anchor_from, start)
+            settled = (datetime.strptime(start, "%Y-%m-%dT%H:%M:%SZ") - timedelta(hours=HOLD_HOURS)).strftime(
+                "%Y-%m-%dT%H:%M:%SZ")
             new = set()
             for a in held:
                 began = min([ts for ts, q in quotes if q == a] + [start])  # when the host started asking for it
+                if began <= settled:
+                    continue
                 if any(q != a for ts, q in quotes if ts < began):
                     new.add(a)
             if new:

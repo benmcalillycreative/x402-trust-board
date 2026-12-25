@@ -366,6 +366,50 @@ class FileRotationHold(unittest.TestCase):
         self.conn.execute("DELETE FROM payout_seen WHERE address=?", (OTHER,))
         self.assertEqual(payout.load(self.conn, "2026-11-19T02:00:00Z")["api.shop.com"], {ADDR: "site_signed"})
 
+    def quoting(self, *quotes):
+        self.conn.executescript(SCHEMA_DB)
+        for resource, ts, addr in quotes:
+            self.conn.execute("INSERT OR IGNORE INTO endpoints (resource, host, first_seen, last_seen) VALUES (?,?,?,?)",
+                              (resource, "api.shop.com", "2026-10-01T00:00:00Z", "2026-11-19T00:00:00Z"))
+            self.conn.execute("INSERT INTO probes (resource, ts, outcome, quoted_pay_to) VALUES (?,?,?,?)",
+                              (resource, ts, "healthy", addr))
+
+    def test_first_proof_holds_none_of_the_wallets_a_seller_was_already_using(self):
+        """Two wallets in use for weeks. The board checked one endpoint a minute after the other, and used to call
+        the second wallet new: every listing on it went red for three days because the seller published a proof."""
+        third = "0x" + "c3" * 20
+        self.quoting(*[(f"https://api.shop.com/{n}", f"2026-11-{day:02d}T00:0{n}:00Z", addr)
+                       for day in range(1, 19) for n, addr in enumerate((ADDR, OTHER))],
+                     ("https://api.shop.com/2", "2026-11-17T12:00:00Z", third))
+        self.check("api.shop.com", [("dns", ADDR, "unsigned"), ("dns", OTHER, "unsigned"), ("dns", third, "unsigned")],
+                   "2026-11-19T00:00:00Z")
+        self.assertEqual(payout.load(self.conn, "2026-11-19T01:00:00Z")["api.shop.com"], {ADDR: "dns", OTHER: "dns"})
+        self.assertEqual(payout.held(self.conn, "2026-11-19T01:00:00Z"), {"api.shop.com": [third]},
+                         "in use for a day and a half: still too new to count")
+
+    def test_first_proof_hold_starts_at_exactly_one_hold_of_use(self):
+        for began, held in (("2026-11-16T00:00:00Z", {}), ("2026-11-16T00:00:01Z", {"api.shop.com": [OTHER]})):
+            with self.subTest(began):
+                self.setUp()
+                self.quoting(("https://api.shop.com/0", "2026-11-10T00:00:00Z", ADDR), ("https://api.shop.com/1", began, OTHER))
+                self.check("api.shop.com", [("dns", ADDR, "unsigned"), ("dns", OTHER, "unsigned")], "2026-11-19T00:00:00Z")
+                self.assertEqual(payout.held(self.conn, "2026-11-19T01:00:00Z"), held)
+
+    def test_a_listing_alone_does_not_make_a_wallet_settled(self):
+        self.quoting(("https://api.shop.com/0", "2026-11-10T00:00:00Z", ADDR))
+        self.conn.execute("UPDATE endpoints SET pay_to=?, catalog_json=?", (OTHER, json.dumps({"accepts": [{"payTo": OTHER}]})))
+        self.check("api.shop.com", [("dns", ADDR, "unsigned"), ("dns", OTHER, "unsigned")], "2026-11-19T00:00:00Z")
+        self.assertEqual(payout.held(self.conn, "2026-11-19T01:00:00Z"), {"api.shop.com": [OTHER]})
+
+    def test_added_later_is_held_even_if_the_host_was_asking_for_it(self):
+        """Once a seller has a proof, a wallet outside it is a mismatch. Whoever took the server over and has been
+        asking for their own wallet can't end that by adding it to the file."""
+        self.quoting(*[("https://api.shop.com/1", f"2026-11-{day:02d}T00:00:00Z", OTHER) for day in range(8, 19)])
+        self.check("api.shop.com", [("site", ADDR, "wallet")], "2026-11-05T00:00:00Z")
+        self.check("api.shop.com", [("site", ADDR, "wallet")], "2026-11-18T00:00:00Z")
+        self.check("api.shop.com", [("site", ADDR, "wallet"), ("site", OTHER, "wallet")], "2026-11-19T00:00:00Z")
+        self.assertEqual(payout.held(self.conn, "2026-11-19T01:00:00Z"), {"api.shop.com": [OTHER]})
+
     def test_stale_anchor_does_not_hold(self):
         self.check("api.shop.com", [("site", ADDR, "wallet")], "2026-09-01T00:00:00Z")
         self.check("api.shop.com", [], "2026-09-02T00:00:00Z")  # took the file down for months
