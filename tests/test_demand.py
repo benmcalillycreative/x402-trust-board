@@ -4,6 +4,7 @@ are handed to the own-manifest crawl."""
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from x402trust import config, crawl, crawl_self, db, demand
@@ -16,9 +17,10 @@ class Demand(unittest.TestCase):
         config.DATA_DIR = self.tmp
         self.conn = db.connect(self.tmp / "t.db")
         crawl.upsert(self.conn, {"resource": "https://known.example/x", "type": "http", "accepts": []}, db.now())
+        day = lambda ago: (datetime.now(timezone.utc) - timedelta(days=ago)).strftime("%Y-%m-%d")  # the report covers 30 days
         self.data = {"days": [
-            {"day": "2026-11-24", "checked": {"known.example": 3}, "unknown": {"new-seller.dev": 2}},
-            {"day": "2026-11-23", "checked": {}, "unknown": {"known.example": 1}},
+            {"day": day(1), "checked": {"known.example": 3}, "unknown": {"new-seller.dev": 2}},
+            {"day": day(2), "checked": {}, "unknown": {"known.example": 1}},
         ]}
 
     def tearDown(self):
