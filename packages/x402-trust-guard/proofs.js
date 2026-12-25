@@ -26,6 +26,8 @@ export const SHARED_SUFFIXES = [
   "supabase.co", "firebaseapp.com", "web.app", "elestio.app", "base44.app",
 ];
 const norm = (a) => String(a || "").trim().toLowerCase();
+/** A wallet as it's compared (spec 6, step 3): capitals don't matter in a 0x address, and do in every other kind. */
+export const walletKey = (a) => { const s = String(a || "").trim(); return EVM.test(s) ? s.toLowerCase() : s; };
 
 let rules = null;
 function pslRules() {
@@ -312,7 +314,7 @@ export class ProofCache {
             else if (ok === false) signature = "invalid";
           } catch { /* unverifiable here; still a DNS proof */ }
         }
-        const key = norm(rec.address);
+        const key = walletKey(rec.address);
         const level = signature === "valid" ? "dns_signed" : "dns";
         if (proofs.get(key) !== "dns_signed") proofs.set(key, level);
         list.push({ key, level, signature, issued: rec.issued, family: rec.family ?? null, network: rec.network ?? null });
@@ -371,7 +373,7 @@ export class ProofCache {
     // Only proofs that count for the quote's network (c=, spec 3.1) and, toward a mismatch, its chain family
     // (spec 6.2); untagged non-EVM proofs and quotes of unknown family count everywhere, as before the rule.
     const applicable = (e) => e.list.filter((p) => appliesTo(p, network));
-    const mine = (e) => applicable(e).find((p) => p.key === norm(payTo));
+    const mine = (e) => applicable(e).find((p) => p.key === walletKey(payTo));
     const match = (e, p) => ({ status: "match", outcome: "verified", level: p.level, signature: p.signature,
       issued: p.issued, ...(p.network ? { network: p.network } : {}), ...H(e) });
     const fam = quoteFamily(payTo, network);

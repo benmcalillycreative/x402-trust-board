@@ -14,6 +14,7 @@
 import { USDC } from "./expect.js";
 import { quoteOnly } from "./deposit.js";
 import { trueUrl } from "./seen.js";
+import { walletKey } from "./proofs.js";
 
 /** Set by withTrustGuard: (url, requirements) => whether this is its own one-cent check, never a purchase. */
 export const GUARD_API = Symbol.for("x402-trust-guard.api");
@@ -103,7 +104,7 @@ export function reusePaymentOnRetry(client, opts = {}) {
 
   const keyOf = (pr) => JSON.stringify([pr?.x402Version, pr?.resource?.url,
     (pr?.accepts || []).map((a) => [a.scheme, a.network, String(a.asset).toLowerCase(), String(a.amount),
-      String(a.payTo).toLowerCase()])]);
+      walletKey(a.payTo)])]);
 
   function validUntil(payload) {
     const seconds = Math.min(maxSeconds, Number(payload?.accepted?.maxTimeoutSeconds) || 60);

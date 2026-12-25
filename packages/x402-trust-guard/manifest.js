@@ -11,6 +11,7 @@
 // test/fixtures/manifest-vectors.json pin the behavior.
 
 import { canonical } from "./receipt.js";
+import { walletKey } from "./proofs.js";
 
 export const MANIFEST_PATH = "/.well-known/x402-payto-manifest.json";
 export const MAX_MANIFEST_BYTES = 65536;
@@ -491,7 +492,7 @@ export class ManifestCache {
   /** @param {{payoutProof4524?: string}} [o]  the #4524 result for this payTo, used as binding when not-checked */
   async check(request, { payoutProof4524 } = {}) {
     const origin = new URL(request.resource).origin;
-    const key = [origin, request.network, String(request.payTo).toLowerCase(), request.asset].join("|");
+    const key = [origin, request.network, walletKey(request.payTo), request.asset].join("|");
     const hit = this.results.get(key);
     if (hit && hit.until > Date.now()) return withPayoutProof(hit.result, payoutProof4524);
     const client = { highest_seen: null, ...this.state.get(origin), pinned_floor: this.pinnedFloors[origin] ?? null };

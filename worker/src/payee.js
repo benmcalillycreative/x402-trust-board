@@ -8,6 +8,7 @@ import { verifyPayee, viemReader } from "@x402identity/payee";
 import { createPublicClient, http } from "viem";
 import { mainnet } from "viem/chains";
 import { findEndpoint } from "./check.js";
+import { walletKey } from "./proofs.js";
 
 const DEFAULT_RPC = "https://ethereum-rpc.publicnode.com";
 const CACHE_MS = 10 * 60 * 1000;
@@ -51,7 +52,7 @@ export async function withPayeeName(env, result, seller, target, payTo, deps = {
   if (!name || !payTo) return result;
   const network = ep.network || "eip155:8453";
   const origin = new URL(target.url).origin;
-  const key = `${origin}|${name}|${network}|${payTo.toLowerCase()}`;
+  const key = `${origin}|${name}|${network}|${walletKey(payTo)}`;
   const now = deps.now ?? Date.now();
   let v = cache.get(key);
   if (!v || v.until < now) {

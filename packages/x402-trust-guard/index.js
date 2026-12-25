@@ -19,7 +19,7 @@
 // With `manifests: true` it also reads the seller's signed payout manifest (x402-foundation/x402#4564),
 // which adds a sequence floor so an old, retired address can't be restored. See manifest.js.
 import { parseTarget, verdict, RED } from "./verdict.js";
-import { ProofCache, reconcile } from "./proofs.js";
+import { ProofCache, reconcile, walletKey } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
 import { checkedMismatch, answerSha256 } from "./receipt.js";
@@ -212,7 +212,7 @@ export function trustGuardHook(opts = {}) {
     if (!target) return null;
     // Paid answers carry a receipt for one quote, so a different amount, network or asset is a new check.
     const q = o.mode === "free" ? "" : Object.values(quoteOf(req)).join("|");
-    const key = `${target.noQuery}|${(payTo || "").toLowerCase()}|${q}`;
+    const key = `${target.noQuery}|${walletKey(payTo)}|${q}`;
     const hit = cache.get(key);
     if (hit && hit.until > Date.now()) return hit.result;
     const result = await lookup(target, payTo, req);

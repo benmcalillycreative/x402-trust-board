@@ -42,8 +42,9 @@ export function findEndpoint(seller, target) {
   );
 }
 
-const norm = (a) => (a || "").trim().toLowerCase();
 const EVM = /^0x[0-9a-fA-F]{40}$/;
+// Capitals don't matter in a 0x address, and do in every other kind (payout-proof spec 6, step 3).
+const norm = (a) => { const s = String(a || "").trim(); return EVM.test(s) ? s.toLowerCase() : s; };
 // Chain family (payout-proof spec 6.2): a proof's tag, else eip155 for a 0x address, else unknown (null).
 // The quote's family is its CAIP-2 network's namespace, else the same inference from the address.
 const proofFamily = (p) => p.family || (EVM.test(String(p.address || "")) ? "eip155" : null);
