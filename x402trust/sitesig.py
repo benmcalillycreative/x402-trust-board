@@ -15,6 +15,7 @@ site's own listings ask to be paid at.
 import hashlib
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -30,6 +31,7 @@ MAX_PROOFS = 50
 MAX_WALLETS = 50
 RECHECK_HOURS = 20            # sites with something in the field: about daily
 RECHECK_EMPTY_HOURS = 7 * 24  # the rest: weekly, because the files are big and nearly all have nothing to read
+RUN_SECONDS = 480             # per cycle; whatever is left stays due and is read next time
 KEEP_DAYS = 7                 # a site that can't be reached keeps its last result this long
 
 SCHEMA = """
@@ -286,9 +288,15 @@ def run(conn, hosts=None, log=print):
     hosts = hosts or due(conn, list(wallets))
     if not hosts:
         return 0
-    signed = 0
+    signed = read = 0
+    stop = time.monotonic() + RUN_SECONDS
+    skipped = object()
     with ThreadPoolExecutor(max_workers=8) as pool:
-        for host, got in zip(hosts, pool.map(lambda h: _look(h, wallets.get(h, [])), hosts)):
+        for host, got in zip(hosts, pool.map(
+                lambda h: skipped if time.monotonic() > stop else _look(h, wallets.get(h, [])), hosts)):
+            if got is skipped:
+                continue
+            read += 1
             now = db.now()
             if got is None:
                 conn.execute("INSERT INTO site_signature_checks VALUES (?,?,NULL,'none') "
@@ -300,7 +308,8 @@ def run(conn, hosts=None, log=print):
             conn.executemany("INSERT OR REPLACE INTO site_signatures VALUES (?,?,?)", [(host, a, k) for a, k in found])
             signed += status == "signed"
     conn.commit()
-    log(f"Site signatures: {signed:,} of the {len(hosts):,} sites read this run are signed by their own payout wallet")
+    log(f"Site signatures: {signed:,} of the {read:,} sites read this run are signed by their own payout wallet"
+        + (f"; {len(hosts) - read:,} left for next time" if read < len(hosts) else ""))
     return signed
 
 

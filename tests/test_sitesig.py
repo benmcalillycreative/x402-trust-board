@@ -155,6 +155,15 @@ class Stored(unittest.TestCase):
         self.conn.execute("UPDATE site_signature_checks SET read_at='2026-01-01T00:00:00Z'")
         self.assertEqual(sitesig.load(self.conn), {})
 
+    def test_out_of_time_leaves_the_site_due(self):
+        limit, sitesig.RUN_SECONDS = sitesig.RUN_SECONDS, -1
+        try:
+            self.assertEqual(self.run_(), {})
+        finally:
+            sitesig.RUN_SECONDS = limit
+        self.assertEqual(sitesig.due(self.conn, [self.HOST]), [self.HOST])
+        self.assertIn(self.HOST, self.run_())
+
     def test_empty_sites_are_read_weekly_and_signed_ones_daily(self):
         self.run_()
         old = sitesig._ago(hours=30)
