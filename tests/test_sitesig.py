@@ -1,12 +1,12 @@
 """Ownership signatures in openapi.json (x402scan / AgentCash). Offline.
 
-The two real signatures are public: sellers publish them in their own repositories so that x402scan can read them.
+The real signature below is public: its seller publishes it so that x402scan can read it.
 """
 
-import json
+import sqlite3
 import unittest
 
-from x402trust import payout, sitesig
+from x402trust import agentdocs, db, pages, payout, sitesig
 
 FIZZL = "0x6B0F4651eD42893ab58139938175E4a69f175F25"
 FIZZL_SIG = ("0x6392852e7aeda7d513712b56663040d0f297727c058e28df5c084abf90228d486cfe9c5816faee14625c55e9827f9c8cce63"
@@ -104,6 +104,101 @@ class Solana(unittest.TestCase):
 
     def test_small_order_key_is_refused(self):
         self.assertFalse(sitesig.ed25519_valid((1).to_bytes(32, "little"), b"anything", (1).to_bytes(32, "little") + bytes(32)))
+
+
+def row(host, pay_to=FIZZL, network=BASE):
+    return {"resource": f"https://{host}/a", "host": host, "service_name": "Example", "grade": "A", "score": 90, "flags": [],
+            "uptime": 1.0, "uptime_30d": 1.0, "probes_30d": 30, "history_days": 30, "p50_latency_ms": 100, "probes": 5,
+            "listed_usd": 0.01, "network": network, "pay_to": pay_to, "protocol": "x402", "catalogs": None,
+            "listed_on": ["bazaar"], "curated": 0, "catalog_json": None}
+
+
+class Stored(unittest.TestCase):
+    HOST = "presign-guard.fizzl.eu"
+
+    def setUp(self):
+        self.conn = sqlite3.connect(":memory:")
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript(db.SCHEMA)
+        self.conn.execute("INSERT INTO endpoints (resource, host, first_seen, last_seen, pay_to, network) VALUES (?,?,?,?,?,?)",
+                          (f"https://{self.HOST}/a", self.HOST, db.now(), db.now(), FIZZL, BASE))
+        self.answer = ({"x-agentcash-provenance": {"ownershipProofs": [FIZZL_SIG]}}, "")
+        self._fetch, sitesig.fetch = sitesig.fetch, lambda host: self.answer
+
+    def tearDown(self):
+        sitesig.fetch = self._fetch
+
+    def run_(self):
+        sitesig.run(self.conn, [self.HOST], log=lambda *_: None)
+        return sitesig.load(self.conn)
+
+    def test_signed_then_unreachable_then_gone(self):
+        self.assertEqual(self.run_()[self.HOST]["addresses"], [FIZZL])
+        self.answer = (None, "timed out")
+        self.assertIn(self.HOST, self.run_())       # trouble reaching it is no evidence: keep the last answer
+        self.answer = (None, "HTTP 404")
+        self.assertEqual(self.run_(), {})
+        self.answer = ({}, "")
+        self.assertEqual(self.run_(), {})
+
+    def test_first_look_that_fails_shows_nothing(self):
+        self.answer = (None, "timed out")
+        self.assertEqual(self.run_(), {})
+
+    def test_a_changed_wallet_drops_the_label(self):
+        self.run_()
+        self.conn.execute("UPDATE endpoints SET pay_to=?", (OTHER,))
+        self.assertEqual(sitesig.load(self.conn), {})
+
+    def test_an_old_result_expires(self):
+        self.run_()
+        self.conn.execute("UPDATE site_signature_checks SET read_at='2026-01-01T00:00:00Z'")
+        self.assertEqual(sitesig.load(self.conn), {})
+
+    def test_empty_sites_are_read_weekly_and_signed_ones_daily(self):
+        self.run_()
+        old = sitesig._ago(hours=30)
+        self.conn.execute("UPDATE site_signature_checks SET checked_at=?", (old,))
+        self.assertEqual(sitesig.due(self.conn, [self.HOST]), [self.HOST])
+        self.conn.execute("UPDATE site_signature_checks SET status='none'")
+        self.assertEqual(sitesig.due(self.conn, [self.HOST]), [])
+
+
+class Shown(unittest.TestCase):
+    SIG = {"addresses": [FIZZL], "checked_at": "2026-12-26T00:00:00Z"}
+
+    def page(self, host="api.example.com", levels=(), proofs=(), signature=SIG):
+        return pages.seller_page(host, [row(host)], set(levels), list(proofs), [], None, None, signature=signature)
+
+    def test_label_is_shown_without_calling_it_verified(self):
+        html, svg, grade, verified, _ = self.page()
+        self.assertIn("Signed on its website", html)
+        self.assertIn("Not verified.", html)
+        self.assertIn("weaker than a payout proof", html)
+        self.assertIn(f"_x402-payto.api.example.com  TXT  &quot;v=x402payto1; a={FIZZL}; c=eip155:8453&quot;", html)
+        self.assertEqual((grade, verified), ("A", ""))
+        self.assertEqual(svg, self.page(signature=None)[1])   # the badge doesn't change
+
+    def test_shared_hosting_gets_no_dns_record(self):
+        html = self.page(host="shop.workers.dev")[0]
+        self.assertIn("Signed on its website", html)
+        self.assertNotIn("_x402-payto.", html)
+
+    def test_a_dns_proof_says_more(self):
+        self.assertNotIn("Signed on its website", self.page(levels=["dns"], proofs=[{"address": FIZZL, "level": "dns"}])[0])
+        self.assertNotIn("Signed on its website", self.page(signature=None)[0])
+
+    def test_json_keeps_it_out_of_payout(self):
+        doc = pages.seller_json("api.example.com", [row("api.example.com")], [], "Example", signature=self.SIG)
+        self.assertEqual(doc["site_signature"]["addresses"], [FIZZL])
+        self.assertIs(doc["site_signature"]["is_payout_proof"], False)
+        self.assertEqual((doc["payout"]["verified"], doc["payout"]["best_level"], doc["payout"]["proofs"]), (False, None, []))
+        text = agentdocs.seller_md(doc)
+        self.assertIn("don't treat it as verified", text)
+        self.assertIn("not proven by the seller", text)
+        line = next(x for x in text.splitlines() if "Signed on its website" in x)
+        self.assertNotIn(FIZZL, line)   # agents check the wallet a 402 asks for, never copy one from here
+        self.assertIsNone(pages.seller_json("api.example.com", [row("api.example.com")], [], "Example")["site_signature"])
 
 
 if __name__ == "__main__":

@@ -37,7 +37,7 @@ import sys
 import time
 
 from . import (alerts, chain, chain_sol, config, crawl, crawl_circle, crawl_mpp, crawl_self, db, demand, facilitators, failures, crawl_l402, market, monthly, notes, payout, paywall, plans, probe, teppi, vet402,
-               report, score, signups, stats)
+               report, score, signups, sitesig, stats)
 
 CYCLE = ["crawl", "probe", "paywall", "payout", "chain", "score", "report", "signups", "alerts", "monthly", "run", "status"]
 MANAGE = ["note", "notes", "unnote", "watch", "unwatch", "watchers", "test-email", "failures", "facilitators", "buyers",
@@ -221,6 +221,10 @@ def main(argv=None):
             payout.run(conn)
         except Exception as exc:  # never let this block scoring
             print(f"Payout check failed: {exc}", file=sys.stderr)
+        try:
+            sitesig.run(conn)  # ownership signatures in openapi.json: a note on seller pages, not a proof
+        except Exception as exc:
+            print(f"Site signature check failed: {exc}", file=sys.stderr)
         try:
             teppi.run(conn)
         except Exception as exc:  # an outside list must never block scoring

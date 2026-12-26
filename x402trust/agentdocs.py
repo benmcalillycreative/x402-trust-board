@@ -139,6 +139,9 @@ def seller_md(d):
         out.append("- Payout address: not proven by the seller (no DNS record or signed site file)")
     if p.get("held"):
         out.append(f"- **On hold:** {len(p['held'])} newly listed payout address(es), not trusted yet")
+    if d.get("site_signature") and not p.get("verified"):
+        out.append("- Signed on its website: a listed payout wallet signed for this site in its openapi.json. Weaker than a "
+                   "payout proof (it sits on the same server as the 402), so don't treat it as verified.")
     oc = d.get("onchain")
     if oc:
         out.append(f"- Settled payments: {oc.get('payments', 0):,} from {oc.get('payers', 0):,} wallets, "

@@ -14,7 +14,7 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 
-from . import agentdocs, categories, config, db, lookalike, notes, payout, plans, sanitize, teppi, vet402
+from . import agentdocs, categories, config, db, lookalike, notes, payout, plans, sanitize, sitesig, teppi, vet402
 from .score import FLAG_TEXT, grade_for, severity
 
 BOARD = "https://settlewatch.com/"
@@ -233,7 +233,35 @@ def vet402_cell(rec):
     return f'<span{style}>{inner}</span>'
 
 
-def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None):
+def site_signature_card(host, rows, signature):
+    """"Signed on its website": the payout wallet signed for this site in its openapi.json (sitesig.py). Its own card
+    in its own words, because it is weaker than a payout proof and must not read like one."""
+    if not signature:
+        return ""
+    many = len(signature["addresses"]) > 1
+    items = "".join(f"<li><code>{esc(a)}</code></li>" for a in signature["addresses"])
+    names = payout.dns_names(host.split(":")[0])
+    if names:
+        nets = {r.get("pay_to"): payout.network_id(r.get("network")) for r in rows if r.get("network")}
+        records = "\n".join(f"{payout.DNS_LABEL}{names[0]}  TXT  \"v=x402payto1; a={a}"
+                            + (f"; c={nets[a]}" if nets.get(a) else "") + "\"" for a in signature["addresses"])
+        step = ('Run this service? One DNS record per wallet turns this into a payout proof, which a hacked website '
+                f'can\'t change. Check {"each wallet" if many else "the wallet"} against your own records first:</p>'
+                f'<textarea rows="{2 * len(signature["addresses"]) + 1}" readonly onclick="this.select()">{esc(records)}</textarea>'
+                '<p class="muted">Take payments at any other wallet? Add a record for it too. '
+                '<a href="../verify.html">How it works</a>.')
+    else:
+        step = ('Run this service? <a href="../verify.html">Publish a payout proof</a> too: agents can check it before '
+                'they pay.')
+    return (f'<div class="card"><h2>Signed on its website</h2><p>{"These payout wallets" if many else "This payout wallet"} '
+            f'signed for this site, in the site\'s own openapi.json:</p><ul>{items}</ul>'
+            f'<p class="muted">So whoever holds the wallet also vouched for this site. It is weaker than a payout proof: the '
+            f'signature sits on the same web server as the payment request, so someone who took over the server could '
+            f'replace both. It doesn\'t count as a payout proof and doesn\'t change the grade. This is the ownership '
+            f'signature x402scan reads, checked here by the board.</p><p class="muted">{step}</p></div>')
+
+
+def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None, signature=None):
     grade, avg = host_grade(rows)
     level = best_level(levels)
     verified = level in ("dns_signed", "site_signed")
@@ -288,9 +316,13 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                     f'<p class="muted">Proofs are published by the seller and re-checked daily. '
                     f'<a href="../verify.html">How payout verification works</a>.</p></div>')
     else:
-        body.append('<div class="card"><h2>Payout address</h2><p>Not verified. Nothing yet proves that the wallet these '
-                    'endpoints ask to be paid belongs to this seller.</p><p class="muted">Run this service? '
+        body.append('<div class="card"><h2>Payout address</h2><p>Not verified. '
+                    + ("This seller hasn't published a payout proof." if signature else
+                       'Nothing yet proves that the wallet these endpoints ask to be paid belongs to this seller.')
+                    + '</p><p class="muted">Run this service? '
                     '<a href="../verify.html">Verify your payout address</a>: free, about five minutes, no transaction.</p></div>')
+    if level not in ("dns_signed", "site_signed", "dns"):  # a real proof already says more
+        body.append(site_signature_card(host, rows, signature))
     if looks:
         body.append(f'<div class="card"><h2>Possible impostor</h2><p>This seller first appeared '
                     f'{esc((looks.get("first_seen") or "")[:10])}, and {esc(looks["reason"])}, listed since '
@@ -403,7 +435,7 @@ JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
 
 
 def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None, looks=None,
-                forwarded=None):
+                forwarded=None, signature=None):
     """Machine-readable seller record: what the check-before-you-pay API reads."""
     from .report import listed_on
     grade, avg = host_grade(rows)
@@ -470,6 +502,10 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             # They read "forwarded", never verified, and never as a contradiction.
             "forwarded": sorted(forwarded or []),
         },
+        # The wallet signed for this site in its openapi.json (sitesig.py). Outside "payout" on purpose: it is not a
+        # payout proof, and nothing that decides a verdict or a grade reads it.
+        "site_signature": ({"addresses": signature["addresses"], "checked_at": signature["checked_at"],
+                            "is_payout_proof": False} if signature else None),
         "onchain": ({k: onchain.get(k) for k in ("usd", "payments", "payers", "own_share") if k in onchain}
                     if onchain else None),
         # Teppi's record (teppi.xyz): payout addresses whose paid calls returned nothing usable. Beside the grade.
@@ -515,6 +551,9 @@ payout address.</li>
 <li><b>Whether you'll get what you pay for.</b> Checks never pay, so delivery after payment isn't tested.</li>
 <li><b>Whether a seller is honest or solvent.</b> A payout proof shows that whoever controls the domain also controls the
 wallet. Nothing more.</li>
+<li><b>Whether "Signed on its website" still holds after a break-in.</b> That label means the payout wallet signed for the
+site in its openapi.json. Someone who takes over the web server can replace the signature and the wallet together, so it
+isn't a payout proof and doesn't change a grade or a verdict.</li>
 <li><b>What happened since the last check.</b> Data refreshes about every six hours; answers say how old they are, and
 anything over a day old is never "ok".</li>
 <li><b>Payments elsewhere.</b> Only USDC on Base and Solana is counted. Services that hand out a new address for every
@@ -894,6 +933,10 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     for host, address, lv in ((h, a, l) for h, m in levels.items() for a, l in m.items()):
         proofs[host].append({"address": address, "level": lv, "family": fams.get(host, {}).get(address),
                              "networks": nets.get(host, {}).get(address)})
+    try:
+        site_signed = sitesig.load(conn)
+    except Exception:  # a side note never stops a publish
+        site_signed = {}
     all_notes = notes.load()
     chain = {h["host"]: h for h in (onchain_hosts or [])}
     (outdir / "seller").mkdir(parents=True, exist_ok=True)
@@ -911,12 +954,13 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         tk = sorted({r["teppi_kept"] for r in hrows if r.get("teppi_kept")})
         looks = looks_all.get(host.lower())
         html_text, svg, grade, verified, name = seller_page(
-            host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk, looks)
+            host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk, looks,
+            site_signed.get(host))
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
         sj = seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
                          checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks,
-                         fwd.get(host.split(":")[0]))
+                         fwd.get(host.split(":")[0]), site_signed.get(host))
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(sj, separators=(",", ":")))
         (outdir / "seller" / f"{s}.md").write_text(agentdocs.seller_md(sj))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))

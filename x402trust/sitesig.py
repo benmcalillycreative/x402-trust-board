@@ -17,14 +17,35 @@ import json
 import re
 import urllib.error
 import urllib.request
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 
-from . import config, netguard, payout
+from . import config, db, netguard, payout
 from .ethsig import hexbytes, personal_hash, recover_address
 
 PATH = "/openapi.json"
 MAX_BYTES = 8 * 1024 * 1024   # these files run to megabytes; a cut-off file can't be parsed at all
 MAX_PROOFS = 50
 MAX_WALLETS = 50
+RECHECK_HOURS = 20            # sites with something in the field: about daily
+RECHECK_EMPTY_HOURS = 7 * 24  # the rest: weekly, because the files are big and nearly all have nothing to read
+KEEP_DAYS = 7                 # a site that can't be reached keeps its last result this long
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS site_signature_checks (
+    host        TEXT PRIMARY KEY,
+    checked_at  TEXT NOT NULL,   -- last attempt
+    read_at     TEXT,            -- last time openapi.json could actually be read
+    status      TEXT NOT NULL    -- signed | slash | other | not_signed | none (see check), as of read_at
+);
+CREATE TABLE IF NOT EXISTS site_signatures (
+    host        TEXT NOT NULL,
+    address     TEXT NOT NULL,   -- the wallet that signed, in the case the listing uses
+    kind        TEXT NOT NULL,   -- wallet | contract
+    PRIMARY KEY (host, address)
+);
+"""
 EVM = re.compile(r"0x[0-9a-fA-F]{40}")
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 
@@ -221,3 +242,77 @@ def check(host, proofs, wallets, ask_contracts=True):
         if found:
             return status, found
     return "other", []
+
+
+# ---------- the cycle step ----------
+
+def _ago(**kw):
+    return (datetime.now(timezone.utc) - timedelta(**kw)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def listed_wallets(conn):
+    """{host: [(pay-to address, network)]} from what is listed now."""
+    out = defaultdict(list)
+    for host, address, network in conn.execute(
+            "SELECT DISTINCT host, pay_to, network FROM endpoints "
+            "WHERE delisted=0 AND host IS NOT NULL AND pay_to IS NOT NULL ORDER BY host, pay_to"):
+        out[host].append((address, network))
+    return out
+
+
+def due(conn, hosts):
+    recent = {h for h, in conn.execute(
+        "SELECT host FROM site_signature_checks WHERE checked_at >= ? OR (status='none' AND checked_at >= ?)",
+        (_ago(hours=RECHECK_HOURS), _ago(hours=RECHECK_EMPTY_HOURS)))}
+    return [h for h in hosts if h not in recent]
+
+
+def _look(host, wallets):
+    try:
+        doc, problem = fetch(host)
+        if doc is None:
+            # A clean "no such file" is an answer. Anything else (timeout, 5xx, a cut-off file) isn't.
+            return ("none", []) if problem in ("HTTP 404", "HTTP 410") else None
+        return check(host, proofs_in(doc), wallets)
+    except Exception:  # one odd site must not stop the rest
+        return None
+
+
+def run(conn, hosts=None, log=print):
+    """Read openapi.json for the sites that are due. A side note on seller pages: nothing here feeds a grade, a
+    verdict, payouts.json or the proof counts."""
+    conn.executescript(SCHEMA)
+    wallets = listed_wallets(conn)
+    hosts = hosts or due(conn, list(wallets))
+    if not hosts:
+        return 0
+    signed = 0
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for host, got in zip(hosts, pool.map(lambda h: _look(h, wallets.get(h, [])), hosts)):
+            now = db.now()
+            if got is None:
+                conn.execute("INSERT INTO site_signature_checks VALUES (?,?,NULL,'none') "
+                             "ON CONFLICT (host) DO UPDATE SET checked_at=excluded.checked_at", (host, now))
+                continue
+            status, found = got
+            conn.execute("INSERT OR REPLACE INTO site_signature_checks VALUES (?,?,?,?)", (host, now, now, status))
+            conn.execute("DELETE FROM site_signatures WHERE host=?", (host,))
+            conn.executemany("INSERT OR REPLACE INTO site_signatures VALUES (?,?,?)", [(host, a, k) for a, k in found])
+            signed += status == "signed"
+    conn.commit()
+    log(f"Site signatures: {signed:,} of the {len(hosts):,} sites read this run are signed by their own payout wallet")
+    return signed
+
+
+def load(conn):
+    """{host: {"addresses": [...], "checked_at": ...}} for sites whose signature was read recently and whose signer is
+    still a wallet they are listed with: a changed wallet drops the label until its own signature is seen."""
+    conn.executescript(SCHEMA)
+    listed = {h: {a for a, _ in ws} for h, ws in listed_wallets(conn).items()}
+    out = {}
+    for host, address, read_at in conn.execute(
+            "SELECT s.host, s.address, c.read_at FROM site_signatures s JOIN site_signature_checks c USING (host) "
+            "WHERE c.status='signed' AND c.read_at >= ? ORDER BY s.host, s.address", (_ago(days=KEEP_DAYS),)):
+        if address in listed.get(host, ()):
+            out.setdefault(host, {"addresses": [], "checked_at": read_at})["addresses"].append(address)
+    return out
