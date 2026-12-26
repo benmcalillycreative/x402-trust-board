@@ -33,7 +33,10 @@ def read(host):
 
 def main():
     scores = get("/scores.json")
-    hosts = sorted({e["host"] for e in scores["endpoints"] if e.get("host")})
+    endpoints = scores.get("endpoints") or []
+    for part in scores.get("parts") or []:  # split_scores.py: the full list comes in parts
+        endpoints += get(part.removeprefix(SITE))["endpoints"]
+    hosts = sorted({e["host"] for e in endpoints if e.get("host")})
     print(f"Board data from {scores['generated_at']}: {len(hosts):,} sellers")
     with ThreadPoolExecutor(max_workers=32) as pool:
         got = list(pool.map(read, hosts))
