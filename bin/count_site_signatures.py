@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from x402trust import config, payout, psl, sitesig  # noqa: E402
+from x402trust.ethsig import personal_hash, recover_address  # noqa: E402
 
 SITE = "https://settlewatch.com"
 
@@ -29,6 +30,38 @@ def read(host):
     except Exception as exc:  # one odd site must not stop the count
         return host, None, type(exc).__name__
     return host, None if doc is None else sitesig.proofs_in(doc), problem
+
+
+def explain(host, proofs, wallets):
+    """Why a signature matched none of the site's wallets."""
+    if not any(a.startswith("0x") for a, _ in wallets):
+        return "no 0x wallet listed"
+    apex = ".".join(host.split(".")[-(psl.public_suffix(host)[0].count(".") + 2):])
+    said = {"http://": f"http://{host}", "bare host name": host, "bare host name and slash": host + "/",
+            "main domain": f"https://{apex}", "www": f"https://www.{apex}", "api": f"https://api.{apex}",
+            "openapi.json address": f"https://{host}/openapi.json", "new line at the end": f"https://{host}\n",
+            "capital letters": f"HTTPS://{host.upper()}"}
+    ours = {a.lower() for a, _ in wallets}
+    sigs = [s for s in (sitesig._evm_sig(p) for p in proofs) if s]
+    for name, text in said.items():
+        for s in sigs:
+            if len(s) == 65 and recover_address(personal_hash(text), s) in ours:
+                return f"right wallet, signed the wrong text ({name})"
+    if any(s.endswith(payout.ERC6492_SUFFIX) for s in sigs):
+        return "smart wallet that isn't set up on the chain yet"
+    contract = trouble = False
+    for a, net in {(a, n) for a, n in wallets if a.startswith("0x")}:
+        url = payout.SIGNATURE_RPCS().get(payout.network_id(net)) if net else None
+        if url:
+            try:
+                contract |= payout._rpc("eth_getCode", [a, "latest"], url) not in (None, "0x", "0x0")
+            except Exception:
+                trouble = True
+    size = "65 bytes" if any(len(s) == 65 for s in sigs) else f"{len(sigs[0])} bytes" if sigs else "not an 0x one"
+    same = {recover_address(personal_hash(f"https://{host}"), s) for s in sigs if len(s) == 65} - {None}
+    copied = "" if not same else ", signer has an address"
+    return (f"signature {size}, " + ("wallet is a contract" if contract else "couldn't ask the chain" if trouble
+                                     else "ordinary wallet") + copied)
 
 
 def main():
@@ -48,7 +81,7 @@ def main():
     fields = [(h, p) for h, p in readable if p]
     print(f"Has something in the ownership field: {len(fields):,}")
 
-    status, signed, no_record = Counter(), [], 0
+    status, signed, no_record, why_other = Counter(), [], 0, Counter()
     for host, proofs in fields:
         try:
             rec = get(f"/seller/{host}.json")
@@ -60,6 +93,8 @@ def main():
         if kind == "other" and not wallets:
             kind = "other, and no wallet on the board to compare"
         status[kind] += 1
+        if kind == "other":
+            why_other[explain(host, proofs, wallets)] += 1
         if kind == "signed":
             signed.append((host, found, rec))
     print("  results:", dict(status.most_common()), f"; no board record: {no_record}")
@@ -67,6 +102,10 @@ def main():
     wallets = {a.lower() if a.startswith("0x") else a for _, f, _ in signed for a, _ in f}
     domains = {h if any(h.endswith("." + s) for s in payout.SHARED_SUFFIXES) else ".".join(
         h.split(".")[-(psl.public_suffix(h)[0].count(".") + 2):]) for h, _, _ in signed}
+    for reason, n in why_other.most_common():
+        print(f"    other: {n:>3}  {reason}")
+    print("  sites with one matching wallet / more than one:", sum(len(f) == 1 for _, f, _ in signed),
+          "/", sum(len(f) > 1 for _, f, _ in signed))
     print(f"Correctly signed: {len(signed):,} sites, {len(wallets):,} different wallets, {len(domains):,} different domains")
     print("  signed by a smart wallet:", sum(any(k == "contract" for _, k in f) for _, f, _ in signed))
     proven = [r for _, _, r in signed if (r.get("payout") or {}).get("verified")]
