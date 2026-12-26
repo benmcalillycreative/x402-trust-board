@@ -16,6 +16,7 @@ from x402trust import config, payout, psl, sitesig  # noqa: E402
 from x402trust.ethsig import personal_hash, recover_address  # noqa: E402
 
 SITE = "https://settlewatch.com"
+SERVERS = {}   # host -> addresses its own openapi.json says it is served from
 
 
 def get(path):
@@ -29,10 +30,14 @@ def read(host):
         doc, problem = sitesig.fetch(host)
     except Exception as exc:  # one odd site must not stop the count
         return host, None, type(exc).__name__
-    return host, None if doc is None else sitesig.proofs_in(doc), problem
+    if doc is None:
+        return host, None, problem
+    urls = [s.get("url") for s in doc.get("servers") or [] if isinstance(s, dict)] if isinstance(doc.get("servers"), list) else []
+    SERVERS[host] = {"/".join(u.split("/")[:3]) for u in urls if isinstance(u, str) and u.startswith("http")}
+    return host, sitesig.proofs_in(doc), problem
 
 
-def explain(host, proofs, wallets):
+def explain(host, proofs, wallets, peers=(), copies=0):
     """Why a signature matched none of the site's wallets."""
     if not any(a.startswith("0x") for a, _ in wallets):
         return "no 0x wallet listed"
@@ -47,6 +52,16 @@ def explain(host, proofs, wallets):
         for s in sigs:
             if len(s) == 65 and recover_address(personal_hash(text), s) in ours:
                 return f"right wallet, signed the wrong text ({name})"
+    for origin in SERVERS.get(host, set()) - {f"https://{host}"}:
+        for s in sigs:
+            if len(s) == 65 and recover_address(personal_hash(origin), s) in ours:
+                return "right wallet, signed the address its openapi.json names, which isn't this one"
+    for peer in peers:
+        for s in sigs:
+            if len(s) == 65 and recover_address(personal_hash(f"https://{peer}"), s) in ours:
+                return "right wallet, signed for another of its sites"
+    if copies > 1:
+        return "same signature on several sites, none of them matching"
     if any(s.endswith(payout.ERC6492_SUFFIX) for s in sigs):
         return "smart wallet that isn't set up on the chain yet"
     contract = trouble = False
@@ -81,6 +96,10 @@ def main():
     fields = [(h, p) for h, p in readable if p]
     print(f"Has something in the ownership field: {len(fields):,}")
 
+    uses = Counter(p for _, ps in fields for p in set(ps))
+    by_apex = {}
+    for h in hosts:
+        by_apex.setdefault(".".join(h.split(".")[-(psl.public_suffix(h)[0].count(".") + 2):]), []).append(h)
     status, signed, no_record, why_other = Counter(), [], 0, Counter()
     for host, proofs in fields:
         try:
@@ -94,9 +113,12 @@ def main():
             kind = "other, and no wallet on the board to compare"
         status[kind] += 1
         if kind == "other":
-            why_other[explain(host, proofs, wallets)] += 1
+            apex = ".".join(host.split(".")[-(psl.public_suffix(host)[0].count(".") + 2):])
+            same = [h for h, ps in fields if h != host and set(ps) & set(proofs)]
+            why_other[explain(host, proofs, wallets, (by_apex[apex] + same)[:60], max(uses[p] for p in proofs))] += 1
         if kind == "signed":
             signed.append((host, found, rec))
+    print("  different signatures among them:", len({p for _, ps in fields for p in ps if sitesig.looks_signed(p)}))
     print("  results:", dict(status.most_common()), f"; no board record: {no_record}")
 
     wallets = {a.lower() if a.startswith("0x") else a for _, f, _ in signed for a, _ in f}
