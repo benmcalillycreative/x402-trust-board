@@ -113,7 +113,7 @@ const NETWORKS = new Map(Object.entries({
 
 /**
  * A quote's network as a CAIP-2 id, or null when it has none. A 402 can write the same network several ways ("base",
- * "EIP155:8453", Solana's whole genesis hash), and some payers accept them all. Compared as written, a swapped wallet
+ * "EIP155:8453", "eip155:08453", Solana's whole genesis hash), and some payers accept them all. Compared as written, a swapped wallet
  * quoted on "base" isn't on the network a c= proof names, so it would read absent and get paid.
  */
 export function networkId(network) {
@@ -127,11 +127,23 @@ export function networkId(network) {
     const known = Object.values(SOLANA).find((s) => ref.startsWith(s.toLowerCase()));
     if (known) return `solana:${known}`;
   }
-  return space === "eip155" ? low : `${space}:${n.slice(i + 1)}`;
+  // Payers read an EVM chain as a number, so "eip155:08453" is paid on 8453.
+  if (space === "eip155") return `eip155:${/^[0-9]+$/.test(ref) ? ref.replace(/^0+(?=[0-9])/, "") : ref}`;
+  return `${space}:${n.slice(i + 1)}`;
 }
 
-/** Does a proof count for a quote on this network? A network-scoped proof counts only on its own network (spec 3.1). */
-export const appliesTo = (proof, network) => !proof.network || networkId(proof.network) === networkId(network);
+/** An EVM chain whose number isn't plain digits. Some payers still find a chain in it ("eip155:8453abc" as 8453). */
+const unreadableChain = (id) => /^eip155:(?![0-9]+$)/.test(id || "");
+
+/**
+ * Does a proof count for a quote on this network? A network-scoped proof counts only on its own network (spec 3.1).
+ * When the quote's EVM chain can't be read, it can't be ruled out either, so the seller's EVM proofs all count.
+ */
+export const appliesTo = (proof, network) => {
+  if (!proof.network) return true;
+  const own = networkId(proof.network), quoted = networkId(network);
+  return own === quoted || (unreadableChain(quoted) && own.startsWith("eip155:"));
+};
 
 /** The weakest DNSSEC state across answers (spec 6.2): validated only when every answer was. */
 export function combineDnssec(states) {

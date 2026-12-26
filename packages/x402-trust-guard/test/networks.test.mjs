@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { x402Client } from "@x402/core/client";
-import { ProofCache, decide, networkId } from "../proofs.js";
+import { ProofCache, appliesTo, decide, networkId } from "../proofs.js";
 import { payToCheck } from "../verdict.js";
 import { trustGuardHook, withTrustGuard } from "../index.js";
 import { manifestRequest } from "../manifest.js";
@@ -12,7 +12,11 @@ import { manifestRequest } from "../manifest.js";
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20);
 const SOL = "7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDpvcMwJeK", MAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const USDC = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-const BASE_NAMES = ["eip155:8453", "EIP155:8453", "Eip155:8453", "base", "Base", " base "];
+const BASE_NAMES = ["eip155:8453", "EIP155:8453", "Eip155:8453", "base", "Base", " base ",
+  "eip155:08453", "eip155:0008453", "EIP155:08453"];
+// Not plain digits, but some payers would still pay these on 8453.
+const UNREADABLE = ["eip155:8453abc", "eip155: 8453", "eip155:+8453", "eip155:8453.0", "eip155:0x2105", "eip155:8453:1",
+  "eip155:8_453", "eip155:8.453e3", "eip155:\uff18\uff14\uff15\uff13", "eip155:"];
 const SOL_NAMES = [MAIN, MAIN.toLowerCase(), "SOLANA:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana", "Solana", "solana-mainnet",
   "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"];
 
@@ -27,6 +31,8 @@ test("networkId", () => {
   for (const n of BASE_NAMES) assert.equal(networkId(n), "eip155:8453", n);
   for (const n of SOL_NAMES) assert.equal(networkId(n), MAIN, n);
   assert.equal(networkId("base-sepolia"), "eip155:84532");
+  assert.equal(networkId("eip155:0"), "eip155:0");
+  assert.equal(networkId("eip155:00"), "eip155:0");
   assert.equal(networkId("algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"), "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k");
   assert.equal(networkId("xrpl:0"), "xrpl:0");
   assert.equal(networkId("somechain"), "somechain");
@@ -38,7 +44,7 @@ for (const [kind, rec] of [["any EVM chain", `v=x402payto1; a=${A}`], ["Base onl
   test(`a proof for ${kind} holds however Base is written`, async () => {
     const cache = new ProofCache({ fetch: net(rec) });
     const board = { payout: { proofs: [{ address: A, level: "dns", family: "eip155", ...(kind === "Base only" ? { network: "eip155:8453" } : {}) }] } };
-    for (const network of BASE_NAMES) {
+    for (const network of [...BASE_NAMES, ...UNREADABLE]) {
       assert.equal((await cache.check("shop.example", A, { network })).outcome, "verified", network);
       assert.equal((await cache.check("shop.example", B, { network })).outcome, "mismatch", network);
       assert.equal((await decide({ host: "shop.example", dns: [rec], payTo: B, network })).outcome, "mismatch", network);
@@ -50,7 +56,7 @@ for (const [kind, rec] of [["any EVM chain", `v=x402payto1; a=${A}`], ["Base onl
 
 test("a proof for another chain still doesn't count", async () => {
   const cache = new ProofCache({ fetch: net(`v=x402payto1; c=eip155:8453; a=${A}`) });
-  for (const network of ["base-sepolia", "eip155:1", "polygon", null]) {
+  for (const network of ["base-sepolia", "eip155:1", "eip155:01", "eip155:84530", "polygon", null]) {
     assert.equal((await cache.check("shop.example", B, { network })).outcome, "absent", String(network));
   }
 });
@@ -88,11 +94,11 @@ test("free mode doesn't reuse one chain's answer on another", async () => {
 });
 
 test("through the real x402 client, version 1 and 2", async () => {
-  for (const [version, network] of [[1, "base"], [2, "eip155:8453"]]) for (const payTo of [A, B]) {
+  for (const [version, network] of [[1, "base"], [2, "eip155:8453"], [2, "eip155:08453"]]) for (const payTo of [A, B]) {
     let paid = false;
     const scheme = { scheme: "exact", createPaymentPayload: async (v) => { paid = true; return { x402Version: v, payload: {} }; } };
     const client = new x402Client();
-    if (version === 1) client.registerV1(network, scheme); else client.register(network, scheme);
+    if (version === 1) client.registerV1(network, scheme); else client.register("eip155:*", scheme);
     client.setSpendControls(false);
     withTrustGuard(client, { mode: "free", fetch: net(`v=x402payto1; c=eip155:8453; a=${A}`) });
     const err = await client.createPaymentPayload({ x402Version: version, resource: { url: "https://shop.example/x" }, accepts: [{
@@ -104,9 +110,11 @@ test("through the real x402 client, version 1 and 2", async () => {
 });
 
 test("the board's Python copy has the same list and the same answers", () => {
-  const names = [...BASE_NAMES, ...SOL_NAMES, "base-sepolia", "sepolia", "polygon-amoy", "avalanche-fuji", "arbitrum", "optimism", "ethereum",
+  const names = [...BASE_NAMES, ...UNREADABLE, ...SOL_NAMES, "eip155:0", "eip155:00", "base-sepolia", "sepolia", "polygon-amoy", "avalanche-fuji", "arbitrum", "optimism", "ethereum",
     "solana-devnet", "solana-testnet", "xrpl:0", "somechain", "", "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k", "TEMPO:4217", "a:b:c"];
-  const out = execFileSync("python3", ["-c", "import json,sys\nfrom x402trust.payout import network_id\nprint(json.dumps([network_id(n) for n in json.load(sys.stdin)]))"],
-    { cwd: new URL("../../..", import.meta.url), input: JSON.stringify(names) });
-  assert.deepEqual(JSON.parse(out), names.map((n) => networkId(n)));
+  const scopes = ["eip155:8453", "eip155:08453", "eip155:1", MAIN];
+  const out = execFileSync("python3", ["-c", "import json,sys\nfrom x402trust.payout import applies, network_id\nnames, scopes = json.load(sys.stdin)\n"
+    + "print(json.dumps([[network_id(n), [applies({s}, n) for s in scopes]] for n in names]))"],
+    { cwd: new URL("../../..", import.meta.url), input: JSON.stringify([names, scopes]) });
+  assert.deepEqual(JSON.parse(out), names.map((n) => [networkId(n), scopes.map((s) => appliesTo({ network: s }, n))]));
 });

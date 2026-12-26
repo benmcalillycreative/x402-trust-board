@@ -179,13 +179,22 @@ def network_id(network):
         for known in _SOLANA.values():
             if ref.startswith(known.lower()):
                 return "solana:" + known
-    return low if space == "eip155" else space + ":" + n.split(":", 1)[1]
+    if space == "eip155":  # payers read an EVM chain as a number, so "eip155:08453" is paid on 8453
+        return "eip155:" + ((ref.lstrip("0") or "0") if re.fullmatch("[0-9]+", ref) else ref)
+    return space + ":" + n.split(":", 1)[1]
 
 
 def applies(scope, network):
     """Does a proof count for a quote on this network? scope is the set of networks it's scoped to (spec 3.1 c=),
-    or None for an unscoped proof, which counts across its family."""
-    return scope is None or network_id(network) in {network_id(s) for s in scope}
+    or None for an unscoped proof, which counts across its family. When the quote's EVM chain isn't plain digits,
+    some payers still find a chain in it, so it can't be ruled out: every EVM proof counts. Same as proofs.js."""
+    if scope is None:
+        return True
+    quoted, own = network_id(network), {network_id(s) for s in scope}
+    unreadable = bool(re.match(r"eip155:(?![0-9]+\Z)", quoted or ""))
+    return quoted in own or (unreadable and any(s and s.startswith("eip155:") for s in own))
+
+
 MAX_FORWARDED = 256
 
 
