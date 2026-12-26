@@ -8,6 +8,7 @@
 // params._meta and in the MCP-Protocol-Version header, plus Mcp-Method / Mcp-Name headers that must match the
 // body. server/discover answers what this server supports.
 import { parseTarget, verdict } from "./check.js";
+import { networkId } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
 import { parseListingInput } from "./listing.js";
 import { countFree } from "./stats.js";
@@ -137,7 +138,8 @@ async function callTool(env, args, ip, loadSeller, partner, session, modern) {
       `Free limit reached (${FREE_PER_DAY} checks a day). Unlimited checks: GET /v1/check?url=... paid per call with x402.` }] };
   }
   const seller = await loadSeller(env, target.host);
-  const network = typeof args?.network === "string" && /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(args.network) ? args.network : null;
+  const named = typeof args?.network === "string" ? networkId(args.network) : null;
+  const network = named && /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(named) ? named : null;
   const out = await withPayeeName(env, verdict(target, seller, args?.payTo, env.BOARD_URL, Date.now(), network), seller, target, args?.payTo);
   await countDemand(env, target.host, !!seller, out.verdict).catch(() => {});
   const line = `${out.verdict.toUpperCase()}: ${out.reasons.join(" ")}`;

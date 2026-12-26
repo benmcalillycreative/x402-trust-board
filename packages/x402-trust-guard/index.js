@@ -19,7 +19,7 @@
 // With `manifests: true` it also reads the seller's signed payout manifest (x402-foundation/x402#4564),
 // which adds a sequence floor so an old, retired address can't be restored. See manifest.js.
 import { parseTarget, verdict, RED } from "./verdict.js";
-import { ProofCache, reconcile, walletKey } from "./proofs.js";
+import { ProofCache, networkId, reconcile, walletKey } from "./proofs.js";
 import { GUARD_API } from "./limits.js";
 import { ManifestCache, manifestRequest } from "./manifest.js";
 import { checkedMismatch, answerSha256 } from "./receipt.js";
@@ -211,7 +211,7 @@ export function trustGuardHook(opts = {}) {
     const target = parseTarget(url);
     if (!target) return null;
     // Paid answers carry a receipt for one quote, so a different amount, network or asset is a new check.
-    const q = o.mode === "free" ? "" : Object.values(quoteOf(req)).join("|");
+    const q = o.mode === "free" ? networkId(req?.network) || "" : Object.values(quoteOf(req)).join("|");
     const key = `${target.noQuery}|${walletKey(payTo)}|${q}`;
     const hit = cache.get(key);
     if (hit && hit.until > Date.now()) return hit.result;
@@ -411,7 +411,7 @@ const USDC = new Set([
   "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp|EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
 ]);
 function usdOf(req) {
-  const net = String(req?.network || "");
+  const net = networkId(req?.network) || "";
   const asset = net.startsWith("eip155:") ? String(req?.asset || "").toLowerCase() : String(req?.asset || "");
   if (!USDC.has(`${net}|${asset}`) || !/^[0-9]{1,30}$/.test(String(req?.amount ?? ""))) return null;
   return Number(req.amount) / 1e6;
@@ -422,7 +422,8 @@ const fmtUsd = (n) => (n < 0.01 ? n.toFixed(6).replace(/0+$/, "") : n.toFixed(2)
 function quoteOf(req) {
   const out = {};
   if (req?.amount != null && /^[0-9]{1,78}$/.test(String(req.amount))) out.amount = String(req.amount);
-  if (req?.network && /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(req.network)) out.network = req.network;
+  const network = networkId(req?.network);
+  if (network && /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(network)) out.network = network;
   if (req?.asset && /^[-_.:a-zA-Z0-9]{1,128}$/.test(req.asset)) out.asset = req.asset;
   return out;
 }

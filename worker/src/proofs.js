@@ -101,8 +101,37 @@ const TAGGED = /^[-.%a-zA-Z0-9]{1,128}$/;            // CAIP-10 account address,
 const NAMESPACE = /^[-a-z0-9]{3,8}$/;                // CAIP-2 namespace
 const CAIP2 = /^([-a-z0-9]{3,8}):([-_a-zA-Z0-9]{1,32})$/; // CAIP-2 chain ID, for c= and a file entry's network
 
+const SOLANA = { mainnet: "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", devnet: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+  testnet: "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z" };
+// Names some 402s use for a network (x402 v1 does), by CAIP-2 id. Same list as the board's payout.py.
+const NETWORKS = new Map(Object.entries({
+  base: "eip155:8453", "base-sepolia": "eip155:84532", ethereum: "eip155:1", sepolia: "eip155:11155111",
+  polygon: "eip155:137", "polygon-amoy": "eip155:80002", avalanche: "eip155:43114", "avalanche-fuji": "eip155:43113",
+  arbitrum: "eip155:42161", optimism: "eip155:10", solana: `solana:${SOLANA.mainnet}`, "solana-mainnet": `solana:${SOLANA.mainnet}`,
+  "solana-devnet": `solana:${SOLANA.devnet}`, "solana-testnet": `solana:${SOLANA.testnet}`,
+}));
+
+/**
+ * A quote's network as a CAIP-2 id, or null when it has none. A 402 can write the same network several ways ("base",
+ * "EIP155:8453", Solana's whole genesis hash), and some payers accept them all. Compared as written, a swapped wallet
+ * quoted on "base" isn't on the network a c= proof names, so it would read absent and get paid.
+ */
+export function networkId(network) {
+  const n = String(network || "").trim();
+  const low = n.toLowerCase();
+  if (NETWORKS.has(low)) return NETWORKS.get(low);
+  const i = low.indexOf(":");
+  if (i < 0) return n || null;
+  const [space, ref] = [low.slice(0, i), low.slice(i + 1)];
+  if (space === "solana") {
+    const known = Object.values(SOLANA).find((s) => ref.startsWith(s.toLowerCase()));
+    if (known) return `solana:${known}`;
+  }
+  return space === "eip155" ? low : `${space}:${n.slice(i + 1)}`;
+}
+
 /** Does a proof count for a quote on this network? A network-scoped proof counts only on its own network (spec 3.1). */
-export const appliesTo = (proof, network) => !proof.network || proof.network === (network || null);
+export const appliesTo = (proof, network) => !proof.network || networkId(proof.network) === networkId(network);
 
 /** The weakest DNSSEC state across answers (spec 6.2): validated only when every answer was. */
 export function combineDnssec(states) {
@@ -121,7 +150,7 @@ export function familyOf(address, tag) {
   return EVM.test(String(address || "")) ? "eip155" : null;
 }
 export function quoteFamily(payTo, network) {
-  const n = String(network || "");
+  const n = networkId(network) || "";
   return n.includes(":") ? n.slice(0, n.indexOf(":")) : familyOf(payTo, null);
 }
 

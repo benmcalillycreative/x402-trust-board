@@ -77,7 +77,7 @@ const SABOTAGE = {
 };
 
 // Network scope (3.1 c=, 6.2): a scoped proof counts everywhere, as if c= weren't there.
-SABOTAGE["no-network-scope"] = [["export const appliesTo = (proof, network) => !proof.network || proof.network === (network || null);",
+SABOTAGE["no-network-scope"] = [["export const appliesTo = (proof, network) => !proof.network || networkId(proof.network) === networkId(network);",
   "export const appliesTo = () => true;"],
   ["scoped-other-network", "scoped-quote-without-network", "scoped-swapped-other-network", "file-network-scoped-other"]];
 // The signed message leaves out the Network line (spec 4).

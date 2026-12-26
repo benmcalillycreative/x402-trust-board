@@ -19,7 +19,7 @@ import { openapi, wellKnown } from "./openapi.js";
 import { ICON_PNG_BASE64 } from "./icon.js";
 import { registerPlan, planRoute, planOpen, decodeSettlement } from "./plan.js";
 import { countPaid, countFree, stats } from "./stats.js";
-import { ProofCache, reconcile } from "./proofs.js";
+import { ProofCache, networkId, reconcile } from "./proofs.js";
 import { withPayeeName } from "./payee.js";
 import { payerOf, publicKeys, signReceipt } from "./receipt.js";
 import { countDemand, demand } from "./demand.js";
@@ -350,11 +350,12 @@ app.use("/v1/check", async (c, next) => {
     return c.json({ error: "payTo should be an 0x…, Solana or XRPL (r…) address, or a Lightning node key (66 hex characters)" }, 400);
   }
   // The quote being paid, optional: named in the receipt so it can't vouch for a different payment.
-  const amount = c.req.query("amount"), network = c.req.query("network"), asset = c.req.query("asset");
+  const amount = c.req.query("amount"), network = networkId(c.req.query("network")), asset = c.req.query("asset");
   if (amount && !/^[0-9]{1,78}$/.test(amount)) return c.json({ error: "amount should be the 402's amount in base units, digits only" }, 400);
   if (network && !/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/.test(network)) return c.json({ error: "network should be a CAIP-2 id, like eip155:8453" }, 400);
   if (asset && !/^[-_.:a-zA-Z0-9]{1,128}$/.test(asset)) return c.json({ error: "asset should be the 402's asset (a token address or id)" }, 400);
   c.set("target", target);
+  c.set("network", network);
   return next();
 });
 
@@ -387,11 +388,11 @@ app.get("/v1/check", async (c) => {
     return c.json({ error: "Couldn't read the board just now; you weren't charged. Try again shortly." }, 503);
   }
   const payTo = c.req.query("payTo");
-  let result = verdict(target, seller, payTo, c.env.BOARD_URL, Date.now(), c.req.query("network") || null);
+  let result = verdict(target, seller, payTo, c.env.BOARD_URL, Date.now(), c.get("network"));
   // The board reads payout proofs about daily. When its data says the address contradicts the seller's
   // proof, or holds it as new, look at DNS live before answering (proofs.js reconcile decides).
   if (seller && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
-    const live = await proofCache(c.env).check(target.host, payTo, { fresh: true, network: c.req.query("network") || null });
+    const live = await proofCache(c.env).check(target.host, payTo, { fresh: true, network: c.get("network") });
     result = reconcile(result, live);
   }
   // An endpoint that declares an ENS payee-name: check that binding too (payee.js).
@@ -400,7 +401,7 @@ app.get("/v1/check", async (c) => {
   // Paid answers carry a signed receipt (receipt.js). A signing problem never costs the caller the answer.
   const receipt = await signReceipt(c.env, {
     result, url: target.url, payTo,
-    quote: { amount: c.req.query("amount") || null, network: c.req.query("network") || null, asset: c.req.query("asset") || null },
+    quote: { amount: c.req.query("amount") || null, network: c.get("network") || null, asset: c.req.query("asset") || null },
     payer: c.get("partner") ? `partner:${c.get("partner")}` : payerOf(c.req.header("PAYMENT-SIGNATURE") || c.req.header("X-PAYMENT")),
   }).catch(() => null);
   return c.json(receipt ? { ...result, receipt } : result);

@@ -154,10 +154,38 @@ def SIGNATURE_RPCS():
     return {k: v for k, v in (("eip155:8453", config.BASE_RPC_URL), ("eip155:4217", config.TEMPO_RPC_URL)) if v}
 
 
+_SOLANA = {"mainnet": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "devnet": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
+           "testnet": "4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z"}
+# Names some 402s use for a network (x402 v1 does), by CAIP-2 id. Same list as proofs.js (a test compares them).
+NETWORKS = {
+    "base": "eip155:8453", "base-sepolia": "eip155:84532", "ethereum": "eip155:1", "sepolia": "eip155:11155111",
+    "polygon": "eip155:137", "polygon-amoy": "eip155:80002", "avalanche": "eip155:43114", "avalanche-fuji": "eip155:43113",
+    "arbitrum": "eip155:42161", "optimism": "eip155:10", "solana": "solana:" + _SOLANA["mainnet"],
+    **{"solana-" + k: "solana:" + v for k, v in _SOLANA.items()},
+}
+
+
+def network_id(network):
+    """A quote's network as a CAIP-2 id, or None. The same as networkId() in proofs.js: a 402 can write one network
+    several ways, and compared as written a swapped wallet could look like it's on a network the proof doesn't cover."""
+    n = str(network or "").strip()
+    low = n.lower()
+    if low in NETWORKS:
+        return NETWORKS[low]
+    space, colon, ref = low.partition(":")
+    if not colon:
+        return n or None
+    if space == "solana":
+        for known in _SOLANA.values():
+            if ref.startswith(known.lower()):
+                return "solana:" + known
+    return low if space == "eip155" else space + ":" + n.split(":", 1)[1]
+
+
 def applies(scope, network):
     """Does a proof count for a quote on this network? scope is the set of networks it's scoped to (spec 3.1 c=),
     or None for an unscoped proof, which counts across its family."""
-    return scope is None or (network or None) in scope
+    return scope is None or network_id(network) in {network_id(s) for s in scope}
 MAX_FORWARDED = 256
 
 
@@ -170,7 +198,7 @@ def family_of(address, tag=None):
 
 def quote_family(pay_to, network=None):
     """A quote's family: its CAIP-2 network's namespace, else the same inference from the address."""
-    n = str(network or "")
+    n = network_id(network) or ""
     return n.split(":", 1)[0] if ":" in n else family_of(pay_to)
 
 

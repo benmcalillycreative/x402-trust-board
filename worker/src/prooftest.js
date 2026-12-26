@@ -2,7 +2,7 @@
 // and says in plain words whether it works and what to fix. Same decision as every client (proofs.js decide),
 // read fresh: no cache, so a record published a minute ago shows up.
 
-import { DOH, dnsNames, joinTxt, decide, combineDnssec } from "./proofs.js";
+import { DOH, dnsNames, joinTxt, decide, combineDnssec, networkId } from "./proofs.js";
 
 const DOMAIN = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const ADDRESS = /^(0x[0-9a-fA-F]{40}|[-.%a-zA-Z0-9]{20,128})$/;
@@ -79,7 +79,8 @@ export async function proofTest({ domain, address, network = null, verify = null
   const addr = String(address || "").trim();
   if (!DOMAIN.test(host) || host.length > 253 || /^[0-9.]+$/.test(host)) return { error: "Enter a domain like api.example.com." };
   if (!ADDRESS.test(addr)) return { error: "Enter the address your 402 asks to be paid at." };
-  const net = network && NETWORK.test(network) ? network : null;
+  const named = networkId(network);
+  const net = named && NETWORK.test(named) ? named : null;
   const names = dnsNames(host);
   const [{ texts, error: dnsError, dnssec }, { file, status: fileStatus }] = await Promise.all([readDns(f, doh, names), readFile(f, host)]);
   const r = await decide({ host, dns: texts, file, payTo: addr, network: net, verify, dnssec: names.length ? dnssec : null });

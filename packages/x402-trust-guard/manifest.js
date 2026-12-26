@@ -11,7 +11,7 @@
 // test/fixtures/manifest-vectors.json pin the behavior.
 
 import { canonical } from "./receipt.js";
-import { walletKey } from "./proofs.js";
+import { networkId, walletKey } from "./proofs.js";
 
 export const MANIFEST_PATH = "/.well-known/x402-payto-manifest.json";
 export const MAX_MANIFEST_BYTES = 65536;
@@ -467,11 +467,9 @@ async function verifySteps({ request, manifestText, txt, client = {}, payoutProo
 
 // ---------------------------------------------------------------- from an x402 payment request
 
-const NETWORK_ALIASES = { base: "eip155:8453", "base-sepolia": "eip155:84532" };
-
 /** An x402 requirement (v1 or v2) -> the request fields the manifest check compares. */
 export function manifestRequest(resource, req) {
-  const network = NETWORK_ALIASES[req?.network] || req?.network || "";
+  const network = networkId(req?.network) || "";
   let asset = req?.asset;
   // x402 quotes an EVM token by its contract address; the manifest names assets in CAIP-19.
   if (asset && network.startsWith("eip155:") && /^0x[0-9a-fA-F]{40}$/.test(asset)) asset = `${network}/erc20:${asset}`;

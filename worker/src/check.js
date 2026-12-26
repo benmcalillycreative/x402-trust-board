@@ -1,5 +1,7 @@
 // The verdict logic, kept free of Workers APIs so it can be tested with plain Node.
 
+import { appliesTo, quoteFamily } from "./proofs.js";
+
 export const RED = "red";
 export const STALE_HOURS = 24; // the board refreshes every 6 hours; a day without one means something is wrong
 
@@ -48,12 +50,8 @@ const EVM = /^0x[0-9a-fA-F]{40}$/;
 // mismatch there overrides whatever this says (reconcile, in proofs.js).
 const norm = (a) => String(a || "").trim().toLowerCase();
 // Chain family (payout-proof spec 6.2): a proof's tag, else eip155 for a 0x address, else unknown (null).
-// The quote's family is its CAIP-2 network's namespace, else the same inference from the address.
+// The quote's family is quoteFamily's, in proofs.js.
 const proofFamily = (p) => p.family || (EVM.test(String(p.address || "")) ? "eip155" : null);
-const quoteFamily = (payTo, network) => {
-  const n = String(network || "");
-  return n.includes(":") ? n.slice(0, n.indexOf(":")) : EVM.test(String(payTo || "")) ? "eip155" : null;
-};
 
 /**
  * Is the address the agent is about to pay one the seller has proven is theirs? `history` is "monitor": the
@@ -66,7 +64,7 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
   const deciding = all.some((p) => String(p.level || "").startsWith("dns"))
     ? all.filter((p) => String(p.level || "").startsWith("dns")) : all;
   // A proof scoped to one network (spec 3.1 c=) is as if not published for a quote on any other network.
-  const proofs = deciding.filter((p) => !p.network || p.network === (network || null));
+  const proofs = deciding.filter((p) => appliesTo(p, network));
   const proof = proofs.find((p) => norm(p.address) === norm(payTo));
   // Listed in the seller's proof but still inside the hold (section 7): bound to the domain, not contradicted.
   // The hold, not a mismatch, is what stops the payment (spec 6.2).
