@@ -225,7 +225,9 @@ def test_strands(kind):
     assert sorted(PAID) == sorted([GOOD, EVIL])
     strands_run(list(SITES), True, getattr(ex, kind))  # the hijacked one in the middle of the same turn
     assert "https://hijacked.shop.example/data" not in PAID and GOOD in PAID
-    assert len(Signer.signed) == len(PAID)
+    # Nothing was signed for the hijacked one. AgentCore stops the turn there, so a call beside it may be signed and
+    # never sent: how many arrive depends on timing.
+    assert len(PAID) <= len(Signer.signed) <= 2
 
 
 def test_strands_reports_the_reason():

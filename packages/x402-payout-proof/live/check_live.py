@@ -17,7 +17,7 @@ HOME = "https://api.settlewatch.com/v1/check"
 with urllib.request.urlopen(urllib.request.Request(LIST, headers={"User-Agent": AGENT}), timeout=30) as r:
     listed = json.load(r)
 checker = ProofChecker(timeout=10)
-tally, odd = {}, []
+tally, odd, tied = {}, [], set()
 
 
 def count(name):
@@ -35,7 +35,10 @@ for host in listed["hosts"]:
         count(f"{source} listed wallet: {got['outcome']}")
         if got["outcome"] != "verified":
             odd.append((host["host"], source, "listed", got["outcome"], got.get("error", "")))
-        elif source == "dns" and (p.get("signature") == "wallet") != (got["level"] == "dns_signed"):
+        if got["outcome"] == "verified" and checker.check(f"https://{host['host']}/", p["address"], "eip155:999999")["outcome"] == "absent":
+            count(f"{source} listed wallet tied to one chain")
+            tied.add((host["host"], source))
+        if source == "dns" and got["outcome"] == "verified" and (p.get("signature") == "wallet") != (got["level"] == "dns_signed"):
             odd.append((host["host"], source, "signature", got["level"], p.get("signature")))
     got = checker.check(f"https://{host['host']}/", STRANGER, "eip155:8453")
     count(f"{source} stranger's wallet: {got['outcome']}")
@@ -47,6 +50,9 @@ for name in sorted(tally):
     print(f"  {tally[name]:3}  {name}")
 for row in odd:
     print("  look at:", *row)
+
+for host, source in sorted(tied):
+    print("  tied to one chain:", host, source)
 
 failed = []
 if not tally.get("dns listed wallet: verified") or not tally.get("dns stranger's wallet: mismatch"):
