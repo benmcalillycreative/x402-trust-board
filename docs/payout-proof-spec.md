@@ -556,9 +556,11 @@ Independent checkers, built from this spec by other teams. Results against the s
 - [x402warehouse](https://x402warehouse.com/methodology): 41 of 41 on version 1.3.0.
 - minia2a (`minia2a.uk`): 41 of 41 on version 1.3.0.
 - naxytra, in its `x402.preflight` service: all 36 cases of version 1.2.0.
-- [x402 Verify](https://verify.micropay.kr): 31 of 41 on version 1.3.0. Five of the other cases differ on purpose, because it
-  counts only records with a valid wallet signature and reports the rest as not declared. The other five need forwarded
-  lists, which it doesn't read yet.
+- [x402 Verify](https://verify.micropay.kr): 36 of 41 on version 1.3.0. The other five differ on purpose. In three, the address
+  matches a record without a valid wallet signature, so it reports unsigned instead of verified. In one, an untagged
+  Solana record is compared only with Solana quotes. In one, a different address is asked for on a network the proof
+  doesn't cover, so it says not to pay. If an unsigned record lists a different address, it reports a mismatch. It reads
+  forwarded lists.
 - Andrii Barabash's checker, which runs inside a paying agent: 23 of the 25 DNS-only cases on version 1.3.0. DNS only, no
   signature check. In a live test with small payments on Base Sepolia it paid while the record listed the seller, refused
   before signing once the record named another address, and paid again, noted as not published, after the record was
