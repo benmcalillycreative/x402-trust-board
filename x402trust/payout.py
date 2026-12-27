@@ -687,12 +687,19 @@ def _migrate(conn):
         conn.commit()
 
 
+# Weakest source first, so the proof that decides is read last. A site's own manifest often names the same address
+# with no network on it, and must not widen what the payout file or DNS record says.
+# A proof with a broken signature proves nothing, so it says nothing about the network either.
+_BY_STRENGTH = """FROM payout_proofs WHERE signer != 'invalid'
+                  ORDER BY CASE source WHEN 'dns' THEN 2 WHEN 'site' THEN 1 ELSE 0 END"""
+
+
 def families(conn):
     """{host: {address: family or None}} for stored proofs (None: an untagged non-EVM proof, which counts for
     every quote, as before n=)."""
     _migrate(conn)
     out = {}
-    for host, address, family in conn.execute("SELECT host, address, family FROM payout_proofs"):
+    for host, address, family in conn.execute(f"SELECT host, address, family {_BY_STRENGTH}"):
         out.setdefault(host, {})[address] = family or family_of(address)
     return out
 
@@ -702,8 +709,7 @@ def scopes(conn):
     family-wide. DNS decides when it exists, so a DNS row's scope wins over a file row's."""
     _migrate(conn)
     out, dns = {}, set()
-    for host, source, address, network in conn.execute(
-            "SELECT host, source, address, network FROM payout_proofs ORDER BY source = 'dns'"):
+    for host, source, address, network in conn.execute(f"SELECT host, source, address, network {_BY_STRENGTH}"):
         if source == "dns":
             dns.add((host, address))
         elif (host, address) in dns:

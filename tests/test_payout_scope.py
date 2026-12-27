@@ -37,6 +37,26 @@ class Scope(unittest.TestCase):
         payout.save(self.conn, HOST, [self.proof("eip155:8453"), self.proof(None)], "")
         self.assertEqual(payout.scopes(self.conn), {HOST: {}})
 
+    def test_the_sites_own_manifest_never_widens_a_scoped_proof(self):
+        """A manifest names the same wallets with no network; the file's or DNS record's network and family stay."""
+        sol, sol_net = "6jfVmyYmG3fcdXSCtAgaUcpRnq4mpNMYByghRWhFknTX", "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+        evm = "0x" + "ab" * 20
+
+        def row(source, address, signer="", family=None, network=None):
+            return {"source": source, "domain": "a.com", "address": payout.norm_addr(address), "issued": None,
+                    "signer": signer, "detail": "", "family": family, "network": network, "dnssec": None}
+        for source in ("site", "dns"):
+            strong = [row(source, evm, "wallet", "eip155", "eip155:8453"), row(source, sol, "", "solana", sol_net)]
+            weak = [row("manifest", evm, "", "eip155"), row("manifest", sol)]
+            for rows in (strong + weak, weak + strong):
+                with tempfile.TemporaryDirectory() as d:
+                    conn = db.connect(Path(d) / "t.db")
+                    payout.save(conn, "a.com", rows, "")
+                    self.assertEqual(payout.scopes(conn)["a.com"],
+                                     {evm: {"eip155:8453"}, payout.norm_addr(sol): {sol_net}})
+                    self.assertEqual(payout.families(conn)["a.com"], {evm: "eip155", payout.norm_addr(sol): "solana"})
+                    conn.close()
+
     def test_scoring_counts_a_scoped_proof_only_on_its_network(self):
         c = Context.__new__(Context)
         c.wallet_domains, c.rotating_hosts = defaultdict(set), set()
