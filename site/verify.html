@@ -209,7 +209,7 @@ address counts as listed by the site, but not verified.</p>
 <pre>v=x402payto1; a=0x…; d=2026-11-04; s=0x…</pre>
 <p class="note">Covers the domain and all its subdomains. Not accepted on shared-hosting domains.</p>
 <h3>What it proves, and what it doesn't</h3>
-<p class="note">It proves the site (or domain) and the wallet are controlled by the same party, and it lets the board catch
+<p class="note">A signed proof shows that the site (or domain) lists the wallet and the wallet's holder agreed. An unsigned one shows only the first part. Either way, it lets the board catch
 any endpoint that asks to be paid somewhere else. It can't stop someone who has taken over both your web server and your
 wallet. If you use the file and your server is breached, an attacker could change the file too. That's why DNS counts as the
 stronger proof, and why the board still alerts on any change. Services that hand out a fresh deposit address for every

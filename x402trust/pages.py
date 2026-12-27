@@ -549,8 +549,8 @@ payout address.</li>
 <p>Grades (A–F) rank reliability and listing accuracy; they are not a safety verdict on their own.</p></div>
 <div class="card"><h2>What it can't tell you</h2><ul>
 <li><b>Whether you'll get what you pay for.</b> Checks never pay, so delivery after payment isn't tested.</li>
-<li><b>Whether a seller is honest or solvent.</b> A payout proof shows that whoever controls the domain also controls the
-wallet. Nothing more.</li>
+<li><b>Whether a seller is honest or solvent.</b> An unsigned payout proof shows that the domain or site
+lists the wallet. A signed one also shows that the wallet's holder agreed. Nothing more.</li>
 <li><b>Whether "Signed on its website" still holds after a break-in.</b> That label means the payout wallet signed for the
 site in its openapi.json. Someone who takes over the web server can replace the signature and the wallet together, so it
 isn't a payout proof and doesn't change a grade or a verdict.</li>
