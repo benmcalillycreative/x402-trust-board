@@ -42,7 +42,7 @@ add("evm-lookalike-address", "A look-alike of the proven address: same first 3 h
   { outcome: "mismatch", forwarded_list: "none" });
 add("algorand-quote-evm-only-proofs", "Only EVM proofs, and the quote is on Algorand: no proof in its family, so absent, not mismatch.",
   { host: S, quote: { payTo: ALGO_SELLER, network: ALGO_NET }, dns: [await record(SELLER, S)], file: null },
-  { outcome: "absent", forwarded_list: "none" });
+  { outcome: "absent", uncovered: "family", forwarded_list: "none" });
 add("algorand-tagged-proof", "A record tagged n=algorand proves the Algorand address (unsigned: non-EVM signatures aren't defined here).",
   { host: S, quote: { payTo: ALGO_SELLER, network: ALGO_NET },
     dns: [await record(SELLER, S), `v=x402payto1; a=${ALGO_SELLER}; n=algorand; d=${ISSUED}`], file: null },
@@ -57,7 +57,7 @@ add("legacy-untagged-solana-record", "An untagged non-EVM record from before n= 
   { outcome: "mismatch", forwarded_list: "none" });
 add("evm-quote-without-network", "No CAIP-2 network on the quote: a 0x address is eip155, and only a Solana-tagged proof exists.",
   { host: S, quote: { payTo: addr(THIEF), network: null }, dns: [`v=x402payto1; a=${SOL_SELLER}; n=solana; d=${ISSUED}`], file: null },
-  { outcome: "absent", forwarded_list: "none" });
+  { outcome: "absent", uncovered: "family", forwarded_list: "none" });
 add("solana-tagged-proof", "A tagged Solana record proves the Solana quote.",
   { host: S, quote: { payTo: SOL_SELLER, network: SOL_NET }, dns: [`v=x402payto1; a=${SOL_SELLER}; n=solana; d=${ISSUED}`], file: null },
   { outcome: "verified", level: "dns", forwarded_list: "none" });
@@ -92,16 +92,16 @@ add("scoped-own-network", "A proof scoped with c= to Base, signed over the messa
   { outcome: "verified", level: "dns_signed", forwarded_list: "none" });
 add("scoped-other-network", "The same Base-scoped proof, and the quote moves the seller's own address to another EVM chain: as if no proof were published there, so absent, not verified.",
   { host: S, quote: { payTo: addr(SELLER), network: OPT }, dns: [await scoped(SELLER, S, BASE)], file: null },
-  { outcome: "absent", forwarded_list: "none" });
+  { outcome: "absent", uncovered: "network", forwarded_list: "none" });
 add("scoped-quote-without-network", "A scoped proof can't apply to a quote that names no network.",
   { host: S, quote: { payTo: addr(SELLER), network: null }, dns: [await scoped(SELLER, S, BASE)], file: null },
-  { outcome: "absent", forwarded_list: "none" });
+  { outcome: "absent", uncovered: "network", forwarded_list: "none" });
 add("scoped-swapped-same-network", "On the proof's own network, an address it doesn't list is a mismatch.",
   { host: S, quote: { payTo: addr(THIEF), network: BASE }, dns: [await scoped(SELLER, S, BASE)], file: null },
   { outcome: "mismatch", forwarded_list: "none" });
 add("scoped-swapped-other-network", "On another network, the scoped proof doesn't count toward a mismatch either.",
   { host: S, quote: { payTo: addr(THIEF), network: OPT }, dns: [await scoped(SELLER, S, BASE)], file: null },
-  { outcome: "absent", forwarded_list: "none" });
+  { outcome: "absent", uncovered: "network", forwarded_list: "none" });
 add("scoped-beside-unscoped", "An unscoped proof still counts across the family, so a swapped address on another chain is a mismatch.",
   { host: S, quote: { payTo: addr(THIEF), network: OPT }, dns: [await scoped(SELLER, S, BASE), await record(RELAY, S)], file: null },
   { outcome: "mismatch", forwarded_list: "none" });
@@ -120,7 +120,7 @@ add("file-network-scoped-own", "A file entry's CAIP-2 network scopes it like c=,
   { outcome: "verified", level: "site_signed", forwarded_list: "none" });
 add("file-network-scoped-other", "The same file entry, quoted on another network: absent.",
   { host: S, quote: { payTo: addr(SELLER), network: OPT }, dns: [], file: await scopedFile(BASE) },
-  { outcome: "absent", forwarded_list: "none" });
+  { outcome: "absent", uncovered: "network", forwarded_list: "none" });
 add("file-namespace-disagrees-network", "An entry whose namespace disagrees with its network is malformed.",
   { host: S, quote: { payTo: addr(SELLER), network: BASE }, dns: [],
     file: { version: 1, domain: S, payTo: [{ address: addr(SELLER), namespace: "solana", network: BASE }] } },
@@ -181,11 +181,12 @@ add("forwarded-list-duplicate-address", "Duplicates are collapsed, not an error:
 
 const out = {
   name: "x402 payout proof vectors",
-  version: "1.3.0",
+  version: "1.4.0",
   spec: "docs/payout-proof-spec.md, sections 3.1 (n=, c=, repeated keys), 3.2 (forwarded, entry network), 4 and 4.4, and 6.2 (chain family, network scope, forwarded)",
   notes: "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host " +
     "([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; " +
-    "a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
+    "a verifier recovers the signer. expected.uncovered (since 1.4.0) goes with an absent outcome when the domain has proofs that " +
+    "don't count for the quote; a verifier that doesn't report it still passes on outcome, level and forwarded_list. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
   keys: [SELLER, RELAY, THIEF, PUB1, PUB2].map((a) => ({ name: a.name, private_key: a.private_key, address: addr(a) })),
   cases,
 };

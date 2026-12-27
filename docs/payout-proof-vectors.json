@@ -1,8 +1,8 @@
 {
   "name": "x402 payout proof vectors",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "spec": "docs/payout-proof-spec.md, sections 3.1 (n=, c=, repeated keys), 3.2 (forwarded, entry network), 4 and 4.4, and 6.2 (chain family, network scope, forwarded)",
-  "notes": "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host ([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; a verifier recovers the signer. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
+  "notes": "Stateless verifier (history: none), proofs given as found: dns lists the TXT record texts for the host ([] = a clean answer with no record), file is the parsed well-known file or null. Signatures are EIP-191 by EOAs; a verifier recovers the signer. expected.uncovered (since 1.4.0) goes with an absent outcome when the domain has proofs that don't count for the quote; a verifier that doesn't report it still passes on outcome, level and forwarded_list. The keys are test keys, seeds public on purpose: sha256('x402 payout-proof test key: <name>').",
   "keys": [
     {
       "name": "seller",
@@ -105,6 +105,7 @@
       },
       "expected": {
         "outcome": "absent",
+        "uncovered": "family",
         "forwarded_list": "none"
       }
     },
@@ -185,6 +186,7 @@
       },
       "expected": {
         "outcome": "absent",
+        "uncovered": "family",
         "forwarded_list": "none"
       }
     },
@@ -378,6 +380,7 @@
       },
       "expected": {
         "outcome": "absent",
+        "uncovered": "network",
         "forwarded_list": "none"
       }
     },
@@ -397,6 +400,7 @@
       },
       "expected": {
         "outcome": "absent",
+        "uncovered": "network",
         "forwarded_list": "none"
       }
     },
@@ -435,6 +439,7 @@
       },
       "expected": {
         "outcome": "absent",
+        "uncovered": "network",
         "forwarded_list": "none"
       }
     },
@@ -570,6 +575,7 @@
       },
       "expected": {
         "outcome": "absent",
+        "uncovered": "network",
         "forwarded_list": "none"
       }
     },

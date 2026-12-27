@@ -13,6 +13,11 @@ export interface PayoutCheck {
   issued?: string;
   /** The network a scoped proof covers (c=), when it has one. */
   network?: string;
+  /** With outcome "absent": the seller has proofs, but none for this payment. "network" means another network of this
+   * chain family (treat it as a warning: a hijacked server can switch networks), "family" another kind of chain. */
+  uncovered?: "network" | "family";
+  /** The same, in a sentence. */
+  reason?: string;
   /** The addresses the seller does prove, on a mismatch. */
   proven?: string[];
   /** Whether the DNS answers were DNSSEC-validated. Changes no outcome. */

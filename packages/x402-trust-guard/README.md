@@ -22,6 +22,9 @@ Before your client signs a payment, the guard reads the seller's own DNS record 
 
 - the endpoint switched to a different wallet, or asks to be paid at a burn address
 - the address isn't in the payout proof the seller published (a hijacked server can change where money goes; it can't change the seller's DNS)
+- the seller's proof covers one network, say Base, and the payment is on another one your wallet can also sign for, say
+  Polygon: that's how a hijacked server would get around the proof. `onUncovered: "allow"` turns this into `caution`. A
+  proof for a different kind of chain (an EVM proof, a Solana payment) only adds a note
 
 It also reads the seller's payout proof straight from DNS (`_x402-payto` TXT records), so an address swapped
 on a compromised server is caught even between the board's refreshes, without asking anyone. The lookup is
@@ -33,8 +36,9 @@ hold (`onNewPayout: "allow"` turns that into `caution`). Sellers who list a new 
 the hold never hit it. If DNS can't be reached, it never blocks
 on that alone. [Cache policy](https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md#61-caching).
 The result says what the DNS check found in the spec's terms: `dns_outcome` is `verified`, `mismatch`,
-`malformed`, `absent` or `unchecked`, with the proof's `dns_signature` (`valid`, `invalid`, `unverifiable`
-or `none`) and `dns_issued` date when it's verified. Only `mismatch` blocks.
+`malformed`, `absent` or `unchecked` (with `pay_to.uncovered` when the seller has a proof but not for this payment), with the proof's `dns_signature` (`valid`, `invalid`, `unverifiable`
+or `none`) and `dns_issued` date when it's verified. Of the outcomes, only `mismatch` blocks; the
+hold and an uncovered network, above, block separately.
 [Outcomes](https://github.com/benmcalillycreative/x402-trust-board/blob/main/docs/payout-proof-spec.md#62-outcomes).
 
 In paid mode, an endpoint whose 402 declares an ENS **payee-name** (the Identity working group's
@@ -100,6 +104,7 @@ withTrustGuard(client, {
   cacheSeconds: 86400,
   dnsProofs: true,       // read the seller's DNS payout proof live (cached by its TTL)
   onProofMismatch: "block", // "allow" only for sellers that quote a fresh address for every payment
+  onUncovered: "block",  // the seller's proof covers other networks of this chain family, not the one being paid on
   onNewPayout: "block",  // a new address inside the 72-hour hold (see "Wallet changes" below)
   newPayoutAllowUsd: 0,  // inside the hold, let payments up to this many dollars through
   onNewPayoutReview: undefined, // inside the hold, ask a person about anything bigger

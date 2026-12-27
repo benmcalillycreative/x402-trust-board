@@ -145,6 +145,22 @@ export const appliesTo = (proof, network) => {
   return own === quoted || (unreadableChain(quoted) && own.startsWith("eip155:"));
 };
 
+/**
+ * Why no proof counts for a quote although the domain publishes some (spec 6.2, reported beside `absent`):
+ *   "network"  a proof in the quote's chain family exists, for another network. A buyer's wallet can sign on every
+ *              network of its family, so a hijacked server can quote a network the proof leaves out
+ *   "family"   the only proofs are for other chain families: the seller never said anything about this one
+ *   null       the domain publishes no proof at all, or one that counts
+ */
+export function uncoveredBy(proofs, payTo, network) {
+  if (!proofs.length || proofs.some((p) => appliesTo(p, network) && sameFamily(p, payTo, network))) return null;
+  return proofs.some((p) => sameFamily(p, payTo, network)) ? "network" : "family";
+}
+function sameFamily(p, payTo, network) {
+  const fam = quoteFamily(payTo, network), own = familyOf(p.address, p.family);
+  return fam === null || own === null || own === fam;
+}
+
 /** The weakest DNSSEC state across answers (spec 6.2): validated only when every answer was. */
 export function combineDnssec(states) {
   if (!states.length) return "unknown";
@@ -294,7 +310,10 @@ export async function decide({ host, dns = [], file = null, payTo, network = nul
   if (forwarded.some((a) => sameAddress(a, payTo))) return { outcome: "forwarded", ...H };
   const fam = quoteFamily(payTo, network);
   const inFamily = own.filter((p) => appliesTo(p, network) && (fam === null || p.family === null || p.family === fam));
-  if (!inFamily.length) return { outcome: malformed && !own.length ? "malformed" : "absent", ...H };
+  if (!inFamily.length) {
+    const uncovered = uncoveredBy(own, payTo, network);
+    return { outcome: malformed && !own.length ? "malformed" : "absent", ...(uncovered ? { uncovered } : {}), ...H };
+  }
   return { outcome: "mismatch", ...H };
 }
 
@@ -393,7 +412,8 @@ export class ProofCache {
   /**
    * Is payTo in the seller's live DNS proofs? `outcome` uses the spec's names (section 6.2); `status` is the
    * older field, kept for compatibility.
-   *   outcome "absent"     status "none"      no DNS proof (absence proves nothing), or shared hosting
+   *   outcome "absent"     status "none"      no DNS proof (absence proves nothing), or shared hosting. With
+   *                                           `uncovered` ("network" | "family") when there are proofs, but for others
    *   outcome "malformed"  status "none"      an x402payto1 record exists but can't be used; decide as if absent
    *   outcome "verified"   status "match"     it's proven: { level, signature, issued }
    *   outcome "mismatch"   status "mismatch"  proofs exist and this address isn't in them: { proven, rechecked }
@@ -419,7 +439,11 @@ export class ProofCache {
       issued: p.issued, ...(p.network ? { network: p.network } : {}), ...H(e) });
     const fam = quoteFamily(payTo, network);
     const inFamily = (e) => applicable(e).some((p) => fam === null || p.family === null || p.family === fam);
-    const elsewhere = (e) => ({ status: "none", outcome: "absent", other_families: true, ...H(e) });
+    const elsewhere = (e) => {
+      const uncovered = uncoveredBy(e.list.map((p) => ({ ...p, address: p.key })), payTo, network);
+      return { status: "none", outcome: "absent", other_families: true, uncovered,
+        reason: uncoveredReason(uncovered, network, coveredNetworks(e.list)), ...H(e) };
+    };
     const key = norm(host);
     try {
       let entry = this.entries.get(key);
@@ -453,6 +477,19 @@ export class ProofCache {
   }
 }
 
+/** The networks scoped proofs name, for telling a person where the seller's proof does count. */
+export const coveredNetworks = (proofs) => [...new Set(proofs.map((p) => p.network).filter(Boolean))];
+
+/** What `uncovered` means for this payment, in a sentence. `covers` are the networks the seller's proofs name. */
+export function uncoveredReason(kind, network, covers = []) {
+  if (kind === "family") return "The seller has a payout proof, but not for this kind of chain, so it says nothing about this address.";
+  const where = covers.length ? covers.join(", ") : "another network";
+  return network
+    ? `The seller's payout proof covers ${where}, and this payment is on ${networkId(network)}. A hijacked server can switch networks to get around a proof, so pay on a network it covers, or ask the seller to add a record for this one.`
+    : `The seller's payout proof covers ${where}, and the 402's network wasn't given. Check again with it.`;
+}
+
+const UNCOVERED = /^The seller('s payout proof covers | has a payout proof, but not for this kind of chain)/;
 const PROOF_REASON = "The address you're about to pay isn't in the payout proof this seller published.";
 const HELD = "The seller's DNS proof lists this address, but it's new: payout addresses count only after a 72-hour hold " +
   "(a domain takeover looks exactly like a wallet change at first). If the seller changed wallets on purpose, it clears by itself.";
@@ -504,6 +541,15 @@ export function reconcile(result, live) {
     if (!out.reasons.includes(HELD)) out.reasons.push(HELD);
     out.verdict = "avoid";
     return out;
+  }
+  if (live.status === "match" && out.pay_to.uncovered) {
+    delete out.pay_to.uncovered;
+    out.reasons = out.reasons.filter((r) => !UNCOVERED.test(r));
+  }
+  if (live.uncovered) {
+    out.pay_to.uncovered = live.uncovered;
+    out.reasons = [...out.reasons.filter((r) => !UNCOVERED.test(r)), live.reason];
+    if (live.uncovered === "network" && out.verdict === "ok") out.verdict = "caution";
   }
   if (live.status === "match" && !out.pay_to.proven_by_seller) out.pay_to.proven_by_seller = live.level;
   if (live.status === "mismatch") {

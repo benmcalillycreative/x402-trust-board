@@ -20,6 +20,7 @@ class SharedVectors(unittest.TestCase):
                     got = payout.decide(i["host"], i["dns"], i["file"], i["quote"]["payTo"], i["quote"]["network"])
                     self.assertEqual(got["outcome"], c["expected"]["outcome"], c["why"])
                     self.assertEqual(got["forwarded_list"], c["expected"]["forwarded_list"])
+                    self.assertEqual(got.get("uncovered"), c["expected"].get("uncovered"))
                     if "level" in c["expected"]:
                         self.assertEqual(got["level"], c["expected"]["level"])
 

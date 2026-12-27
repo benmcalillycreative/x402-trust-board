@@ -938,5 +938,8 @@ def decide(host, dns=(), file=None, pay_to=None, network=None):
     fam = quote_family(pay_to, network)
     in_family = [p for p in proven if applies(p["scope"], network) and (fam is None or p["family"] is None or p["family"] == fam)]
     if not in_family:
-        return {"outcome": "malformed" if malformed and not proven else "absent", **base}
+        # Proofs exist but none counts here (spec 6.2): for another network of this family, or only other families.
+        same_family = any(fam is None or p["family"] is None or p["family"] == fam for p in proven)
+        why = {"uncovered": "network" if same_family else "family"} if proven else {}
+        return {"outcome": "malformed" if malformed and not proven else "absent", **why, **base}
     return {"outcome": "mismatch", **base}

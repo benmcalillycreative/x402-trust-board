@@ -329,7 +329,7 @@ there.
 | `mismatch` | Proofs in `P`'s family exist and `P` isn't in any of them, nor in a valid forwarded list, after the live re-check (6.1, step 3). A listed address inside the hold is never a `mismatch` | Don't pay without confirmation (step 4) |
 | `forwarded` | `P` isn't one of the host's own addresses, but is in its validly signed forwarded list (3.2) | Normal policy, as for `absent`. Never shown as `verified`: the host declares it pays this address on someone's behalf, which says nothing about who that is |
 | `malformed` | A `_x402-payto` record or file exists but can't be parsed or names another domain | Report it to the seller; decide as if `absent`. It never blocks on its own |
-| `absent` | No proof published, or none in `P`'s family | Normal policy. Not a verdict on the seller |
+| `absent` | No proof published, or none that counts for this quote (another family or network). Reported with `uncovered` when the domain has proofs | Normal policy, except `uncovered: network` (below). Not a verdict on the seller |
 | `unchecked` | The check didn't run or couldn't finish (offline, policy, DNS timeout) | Normal policy. Never reported as `absent` or `mismatch` |
 
 A record that can't be used is skipped, and the rest decide. The outcome is `malformed` only when the domain has
@@ -363,6 +363,20 @@ any DNS proof, file entries don't count for any family (section 6, step 1).
 **Network scope.** A proof with `c` (or a file entry with `network`) counts only for a quote on that network.
 On any other network it is as if not published: it doesn't verify `P` there, even though it lists `P`, and it
 never counts toward a `mismatch` there. A quote whose only proofs are scoped to other networks reads `absent`.
+
+**Uncovered quotes.** When the domain publishes proofs but none counts for the quote, the outcome is `absent` and a
+verifier SHOULD report `uncovered` beside it:
+
+- `network`: a proof in the quote's family exists, scoped to another network (`c`). A wallet can sign on every
+  network of its family, so a hijacked server can quote its own address on a network the proof leaves out, and any
+  buyer can pay it. A client SHOULD NOT pay without confirmation. It isn't a `mismatch`: the seller said nothing
+  about this network, so the message to the seller is "add a record for it", not "this address is wrong".
+- `family`: the proofs are all for other families. Normal policy, as for a seller with no proof. A client MAY note
+  it, but MUST NOT treat the seller worse than one that published nothing: many sellers prove one family first, and
+  penalising them for it would discourage publishing at all.
+
+`uncovered` changes no outcome, so a verifier that doesn't report it still agrees on the outcome. (Raised by Andrii
+Barabash, whose DNS checker flagged the first case.)
 
 `absent` must never be treated as `mismatch`: proofs are opt-in, and blocking the sellers who haven't
 published one would stop anyone from adopting them. `unchecked` must never be reported as `verified`.
@@ -478,12 +492,13 @@ Exceptions verifiers should handle:
   keeps `mismatch` working on the relay's own routes.
 - **Quoting an unproven family:** the family rule means a quote in a family the seller has no proof for reads
   `absent`. Someone who controls the server can switch a route to such a family with their own address and
-  get `absent` rather than `mismatch`. Sellers close this by publishing a proof for every family they quote
+  get `absent` (`uncovered: family`) rather than `mismatch`. Only a buyer that holds a wallet of that family can
+  pay it. Sellers close this by publishing a proof for every family they quote
   (tagged, per 3.1); verifiers with history SHOULD alert when a host starts quoting a family it didn't before.
 - **Contract wallets across chains:** an EOA's key controls its address on every chain of the family; a
   contract wallet's address on another chain can be undeployed, or deployed by someone else. Without `c`, a
   hijacked server that moves a route to another chain can quote the seller's own proven address and read
-  `verified`. A network-scoped proof reads `absent` there instead, and verifiers with history SHOULD alert when
+  `verified`. A network-scoped proof reads `absent` with `uncovered: network` there instead, and verifiers with history SHOULD alert when
   a proven address starts being quoted on a new network.
 - **Replay across domains:** the signed message names the domain; a signature for `a.com` does not
   verify for `b.com`.
@@ -515,7 +530,7 @@ Exceptions verifiers should handle:
 ### 9.1 Implementations
 
 Shared test vectors for the chain-family rule, `n`, `c`, repeated keys, the forwarded list and look-alike addresses:
-[`payout-proof-vectors.json`](payout-proof-vectors.json) (41 cases since version 1.3.0, real EIP-191 signatures from test keys whose
+[`payout-proof-vectors.json`](payout-proof-vectors.json) (41 cases since version 1.3.0, `uncovered` added in 1.4.0, real EIP-191 signatures from test keys whose
 seeds are public). x402-trust-guard runs them, along with deliberate breaks of the rules that must each fail
 exactly the cases written to catch them.
 

@@ -1,6 +1,6 @@
 // The verdict logic, kept free of Workers APIs so it can be tested with plain Node.
 
-import { appliesTo, goneReason, quoteFamily } from "./proofs.js";
+import { appliesTo, coveredNetworks, goneReason, quoteFamily, uncoveredBy, uncoveredReason } from "./proofs.js";
 
 export const RED = "red";
 export const STALE_HOURS = 24; // the board refreshes every 6 hours; a day without one means something is wrong
@@ -85,6 +85,8 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
   const fam = quoteFamily(payTo, network);
   const strong = proofs.some((p) => p.level !== "manifest" && (fam === null || proofFamily(p) === null || proofFamily(p) === fam));
   const gone = goneFor(seller, payTo, fam);
+  // Proofs exist, but none counts here: for another network of this chain family, or only for other families.
+  const uncovered = proof || strong ? null : uncoveredBy(deciding.filter((p) => p.level !== "manifest"), payTo, network);
   return {
     address: payTo,
     ...(gone ? { proof_gone_since: gone } : {}),
@@ -92,6 +94,7 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
     matches_listing: endpoint?.listed_pay_to ? norm(endpoint.listed_pay_to) === norm(payTo) : null,
     // The seller published a payout proof in this address's family and this address isn't in it.
     contradicts_seller_proof: !proof && strong,
+    ...(uncovered ? { uncovered } : {}),
     history: "monitor",
   };
 }
@@ -185,8 +188,9 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
     }
   }
   if (pay?.proof_gone_since) reasons.push(goneReason(pay.proof_gone_since));
+  if (pay?.uncovered) reasons.push(uncoveredReason(pay.uncovered, network, coveredNetworks(seller.payout.proofs)));
   if (v !== "avoid") {
-    if (pay?.proof_gone_since) v = "caution";
+    if (pay?.proof_gone_since || pay?.uncovered === "network") v = "caution";
     if (warn.length) {
       v = "caution";
       // The look-alike detail below says more than the generic flag text.

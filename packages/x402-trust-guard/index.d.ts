@@ -6,7 +6,9 @@ export interface CheckResult {
   reasons: string[];
   endpoint: Record<string, unknown> | null;
   seller: Record<string, unknown> | null;
-  pay_to: { address: string; proven_by_seller: string | null; matches_listing: boolean | null; contradicts_seller_proof: boolean; on_hold?: boolean } | null;
+  pay_to: { address: string; proven_by_seller: string | null; matches_listing: boolean | null; contradicts_seller_proof: boolean; on_hold?: boolean;
+    /** The seller has a proof, but not for this payment: "network" (another network of this family) or "family" (another kind of chain). */
+    uncovered?: "network" | "family" } | null;
   board: string;
   /** What the verdict covers and what it doesn't (the board never pays, so it can't test delivery). */
   scope?: string;
@@ -73,6 +75,8 @@ export interface GuardOptions {
   dnsProofs?: boolean;
   /** When the seller's DNS proof doesn't list the quoted address. Default "block". */
   onProofMismatch?: "block" | "allow";
+  /** The seller's proof covers other networks of this chain family, not the one being paid on. Default "block"; "allow" makes it "caution". */
+  onUncovered?: "block" | "allow";
   /** A new address inside the 72-hour hold (it is in the seller's proof, but recently). Default "block"; "allow" makes it "caution". */
   onNewPayout?: "block" | "allow";
   /** Inside the hold, let a payment of at most this many dollars (USDC) through as "caution", when the hold is the only problem. Default 0 (none). */

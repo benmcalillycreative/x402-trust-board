@@ -95,6 +95,9 @@ export function blockedBy(error) {
  * @param {boolean} [opts.dnsProofs=true]  check the seller's DNS payout proof live (cached by its TTL)
  * @param {"block"|"allow"} [opts.onProofMismatch="block"]  the seller's DNS proof doesn't list the address
  *        (use "allow" only for sellers that quote a fresh address for every payment)
+ * @param {"block"|"allow"} [opts.onUncovered="block"]  the seller has a proof in this chain family, but only for other
+ *        networks (say Base, when the payment is on Polygon). A hijacked server can switch networks to get around a
+ *        proof. "allow" treats it as "caution" instead. A proof for a different kind of chain never stops a payment
  * @param {"block"|"allow"} [opts.onNewPayout="block"]  the address is in the seller's proof but new, inside the
  *        72-hour hold (spec section 7). "allow" treats it as "caution" instead, so onCaution decides
  * @param {number} [opts.newPayoutAllowUsd=0]  inside the hold, let a payment of at most this many dollars (USDC)
@@ -144,7 +147,7 @@ export function withTrustGuard(client, opts = {}) {
 export function trustGuardHook(opts = {}) {
   const o = {
     onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
-    dnsProofs: true, onProofMismatch: "block", onNewPayout: "block", manifests: false, onManifestRefusal: "block", onUnprovenDeposit: "block",
+    dnsProofs: true, onProofMismatch: "block", onUncovered: "block", onNewPayout: "block", manifests: false, onManifestRefusal: "block", onUnprovenDeposit: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
     mode: opts.mode ?? (opts.apiKey ? "partner" : opts.client ? "paid" : "free"),
   };
@@ -293,6 +296,16 @@ export function trustGuardHook(opts = {}) {
       o.onResult?.(result, await decided(result, stop ? "block" : "continue", "onProofMismatch", o.onProofMismatch));
       if (stop) return { abort: true, reason: new PaymentBlocked(result).message };
     }
+    // The seller's proof covers other networks of this family, not the one being paid on. Decided from DNS when it has
+    // proofs there, before asking anyone else, so it holds when the board can't be reached.
+    const stopUncovered = async (r, answer = r, fromBoard = true) => {
+      o.onResult?.(r, await decided(answer, "block", "onUncovered", o.onUncovered, fromBoard));
+      return { abort: true, reason: new PaymentBlocked(r).message };
+    };
+    if (live?.uncovered === "network" && o.onUncovered === "block") {
+      return stopUncovered({ url, host: target.host, verdict: "caution", reasons: [...note, live.reason], dns_live: live.status,
+        dns_outcome: live.outcome, pay_to: { address: payTo, uncovered: "network" }, ...site }, undefined, false);
+    }
     let result;
     try {
       result = await check(url, payTo, selectedRequirements);
@@ -308,6 +321,7 @@ export function trustGuardHook(opts = {}) {
     result = { ...result, ...site, ...(note.length && { reasons: [...(result.reasons || []), ...note] }) };
     if (manifest) result = { ...result, manifest };
     if (leg) result = { ...result, deposit: leg, ...(leg.status !== "confirmed" && { reasons: [...(result.reasons || []), leg.reason] }) };
+    if (result.verdict !== "avoid" && result.pay_to?.uncovered === "network" && o.onUncovered === "block") return stopUncovered(result, answer);
     if (result.verdict === "avoid" && holdIsTheOnlyStop(result)) result = await decideHeld(result, url, target, payTo, selectedRequirements);
     const block =
       result.verdict === "avoid" ||
@@ -333,7 +347,7 @@ export function trustGuardHook(opts = {}) {
     if (asked && !asked.certain) {
       // One of several sites sent this quote and it can't be told which: one that lists the wallet settles it.
       const all = await Promise.all(askedHosts.map(at));
-      return all.find((l) => l.status === "match") || all.find((l) => l.status === "mismatch") || at(host);
+      return all.find((l) => l.status === "match") || all.find((l) => l.status === "mismatch") || all.find((l) => l.uncovered === "network") || at(host);
     }
     const all = await Promise.all([...new Set([host, ...askedHosts, ...hosts([claimed])])].map(at));
     return all.find((l) => l.status === "mismatch") || all[0];

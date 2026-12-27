@@ -20,6 +20,7 @@ async function failures(decide) {
     const got = await run(decide, c).catch(() => null);
     const want = c.expected;
     const same = got && got.outcome === want.outcome && got.forwarded_list === want.forwarded_list &&
+      got.uncovered === want.uncovered &&
       (want.level === undefined || got.level === want.level);
     if (!same) failed.push(c.id);
   }
@@ -38,6 +39,7 @@ for (const c of doc.cases) {
     assert.equal(got.outcome, c.expected.outcome, c.why);
     assert.equal(got.forwarded_list, c.expected.forwarded_list);
     if (c.expected.level) assert.equal(got.level, c.expected.level);
+    assert.equal(got.uncovered, c.expected.uncovered);
   });
 }
 
@@ -96,6 +98,10 @@ SABOTAGE["repeat-check-case-sensitive"] = [["if (Object.hasOwn(f, k)) repeated =
   ["duplicate-key-other-case"]];
 // An untagged address of any shape is accepted.
 SABOTAGE["untagged-anything"] = [["return (n ? TAGGED : LEGACY).test(a) ? null", "return TAGGED.test(a) ? null"], ["untagged-not-base58"]];
+
+// A proof for another network is reported like a proof for another kind of chain, which clients let through.
+SABOTAGE["network-gap-called-family"] = [['? "network" : "family";', '? "family" : "family";'],
+  ["scoped-other-network", "scoped-quote-without-network", "scoped-swapped-other-network", "file-network-scoped-other"]];
 
 const src = readFileSync(new URL("../proofs.js", import.meta.url), "utf8");
 for (const [mode, [[from, to], expect]] of Object.entries(SABOTAGE)) {
