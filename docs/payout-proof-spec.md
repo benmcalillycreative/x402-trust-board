@@ -536,6 +536,10 @@ Independent checkers, built from this spec by other teams. Results against the s
 - [x402 Verify](https://verify.micropay.kr): 31 of 41 on version 1.3.0. Five of the other cases differ on purpose, because it
   counts only records with a valid wallet signature and reports the rest as not declared. The other five need forwarded
   lists, which it doesn't read yet.
+- Andrii Barabash's checker, which runs inside a paying agent: 23 of the 25 DNS-only cases on version 1.3.0. DNS only, no
+  signature check. In a live test with small payments on Base Sepolia it paid while the record listed the seller, refused
+  before signing once the record named another address, and paid again, noted as not published, after the record was
+  deleted.
 
 Sellers publishing a DNS proof: `madebydevx.com` (signed, covers its 10 services), `api.settlewatch.com` (signed),
 `api.teppi.xyz` (signed), `agentbadge.xyz` (signed, DNS and well-known file). Live list: [settlewatch.com/proofs.html](https://settlewatch.com/proofs.html).
