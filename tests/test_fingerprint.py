@@ -30,6 +30,12 @@ def bitcoin_reply(height=930000):
             + fingerprint._varuint(len(att)) + att)
 
 
+def server_behind(pool):
+    """The server a pool address hands the digest to: the one its reply names, and the only one with the finished proof."""
+    return {"https://a.pool.opentimestamps.org": "https://alice.btc.calendar.opentimestamps.org",
+            "https://b.pool.opentimestamps.org": "https://bob.btc.calendar.opentimestamps.org"}.get(pool, pool)
+
+
 class Calendar:
     def __init__(self, fail=()):
         self.fail, self.seen = set(fail), []
@@ -48,7 +54,18 @@ class Calendar:
             return io.BytesIO(bitcoin_reply())
         assert req.get_method() == "POST" and url.endswith("/digest") and len(req.data) == 32
         self.seen.append((url, req.data))
-        return io.BytesIO(pending_reply(url[:-len("/digest")]))
+        return io.BytesIO(pending_reply(server_behind(url[:-len("/digest")])))
+
+
+# The proof published for 2026-12-22, byte for byte: sent to b.pool, answered by bob.btc.calendar.
+REAL_PROOF = bytes.fromhex(
+    "004f70656e54696d657374616d7073000050726f6f6600bf89e2e884e892940108853773b9662be5e21982e4d6a493240a0f"
+    "c59b9a73fab360df7d2b974ac4fe27f01016a62862969f360b8a6413001172bf3e08f00889cf0f6b13c2415f08f0206623a2"
+    "639070aa1c9c7413161c80d60b6900faaf60c7fdc21ac72a334518351708f0100d8a2a415a3a397eb4bf3ce8e5f40c5008f1"
+    "20d0192a320d5195f414c9132d30abbb4b16509cc6548945907b8258314bc9875008f02055a13219d814338e71e658b991c4"
+    "1c4fe8c5956adcaa593ad49d84e3b16e173108f02051faf69f4c014f4dae276687e205e4c0bd58b55401965772146abf046a"
+    "378ba308f1046b2b41c5f008a1eb1d316a9fa8250083dfe30d2ef90c8e2c2b68747470733a2f2f626f622e6274632e63616c"
+    "656e6461722e6f70656e74696d657374616d70732e6f7267")
 
 
 class FingerprintCase(unittest.TestCase):
@@ -164,7 +181,7 @@ class FingerprintCase(unittest.TestCase):
         sent = dict(cal.seen)["https://a.pool.opentimestamps.org/digest"]
         self.assertEqual(hashlib.sha256(hashlib.sha256(body).digest() + nonce).digest(), sent)
         self.assertEqual(rest[18:19], b"\x08")
-        self.assertEqual(rest[19:], pending_reply("https://a.pool.opentimestamps.org"))
+        self.assertEqual(rest[19:], pending_reply("https://alice.btc.calendar.opentimestamps.org"))
 
     def test_pending_proofs_are_upgraded_once_bitcoin_confirms(self):
         import os
@@ -173,7 +190,7 @@ class FingerprintCase(unittest.TestCase):
         out = self.dir / "fingerprints" / "2026-12-19.json.a.ots"
         pending = out.read_bytes()
         commitment, at, url = fingerprint.pending_commitment(pending)
-        self.assertEqual(url, "https://a.pool.opentimestamps.org")
+        self.assertEqual(url, "https://alice.btc.calendar.opentimestamps.org")
         # Too soon: not even asked.
         cal = Calendar()
         self.run_at(dt.datetime.fromtimestamp(out.stat().st_mtime + 600, dt.timezone.utc).isoformat(), cal)
@@ -183,7 +200,7 @@ class FingerprintCase(unittest.TestCase):
         cal = Calendar()
         self.run_at(later, cal)
         asked = [u for u, _ in cal.seen if "/timestamp/" in u]
-        self.assertIn("https://a.pool.opentimestamps.org/timestamp/" + commitment.hex(), asked)
+        self.assertIn("https://alice.btc.calendar.opentimestamps.org/timestamp/" + commitment.hex(), asked)
         self.assertEqual(out.read_bytes(), pending)
         # Confirmed: the Bitcoin path is added beside the pending attestation, and it's never asked again.
         cal = Calendar()
@@ -197,6 +214,84 @@ class FingerprintCase(unittest.TestCase):
         cal.confirmed = True
         self.run_at(later, cal)
         self.assertEqual(out.read_bytes(), done)
+
+    def test_a_real_pending_proof_is_finished_at_the_server_it_names(self):
+        # Pool addresses are only a front: the reply names another server, and that's where the finished proof is.
+        commitment, at, url = fingerprint.pending_commitment(REAL_PROOF)
+        self.assertEqual(url, "https://bob.btc.calendar.opentimestamps.org")
+        cal = Calendar()
+        self.assertIsNone(fingerprint.upgrade(REAL_PROOF, opener=cal))
+        self.assertEqual(cal.seen, [(url + "/timestamp/" + commitment.hex(), None)])
+        cal.confirmed = True
+        done = fingerprint.upgrade(REAL_PROOF, opener=cal)
+        self.assertEqual(done, REAL_PROOF[:at] + b"\xff" + REAL_PROOF[at:] + bitcoin_reply())
+
+    def test_only_known_calendar_operators_are_asked(self):
+        for url in ("https://alice.btc.calendar.opentimestamps.org", "https://finney.calendar.eternitywall.com",
+                    "https://b.pool.opentimestamps.org"):
+            self.assertTrue(fingerprint.is_calendar(url), url)
+        for url in ("http://bob.btc.calendar.opentimestamps.org", "https://calendar.opentimestamps.org.evil.example",
+                    "https://evilcalendar.opentimestamps.org.example", "https://127.0.0.1", "file:///etc/passwd",
+                    "https://x@bob.btc.calendar.opentimestamps.org", "https://bob.btc.calendar.opentimestamps.org:8443", ""):
+            self.assertFalse(fingerprint.is_calendar(url), url)
+
+    def test_curl_takes_over_when_python_cannot_shake_hands(self):
+        import http.server, os, ssl, subprocess, threading, urllib.error, urllib.request
+        from unittest import mock
+        got = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def answer(self, code, body):
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                got.append((self.path, self.headers["Accept"], self.rfile.read(int(self.headers["Content-Length"]))))
+                self.answer(200, b"\x00\n\x01reply\n")
+
+            def do_GET(self):
+                self.answer(404, b"Pending")
+
+            def log_message(self, *a):
+                pass
+
+        cert, key = self.dir / "c.pem", self.dir / "k.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-keyout", str(key), "-out",
+                        str(cert), "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(cert, key)
+        srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"https://localhost:{srv.server_port}"
+        old_tls = mock.patch.object(urllib.request, "urlopen",
+                                    side_effect=urllib.error.URLError(ssl.SSLError(1, "sslv3 alert handshake failure")))
+        try:
+            with old_tls, mock.patch.dict(os.environ, {"CURL_CA_BUNDLE": str(cert), "NO_PROXY": "localhost", "no_proxy": "localhost"}):
+                digest = bytes(range(32))
+                ots = fingerprint.stamp(digest, base, nonce=b"n" * 16)
+                self.assertTrue(ots.endswith(b"\x08\x00\n\x01reply\n"))
+                self.assertEqual(got, [("/digest", "application/vnd.opentimestamps.v1", hashlib.sha256(digest + b"n" * 16).digest())])
+                with self.assertRaises(urllib.error.HTTPError) as e:
+                    fingerprint.fetch(urllib.request.Request(base + "/timestamp/00"))
+                self.assertEqual(e.exception.code, 404)
+            # curl still checks the certificate itself.
+            with old_tls, mock.patch.dict(os.environ, {"NO_PROXY": "localhost", "no_proxy": "localhost"}):
+                os.environ.pop("CURL_CA_BUNDLE", None)
+                os.environ.pop("SSL_CERT_FILE", None)
+                with self.assertRaisesRegex(OSError, "curl"):
+                    fingerprint.fetch(urllib.request.Request(base + "/timestamp/00"))
+            # A certificate Python itself rejected is never handed to curl.
+            bad = urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
+            with mock.patch.object(urllib.request, "urlopen", side_effect=bad), mock.patch.object(subprocess, "run") as run:
+                with self.assertRaises(urllib.error.URLError):
+                    fingerprint.fetch(urllib.request.Request(base))
+                run.assert_not_called()
+        finally:
+            srv.shutdown()
+            srv.server_close()
 
     def test_index_is_published_with_an_explanation(self):
         self.probe("2026-12-19T05:00:00Z")

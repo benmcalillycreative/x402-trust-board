@@ -30,8 +30,12 @@ import datetime as dt
 import gzip
 import hashlib
 import json
+import io
 import os
+import ssl
+import subprocess
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -41,6 +45,9 @@ VERSION = 1
 TABLES = (("probes", "ts"), ("listing_history", "ts"), ("scores_history", "ts"),
           ("payout_history", "first_seen"), ("payto_code_history", "ts"))
 CALENDARS = {"a": "https://a.pool.opentimestamps.org", "b": "https://b.pool.opentimestamps.org"}
+# A pool address hands the digest to one server, and the proof names that server (bob.btc.calendar...), which is
+# where the finished proof is. These are the operators the official client asks by default.
+CALENDAR_DOMAINS = (".calendar.opentimestamps.org", ".calendar.eternitywall.com", ".calendar.catallaxy.com")
 GENESIS = "0" * 64
 OTS_MAGIC = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94"
 STAMP_RETRY_DAYS = 7  # keep trying to stamp a day's file this long if the calendars were unreachable
@@ -124,6 +131,35 @@ def recompute(conn, raw_dir, published):
 
 # ---- OpenTimestamps (a .ots file per calendar, in the official format) ----------------------------------------
 
+def fetch(req, timeout=30):
+    """urlopen, or curl when this Python's TLS is too old for the server (macOS's own Python has no TLS 1.3, and a
+    calendar that needs it refuses the handshake). A certificate that doesn't verify is never retried."""
+    try:
+        return urllib.request.urlopen(req, timeout=timeout)
+    except urllib.error.URLError as exc:
+        if not isinstance(exc.reason, ssl.SSLError) or isinstance(exc.reason, ssl.SSLCertVerificationError):
+            raise
+    cmd = ["curl", "-sS", "--proto", "=https", "--max-time", str(timeout), "--max-filesize", "100000",
+           "-X", req.get_method(), "-w", "\n%{http_code}"]
+    for k, v in req.header_items():
+        cmd += ["-H", f"{k}: {v}"]
+    if req.data is not None:
+        cmd += ["--data-binary", "@-"]
+    r = subprocess.run(cmd + [req.full_url], input=req.data, capture_output=True, timeout=timeout + 10)
+    if r.returncode:
+        raise OSError(f"curl: {r.stderr.decode('utf-8', 'replace').strip()[:200]}")
+    body, _, code = r.stdout.rpartition(b"\n")
+    if not code.startswith(b"2"):
+        raise urllib.error.HTTPError(req.full_url, int(code), "from the calendar", {}, io.BytesIO(body))
+    return io.BytesIO(body)
+
+
+def is_calendar(url):
+    u = urllib.parse.urlsplit(url)
+    return u.scheme == "https" and not u.username and u.port in (None, 443) \
+        and (url.rstrip("/") in CALENDARS.values() or (u.hostname or "").endswith(CALENDAR_DOMAINS))
+
+
 def _varuint(n):
     out = bytearray()
     while True:
@@ -195,15 +231,15 @@ def pending_commitment(ots):
     return None
 
 
-def upgrade(ots, opener=urllib.request.urlopen):
+def upgrade(ots, opener=fetch):
     """The same proof with the calendar's Bitcoin path added (as the official client's upgrade writes it),
     or None while the calendar has nothing yet."""
     found = pending_commitment(ots)
     if not found:
         return None
     commitment, at, url = found
-    if url.rstrip("/") not in CALENDARS.values():
-        return None  # only ask the calendars we sent it to
+    if not is_calendar(url):
+        return None  # the reply named it, so only ask known calendar operators
     req = urllib.request.Request(url.rstrip("/") + "/timestamp/" + commitment.hex(),
                                  headers={"Accept": "application/vnd.opentimestamps.v1",
                                           "User-Agent": "settlewatch-fingerprint/1"})
@@ -221,7 +257,7 @@ def upgrade(ots, opener=urllib.request.urlopen):
     return ots[:at] + b"\xff" + ots[at:] + reply
 
 
-def stamp(file_digest, url, opener=urllib.request.urlopen, nonce=None):
+def stamp(file_digest, url, opener=fetch, nonce=None):
     nonce = nonce or os.urandom(16)
     commit = hashlib.sha256(file_digest + nonce).digest()
     req = urllib.request.Request(url.rstrip("/") + "/digest", data=commit, method="POST",
@@ -251,7 +287,7 @@ def _days(after, through):
         d += dt.timedelta(days=1)
 
 
-def run(conn, now=None, log=print, opener=urllib.request.urlopen, raw_dir=None):
+def run(conn, now=None, log=print, opener=fetch, raw_dir=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     yesterday = (now.date() - dt.timedelta(days=1)).isoformat()
     raw_dir = raw_dir or (config.DATA_DIR / "raw")
