@@ -386,5 +386,15 @@ class NewWalletInProof(Fixture):
         self.assertEqual(len(self.cycle()), 2)
 
 
+
+class SubjectLine(Fixture):
+    def test_the_subject_stays_on_one_line_whatever_its_length(self):
+        for n in range(50, 141):
+            s = ("Settle Watch alert: " + "word " * 30)[:n].rstrip()
+            alerts.deliver("a@example.com", s, "body with a long line " * 60, log=lambda *_: None)
+            raw = self.outbox()[-1].read_bytes()
+            self.assertIn(b"\nSubject: " + s.encode() + b"\n", raw)
+            self.assertEqual(subject(self.outbox()[-1]), s)
+
 if __name__ == "__main__":
     unittest.main()

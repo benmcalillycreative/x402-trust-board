@@ -28,6 +28,7 @@ import json
 import smtplib
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
+from email.policy import default as EMAIL_POLICY
 from email.utils import formataddr, make_msgid
 from urllib.parse import urlsplit
 
@@ -256,7 +257,9 @@ def smtp_ready():
 
 
 def deliver(to, subject, body, log=print):
-    msg = EmailMessage()
+    # One long line per header. macOS's own Python (3.9) folds a subject of about 70 characters right after
+    # "Subject:", and it then arrives with a space in front.
+    msg = EmailMessage(policy=EMAIL_POLICY.clone(max_line_length=900))
     sender = config.ALERT_FROM or config.SMTP_USER or "alerts@localhost"
     msg["From"] = formataddr((config.ALERT_FROM_NAME, sender))
     msg["To"] = to
