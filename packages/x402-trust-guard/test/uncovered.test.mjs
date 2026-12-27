@@ -56,6 +56,16 @@ test("the seller's own address on a network it left out is stopped too: a contra
   assert.equal((await pay({ records: [SCOPED] }, POLYGON, A)).paid, false);
 });
 
+test("proofs for another network and for another kind of chain: network, the stricter one, whichever comes first", async () => {
+  const records = [SCOPED, `v=x402payto1; n=solana; a=${SOL}`];
+  for (const recs of [records, [...records].reverse()]) {
+    const r = await pay({ records: recs }, POLYGON, B);
+    assert.equal(r.paid, false);
+    assert.equal(blockedBy(r.err).pay_to.uncovered, "network");
+    assert.equal((await decide({ host: "shop.example", dns: recs, payTo: B, network: POLYGON })).uncovered, "network");
+  }
+});
+
 test("payments that must still go through", async () => {
   const ok = async (setup, network, payTo) => { const r = await pay(setup, network, payTo); assert.equal(r.paid, true, r.err?.message); return r.result; };
   await ok({ records: [SCOPED] }, BASE, A);

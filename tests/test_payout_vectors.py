@@ -24,6 +24,13 @@ class SharedVectors(unittest.TestCase):
                     if "level" in c["expected"]:
                         self.assertEqual(got["level"], c["expected"]["level"])
 
+    def test_uncovered_network_wins_over_family(self):
+        dns = ["v=x402payto1; c=eip155:8453; a=0x" + "a1" * 20,
+               "v=x402payto1; n=solana; a=7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDpvcMwJeK"]
+        for recs in (dns, dns[::-1]):
+            got = payout.decide("shop.example", recs, None, "0x" + "b2" * 20, "eip155:137")
+            self.assertEqual((got["outcome"], got["uncovered"]), ("absent", "network"))
+
     def test_forwarded_message_matches_the_js_shape(self):
         msg = payout.forwarded_message("Relay.Example", "2026-12-05", ["0xBB" + "0" * 38, "7xKX", "0xaa" + "0" * 38, "7xKX"])
         self.assertEqual(msg, "x402 payout forwarding\n\nDomain: relay.example\nIssued: 2026-12-05\nForwarded:\n"

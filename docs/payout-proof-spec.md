@@ -367,16 +367,24 @@ never counts toward a `mismatch` there. A quote whose only proofs are scoped to 
 **Uncovered quotes.** When the domain publishes proofs but none counts for the quote, the outcome is `absent` and a
 verifier SHOULD report `uncovered` beside it:
 
-- `network`: a proof in the quote's family exists, scoped to another network (`c`). A wallet can sign on every
+- `network`: a proof in the quote's family exists, scoped to another network (`c`). The buyer's key can sign on every
   network of its family, so a hijacked server can quote its own address on a network the proof leaves out, and any
-  buyer can pay it. A client SHOULD NOT pay without confirmation. It isn't a `mismatch`: the seller said nothing
+  buyer can pay it. Quoting the seller's own address there is no safer: if it is a contract wallet, the same address
+  on another network can be undeployed, or someone else's. A client SHOULD NOT pay without confirmation. It isn't a `mismatch`: the seller said nothing
   about this network, so the message to the seller is "add a record for it", not "this address is wrong".
 - `family`: the proofs are all for other families. Normal policy, as for a seller with no proof. A client MAY note
   it, but MUST NOT treat the seller worse than one that published nothing: many sellers prove one family first, and
   penalising them for it would discourage publishing at all.
 
+When both apply (one proof scoped to another network of the quote's family, another for a different family), report
+`network`, the stricter one.
+
 `uncovered` changes no outcome, so a verifier that doesn't report it still agrees on the outcome. (Raised by Andrii
-Barabash, whose DNS checker flagged the first case.)
+Barabash, whose DNS checker flagged the first case, along with the rule for both, the contract-wallet reason and the
+next paragraph.)
+
+**Confirmation** means a person, or a rule the client's operator set in advance for this case, says yes. When there is
+no one to ask and no such rule, as with an agent running unattended, "don't pay without confirmation" means don't pay.
 
 `absent` must never be treated as `mismatch`: proofs are opt-in, and blocking the sellers who haven't
 published one would stop anyone from adopting them. `unchecked` must never be reported as `verified`.
