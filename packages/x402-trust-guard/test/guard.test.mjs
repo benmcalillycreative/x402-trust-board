@@ -105,6 +105,39 @@ test("free mode: pays a good endpoint, refuses a flagged one and a hijacked addr
   assert.deepEqual(paid, ["/good"]);
 });
 
+test("the default is free: it blocks the same sellers and never asks or pays the check API", async () => {
+  for (const opts of [{}, { mode: undefined }]) {
+    paid = []; sigs = []; checks = 0;
+    const pay = client(opts);
+    assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+    await assert.rejects(pay(`https://${HOST}/flagged`), /blocked a payment/);
+    await assert.rejects(pay(`https://${HOST}/hijacked`), /isn't in the payout proof/);
+    assert.deepEqual(paid, ["/good"]);
+    assert.equal(checks, 0);
+    assert.equal(sigs.length, 1, "the seller's own payment is the only one signed");
+  }
+});
+
+test("the default still blocks a wallet the seller's DNS rules out when the board is unreachable", async () => {
+  dns = [GOOD]; paid = [];
+  try {
+    const pay = client({ board: "http://127.0.0.1:9/" });
+    assert.equal((await pay(`https://${HOST}/good`)).status, 200);
+    await assert.rejects(pay(`https://${HOST}/hijacked`), /blocked a payment/);
+    assert.deepEqual(paid, ["/good"]);
+  } finally { dns = []; }
+});
+
+test("onReceipt with no mode still picks paid checks, and mode: free still wins over it", async () => {
+  checks = 0;
+  const receipts = [];
+  await client({ onReceipt: (r) => receipts.push(r) })(`https://${HOST}/good`);
+  assert.equal(checks, 1);
+  assert.equal(receipts.length, 1);
+  await client({ mode: "free", onReceipt: (r) => receipts.push(r) })(`https://${HOST}/good`);
+  assert.equal(checks, 1);
+});
+
 test("blockedBy: recovers the guard's result from the error @x402/fetch throws", async () => {
   const pay = client({ mode: "free" });
   const err = await pay(`https://${HOST}/hijacked`).then(() => null, (e) => e);

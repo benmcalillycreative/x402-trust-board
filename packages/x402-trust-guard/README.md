@@ -1,6 +1,6 @@
 # x402-trust-guard
 
-Check an x402 seller before your agent pays it. One line on top of `@x402/fetch`.
+Check an x402 seller before your agent pays it. One line on top of `@x402/fetch`. Free, no account.
 
 Built on payout proofs: sellers publish their payout wallet in their own DNS (`_x402-payto`), so a hijacked
 server can't send your agent's payment somewhere else. [What a payout proof is](https://settlewatch.com/x402-payout-proof.html).
@@ -17,8 +17,8 @@ const pay = wrapFetchWithPayment(fetch, client);
 await pay("https://api.some-seller.com/v1/data"); // throws instead of paying if the seller looks unsafe
 ```
 
-Before your client signs a payment, the guard asks the [Settle Watch](https://settlewatch.com/)
-about the endpoint and the address it wants paid, and **stops the payment** when the answer is `avoid`:
+Before your client signs a payment, the guard reads the seller's own DNS record and its public file on
+[Settle Watch](https://settlewatch.com/), decides on your side, and **stops the payment** when the answer is `avoid`:
 
 - the endpoint switched to a different wallet, or asks to be paid at a burn address
 - the address isn't in the payout proof the seller published (a hijacked server can change where money goes; it can't change the seller's DNS)
@@ -71,18 +71,29 @@ Without that the guard warns once and falls back to the name in the reply. Each 
 
 ## Cost
 
-- **`mode: "paid"`** (default): asks the check API, $0.01 per check, paid by your own client over x402.
-  Each endpoint is checked at most once a day (`cacheSeconds`), so an agent calling a seller 500 times a day pays one cent.
-- **`mode: "free"`**: reads the board's public seller files and decides locally. Same verdicts, no payment.
+Nothing, by default.
+
+- **`mode: "free"`** (default): reads the seller's DNS and the board's public seller files, and decides locally. Settle
+  Watch sees a request for the seller's host name, not the full URL, the amount or your wallet. If the board can't be
+  reached, the DNS check still runs and still blocks a wallet that isn't in the seller's proof.
+- **`mode: "paid"`**: asks the check API, $0.01 per check, paid by your own client over x402. It adds a
+  [signed receipt](#signed-receipts-paid-mode) for each check and the ENS payee-name check. Each endpoint is checked at
+  most once a day (`cacheSeconds`), so an agent calling a seller 500 times a day pays one cent. Passing `onReceipt`
+  without a `mode` picks this one.
 - **`apiKey: "..."`** (platforms): wallets, facilitators and agent toolkits on a
   [Settle Watch platform pilot](https://settlewatch.com/platforms.html) get a key. Checks go to the check API
   with signed receipts, and nothing is paid per check. Keep the key in your server's secrets.
+
+**Before 0.21.0 the default was `paid`.** If you relied on that, set `mode: "paid"`. If you pass `onReceipt`, nothing changes.
+
+To check the wallet against the seller's DNS and nothing else, with no request to Settle Watch at all, use
+`checkPayTo(url, payTo)` from `x402-trust-guard/payout-proof`.
 
 ## Options
 
 ```js
 withTrustGuard(client, {
-  mode: "paid",          // "paid" | "free"
+  mode: "free",          // "free" | "paid" (a cent a check, with a signed receipt)
   onCaution: "allow",    // "allow" | "block": works, but warnings / low grade / little history
   onUnknown: "allow",    // "allow" | "block": a seller the board has never seen
   onError: "allow",      // "allow" | "block": the check itself failed (network, board down)
@@ -406,7 +417,7 @@ don't include one.
 ```js
 import { withTrustGuard, verifyReceipt } from "x402-trust-guard";
 
-withTrustGuard(client, { onReceipt: (receipt) => auditLog.write(receipt) });
+withTrustGuard(client, { mode: "paid", onReceipt: (receipt) => auditLog.write(receipt) });
 
 // Pin the key before your first payment: save the public keys document once
 // (https://api.settlewatch.com/.well-known/settlewatch-keys.json), check it out of band, and keep it.

@@ -59,7 +59,8 @@ export declare class ManifestCache {
   check(request: ManifestRequest, opts?: { payoutProof4524?: string }): Promise<ManifestResult>;
 }
 export interface GuardOptions {
-  mode?: "paid" | "free" | "partner";
+  /** Default "free" (no payment). `apiKey` picks "partner"; `onReceipt` picks "paid", which returns the receipts. */
+  mode?: "free" | "paid" | "partner";
   /** A Settle Watch platform key: checks with signed receipts, no payment. Picks partner mode. Server-side only. */
   apiKey?: string;
   /** Paid mode: the signed receipt on each paid answer, to keep as proof the payee was checked. */

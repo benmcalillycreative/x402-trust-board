@@ -86,12 +86,12 @@ green mark on your endpoints, and if one ever asks to be paid anywhere else, it 
 
 <h2>How it works</h2>
 <p>You publish two things that only the real owner could publish together:</p>
-<p><b>Your site or domain names the address.</b> Either a small file on the same host as your endpoints, or a DNS
-record on your domain. That shows whoever controls the site chose this wallet.</p>
+<p><b>Your domain or site names the address.</b> Either a DNS record on your domain, or a small file on the same host as
+your endpoints. That shows whoever controls the domain or site chose this wallet.</p>
 <p><b>The wallet signs a message naming your domain.</b> That shows whoever holds the wallet agrees. It's a free
 signature, not a transaction. Nothing is sent and no gas is spent.</p>
-<p>The board checks once a day. DNS is the stronger option: someone who breaks into a web server usually can't change your
-domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.dev, vercel.app and similar), use the file.</p>
+<p>The board checks once a day. Use DNS if you can: someone who breaks into a web server usually can't change your
+domain's DNS, but they can change a file on it. If your endpoints live on shared hosting (onrender.com, workers.dev, vercel.app and similar), use the file.</p>
 
 <h2>Make your proof</h2>
 <div class="panel steps">
@@ -99,8 +99,8 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
     <b>Where does it go?</b>
     <label for="domain">Domain</label>
     <input type="text" id="domain" placeholder="api.example.com" autocomplete="off" spellcheck="false">
-    <p class="hint">For the file: the exact host your endpoints run on. For DNS: that host or your main domain
-      (a record on example.com covers api.example.com too).</p>
+    <p class="hint">For DNS: the host your endpoints run on, or your main domain
+      (a record on example.com covers api.example.com too). For the file: the exact host your endpoints run on.</p>
   </div>
   <div class="step">
     <b>Which wallet gets paid?</b>
@@ -131,20 +131,15 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
     <div class="msg" id="signStatus"></div>
     <label for="sig">Signature</label>
     <textarea id="sig" placeholder="0x… (filled in automatically when you sign above, or paste it here)" spellcheck="false"></textarea>
-    <p class="hint">No browser wallet? Sign the exact message with any wallet's "sign message" feature, or from a terminal:
-      <code>cast wallet sign --private-key $KEY "$(cat message.txt)"</code>. Smart wallets (like Coinbase Smart Wallet) work
+    <p class="hint">No browser wallet? Copy the message and use the "sign message" feature in the app that holds this wallet, or your
+      hardware wallet. This page never asks for a private key or seed phrase, so don't type one here or into a
+      command. Smart wallets (like Coinbase Smart Wallet) work
       too, as long as the wallet is deployed on Base (or on Tempo, for MPP payouts).</p>
   </div>
   <div class="step">
     <b>Publish one of these</b>
     <div class="out" id="out">
-      <h3>Option A: a file on your site</h3>
-      <p class="note">Serve this at <code id="fileUrl"></code>, as JSON, with no redirect. Got more than one payout address?
-        Add each one to the <code>payTo</code> list.</p>
-      <pre id="fileOut"></pre>
-      <div class="row"><div style="flex:0 0 auto"><button class="ghost" id="copyFile">Copy</button></div>
-        <div style="flex:0 0 auto"><button class="ghost" id="dlFile">Download x402-payto.json</button></div></div>
-      <h3>Option B: a DNS record</h3>
+      <h3>Option A: a DNS record (recommended)</h3>
       <div id="dnsBlock">
         <label>Type</label><pre>TXT</pre>
         <label>Name</label><pre id="txtName"></pre>
@@ -158,7 +153,13 @@ domain's DNS. If your endpoints live on shared hosting (onrender.com, workers.de
           (just <code id="txtShort"></code>).</p>
       </div>
       <p class="note" id="dnsShared" style="display:none">This domain is on shared hosting, so a DNS record can't prove it's
-        yours. Use the file instead.</p>
+        yours. Use the file below instead.</p>
+      <h3>Option B: a file on your site</h3>
+      <p class="note">For endpoints on shared hosting, or if you can't change your DNS. Serve this at <code id="fileUrl"></code>, as JSON, with no redirect. Got more than one payout address?
+        Add each one to the <code>payTo</code> list.</p>
+      <pre id="fileOut"></pre>
+      <div class="row"><div style="flex:0 0 auto"><button class="ghost" id="copyFile">Copy</button></div>
+        <div style="flex:0 0 auto"><button class="ghost" id="dlFile">Download x402-payto.json</button></div></div>
       <p class="note">After you publish, use <a href="#check">Check it now</a> below. The board picks it up within a day.</p>
     </div>
     <p class="note" id="outWaiting">Your file and DNS record appear here once there's a signature.</p>

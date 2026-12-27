@@ -4,8 +4,8 @@
 //   withTrustGuard(client);                       // client = your x402Client
 //   const pay = wrapFetchWithPayment(fetch, client);
 //
-// Before every payment the client is about to sign, the guard asks Settle Watch whether
-// the endpoint and the address it wants paid look safe, and stops the payment on "avoid"
+// Before every payment the client is about to sign, the guard looks the seller up on Settle Watch
+// (free, from the board's public files) and stops the payment on "avoid"
 // (a switched or burn wallet, a 10x overcharge, an address that contradicts the seller's own
 // payout proof). Answers are cached, so each endpoint is checked at most once a day.
 //
@@ -82,9 +82,10 @@ export function blockedBy(error) {
  *
  * @param {object} client  an x402Client (from @x402/core or @x402/fetch)
  * @param {object} [opts]
- * @param {"paid"|"free"|"partner"} [opts.mode="paid"]  paid: ask the check API (a cent a check, paid with this
- *        same client); free: read the board's public seller files and decide locally; partner: ask the check
- *        API with a platform key (`apiKey`) instead of paying. Passing `apiKey` picks partner mode
+ * @param {"free"|"paid"|"partner"} [opts.mode="free"]  free: read the board's public seller files and decide
+ *        locally, no payment; paid: ask the check API (a cent a check, paid with this same client) and get a
+ *        signed receipt; partner: ask the check API with a platform key (`apiKey`) instead of paying. With no
+ *        `mode`, `apiKey` picks partner and `onReceipt` picks paid, since only paid answers carry a receipt
  * @param {string} [opts.apiKey]  a Settle Watch platform key (pilots and partners): checks with signed receipts,
  *        no payment. Keep it in your server's secrets, never in client-side code
  * @param {"allow"|"block"} [opts.onCaution="allow"]  what to do when the verdict is "caution"
@@ -123,7 +124,8 @@ export function blockedBy(error) {
  * @param {string} [opts.board]
  */
 export function withTrustGuard(client, opts = {}) {
-  const hook = trustGuardHook({ mode: opts.apiKey ? "partner" : "paid", ...opts, client });
+  const mode = opts.mode ?? (opts.apiKey ? "partner" : opts.onReceipt ? "paid" : "free");
+  const hook = trustGuardHook({ ...opts, mode, client });
   client[GUARD_API] = hook.ownCheck; // so limitPayments never counts the check's own cent as a purchase
   client.onBeforePaymentCreation(hook);
   return client;
@@ -141,9 +143,10 @@ export function withTrustGuard(client, opts = {}) {
  */
 export function trustGuardHook(opts = {}) {
   const o = {
-    mode: opts.apiKey ? "partner" : opts.client ? "paid" : "free", onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
+    onCaution: "allow", onUnknown: "allow", onError: "allow", cacheSeconds: 86400,
     dnsProofs: true, onProofMismatch: "block", onNewPayout: "block", manifests: false, onManifestRefusal: "block", onUnprovenDeposit: "block",
     api: DEFAULT_API, board: DEFAULT_BOARD, fetch: globalThis.fetch, ...opts,
+    mode: opts.mode ?? (opts.apiKey ? "partner" : opts.client ? "paid" : "free"),
   };
   const client = o.client;
   if (o.mode === "paid" && !client) throw new Error("trustGuardHook: paid mode needs `client`, an x402Client that pays for checks");
