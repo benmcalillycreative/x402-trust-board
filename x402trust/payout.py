@@ -129,7 +129,7 @@ CREATE TABLE IF NOT EXISTS payout_seen (
 # address before it (trust on first use, like SSH host keys). Whoever takes over a web server can rewrite the
 # .well-known file and sign it with a wallet of their own; whoever takes over the domain at the registrar can
 # do the same with DNS. Holding the new address means the board keeps trusting the old one meanwhile (quotes of
-# the new one show as a mismatch) while watchers get the wallet-change alert. A planned rotation passes: list
+# the new one show as a mismatch) while watchers get an email that it was listed (alerts.py). A planned rotation passes: list
 # the new address alongside the old one, wait out the hold, then switch. First-time proofs aren't held.
 HOLD_HOURS = 72
 ANCHOR_DAYS = 30  # an earlier address only anchors the host if a check saw it this recently
@@ -590,8 +590,9 @@ def extra_hosts(path=None):
 
 
 def due_hosts(conn):
-    """Hosts that quoted a pay-to address recently and haven't been checked today, plus the
-    domains in proof-hosts.txt."""
+    """Hosts that quoted a pay-to address recently and haven't been checked today, plus the domains in
+    proof-hosts.txt. Hosts someone gets alerts for are read every cycle, so a new wallet is reported early."""
+    from . import alerts  # alerts imports this module
     since = (datetime.now(timezone.utc) - timedelta(days=config.SCORE_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     cutoff = (datetime.now(timezone.utc) - timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = conn.execute(
@@ -601,7 +602,8 @@ def due_hosts(conn):
         (since, cutoff)).fetchall()
     hosts = [r[0].split(":")[0] for r in rows]
     recent = {r[0] for r in conn.execute("SELECT host FROM payout_checks WHERE checked_at >= ?", (cutoff,))}
-    return hosts + [h for h in extra_hosts() if h not in recent and h not in hosts]
+    hosts += [h for h in extra_hosts() if h not in recent and h not in hosts]
+    return hosts + [h for h in alerts.watched_hosts() if h not in hosts]
 
 
 def level_of(source, signer):
@@ -814,6 +816,29 @@ def held(conn, now=None):
         if source == ("dns" if host in with_dns else "site") and level_of(source, signer) \
                 and address not in counted.get(host, {}) and address not in out.get(host, []):
             out.setdefault(host, []).append(address)
+    return out
+
+
+def listed(conn, now=None):
+    """{host: {address: {"source", "domain", "until"}}}: the addresses in each host's deciding proof (DNS when it has
+    any, else the file) for every host whose proof has been read, {} when it publishes none. "until" is when the
+    hold ends for an address being held, else None. For the alert about a newly listed wallet."""
+    conn.executescript(SCHEMA)
+    holding = held(conn, now)
+    out = {h: {} for (h,) in conn.execute("SELECT host FROM payout_checks")}
+    with_dns = {h for (h,) in conn.execute("SELECT DISTINCT host FROM payout_proofs WHERE source='dns'")}
+    for host, source, domain, address, signer in conn.execute(
+            "SELECT host, source, domain, address, signer FROM payout_proofs"):
+        if source != ("dns" if host in with_dns else "site") or not level_of(source, signer):
+            continue
+        until = None
+        if address in holding.get(host, []):
+            first = conn.execute("SELECT first_seen FROM payout_seen WHERE host=? AND address=? AND source=?",
+                                 (host, address, source)).fetchone()
+            if first:
+                until = (datetime.strptime(first[0], "%Y-%m-%dT%H:%M:%SZ") + timedelta(hours=HOLD_HOURS)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ")
+        out.setdefault(host, {})[address] = {"source": source, "domain": domain or host, "until": until}
     return out
 
 

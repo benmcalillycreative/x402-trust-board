@@ -7,7 +7,9 @@ Watched endpoints are checked every cycle. Changes are bundled so nobody gets bu
   - urgent changes go out with the next cycle: an endpoint stopped answering (two failed checks
     in a row, so one blip doesn't page anyone) or answers again, asks to be paid at a different
     wallet (skipped for services that use a fresh address on every request), or was removed
-    from the Bazaar catalog;
+    from the Bazaar catalog, or a new wallet appeared in the seller's payout proof. That last one
+    is the early warning: someone who got into the seller's DNS can list a wallet and wait out the
+    72-hour hold before the endpoint ever asks for it (John Panagis's point);
   - everything else waits for a daily digest (at most one a day): price changes, new listings,
     back in the catalog, and availability over 30 days falling below or back above the 99%
     Coinbase wants for featured listings. Anything waiting rides along with an urgent email;
@@ -29,11 +31,11 @@ from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 from urllib.parse import urlsplit
 
-URGENT = ("down", "up", "wallet", "delisted")   # sent with the next cycle
+URGENT = ("proof", "down", "up", "wallet", "delisted")   # sent with the next cycle
 DIGEST_HOURS = 20                               # everything else: at most one digest a day
 LIST_MAX = 10                                   # lines per group before "and N more"
 
-from . import config, db
+from . import config, db, payout
 from . import notes as owner_notes
 from .parse import norm_addr
 from .score import UP, NOT_COUNTED, outcome_of
@@ -49,12 +51,19 @@ CREATE TABLE IF NOT EXISTS alert_state (
 CREATE TABLE IF NOT EXISTS alert_pending (
     email     TEXT NOT NULL,
     resource  TEXT NOT NULL,
-    kind      TEXT NOT NULL,     -- down | up | wallet | delisted | price | new | relisted | bar | bar_ok
+    kind      TEXT NOT NULL,     -- proof | down | up | wallet | delisted | price | new | relisted | bar | bar_ok
     match     TEXT NOT NULL,     -- the watched service it belongs to
     data      TEXT NOT NULL,     -- what to say (JSON); for price, the first "was" and the latest "now"
     first_ts  TEXT NOT NULL,
     ts        TEXT NOT NULL,
     PRIMARY KEY (email, resource, kind)
+);
+CREATE TABLE IF NOT EXISTS alert_proofs (
+    email     TEXT NOT NULL,
+    host      TEXT NOT NULL,
+    addresses TEXT NOT NULL,     -- the wallets in the host's payout proof at the last cycle (JSON list)
+    updated   TEXT NOT NULL,
+    PRIMARY KEY (email, host)
 );
 CREATE TABLE IF NOT EXISTS alert_log (
     ts        TEXT NOT NULL,
@@ -105,6 +114,14 @@ def watched_resources(conn):
     for w in load_watchers():
         out += [r["resource"] for r in _endpoints_for(conn, w["match"])]
     return sorted(set(out))
+
+
+def host_of(match):
+    return match.split("://")[-1].split("/")[0].split(":")[0].lower()
+
+
+def watched_hosts():
+    return sorted({host_of(w["match"]) for w in load_watchers()})
 
 
 def _endpoints_for(conn, match):
@@ -213,6 +230,8 @@ def describe(kind, resource, d):
         return f"Now asks {money(d.get('usd'))} (was {money(d.get('was_usd'))}): {resource}.{listed}"
     if kind == "wallet":
         return f"Now asks for payment to {d['now']} (was {d['was']}): {resource}"
+    if kind == "proof":
+        return f"New wallet in the payout proof: {_item(kind, resource, d)}"
     if kind == "bar":
         return (f"Availability over 30 days fell to {pct(d.get('uptime_30d'))}, below the 99% Coinbase "
                 f"wants for featured Bazaar listings: {resource}")
@@ -288,7 +307,7 @@ def welcome_body(w, states):
         if len(down) > 20:
             lines.append(f"  …and {len(down) - 20} more")
     lines += ["", "From here on: if an endpoint stops answering or comes back, asks to be paid at a different "
-              "wallet, or drops out of the Bazaar, you'll hear after the next check. Smaller changes (prices, new "
+              "wallet, or drops out of the Bazaar, or a new wallet shows up in the payout proof, you'll hear after the next check. Smaller changes (prices, new "
               "listings, 99% availability over 30 days) come together in one email a day at most. No change, no email.",
               "", "Ben"]
     return "\n".join(lines) + footer(w)
@@ -301,6 +320,7 @@ def footer(w):
 
 
 GROUPS = [  # (kind, heading), in the order they appear in an email
+    ("proof", "New wallet in the payout proof"),
     ("down", "Stopped answering on the last two checks"),
     ("wallet", "Asks to be paid at a different wallet"),
     ("delisted", "Removed from the Bazaar catalog"),
@@ -330,9 +350,31 @@ def _item(kind, res, d):
         return f"{res}: {money(d.get('was_usd'))} -> {money(d.get('usd'))}{listed}"
     if kind == "wallet":
         return f"{res}: now {d['now']} (was {d['was']})"
+    if kind == "proof":
+        where = f"DNS record at _x402-payto.{d['domain']}" if d["source"] == "dns" else f"proof file on {d['domain']}"
+        case = "" if d["address"].startswith("0x") else ", shown in lowercase"
+        return f"{d['address']} ({where}{case})\n    " + (
+            f"On hold until {when(d['until'])}. Settle Watch doesn't trust it before then." if d.get("until")
+            else "Settle Watch counts it now.")
     if kind in ("bar", "bar_ok"):
         return f"{res}: {pct(d.get('uptime_30d'))}"
     return res
+
+
+def when(ts):
+    return datetime.strptime(ts, "%Y-%m-%dT%H:%M:%SZ").strftime("%b %-d, %H:%M UTC")
+
+
+def proof_advice(sources):
+    """What to do about a new wallet nobody at the seller added."""
+    lines = ["  If you added it, there's nothing to do."]
+    if "dns" in sources:
+        lines.append("  If you didn't, someone else can change your DNS. Delete the record, then change your password "
+                     "where your DNS is managed.")
+    if "site" in sources:
+        lines.append("  If you didn't, someone else can change files on your site. Take the site offline or restore "
+                     "it, then change your hosting password.")
+    return lines + ["  Reply to this email if you're not sure."]
 
 
 def net_out(items):
@@ -355,7 +397,8 @@ def summary(items):
         counts[k] = counts.get(k, 0) + 1
     words = {"down": ("endpoint stopped answering", "endpoints stopped answering"),
              "up": ("endpoint answering again", "endpoints answering again"),
-             "wallet": ("wallet change", "wallet changes"), "delisted": ("removed from the Bazaar", "removed from the Bazaar"),
+             "wallet": ("wallet change", "wallet changes"),
+             "proof": ("new wallet in the payout proof", "new wallets in the payout proof"), "delisted": ("removed from the Bazaar", "removed from the Bazaar"),
              "price": ("price change", "price changes"), "new": ("new listing", "new listings"),
              "bar": ("below 99%", "below 99%"), "bar_ok": ("back above 99%", "back above 99%"),
              "relisted": ("back in the Bazaar", "back in the Bazaar")}
@@ -384,11 +427,13 @@ def change_body(w, items, urgent):
             lines += [f"  {g}" for g in group[:LIST_MAX]]
             if len(group) > LIST_MAX:
                 lines.append(f"  and {len(group) - LIST_MAX} more")
+            if kind == "proof":
+                lines += [""] + proof_advice({d["source"] for _, k, d in mine if k == "proof"})
         host = m.split("://")[-1].split("/")[0]
         lines += ["", f"Live status: https://settlewatch.com/seller/{host}.html"]
     if not urgent:
         lines += ["", "Changes like these come together once a day at most. You'll hear sooner if an endpoint stops "
-                  "answering or its wallet changes."]
+                  "answering or a wallet changes."]
     lines += ["", "Ben"]
     return "\n".join(lines) + footer(w)
 
@@ -407,6 +452,16 @@ def queue(conn, email, match, resource, kind, data, now):
     else:
         conn.execute("INSERT INTO alert_pending VALUES (?,?,?,?,?,?,?)",
                      (email, resource, kind, match, json.dumps(data), now, now))
+
+
+def new_in_proof(conn, email, host, listed):
+    """Wallets in a host's payout proof that weren't there at the last cycle: [(address, data)]. The first time a
+    host is seen for this person, and while its proof hasn't been read, there's nothing to compare with."""
+    row = conn.execute("SELECT addresses FROM alert_proofs WHERE email=? AND host=?", (email, host)).fetchone()
+    if row is None or host not in listed:
+        return []
+    known = set(json.loads(row[0]))
+    return [(a, d) for a, d in sorted(listed[host].items()) if a not in known]
 
 
 def _last_sent(conn, email):
@@ -432,6 +487,11 @@ def run(conn=None, dry_run=False, log=print, now=None):
     now_dt = now or datetime.now(timezone.utc)
     notes = owner_notes.load()
     sent = 0
+    try:
+        listed = payout.listed(conn, now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"))
+    except Exception as exc:  # the other alerts still go out
+        log(f"  Payout proofs not read for alerts: {exc}")
+        listed = {}
     people = {}
     for w in watchers:
         people.setdefault(w["email"], []).append(w)
@@ -470,6 +530,13 @@ def run(conn=None, dry_run=False, log=print, now=None):
             keep.update(states)
         if dry_run:
             continue
+        proofs_of = {}  # host -> the watched service to report it under
+        for w in ws:
+            proofs_of.setdefault(host_of(w["match"]), w["match"])
+        for host, match in proofs_of.items():
+            for address, data in new_in_proof(conn, email, host, listed):
+                # Keyed by host too: one wallet can be new on two of the services this person watches.
+                queue(conn, email, match, f"proof:{host}:{address}", "proof", {**data, "address": address}, stamp)
         # Everything waiting for this person, across every service they still watch.
         watched = [w["match"] for w in ws]
         conn.execute(f"DELETE FROM alert_pending WHERE email=? AND match NOT IN ({','.join('?' * len(watched))})",
@@ -497,6 +564,10 @@ def run(conn=None, dry_run=False, log=print, now=None):
                 sent += 1
             if not delivery.startswith("failed"):
                 conn.execute("DELETE FROM alert_pending WHERE email=?", (email,))
+        for host in proofs_of:
+            if host in listed:
+                conn.execute("INSERT OR REPLACE INTO alert_proofs VALUES (?,?,?,?)",
+                             (email, host, json.dumps(sorted(listed[host])), stamp))
         for resource, cur in keep.items():
             conn.execute("INSERT OR REPLACE INTO alert_state VALUES (?,?,?,?)",
                          (email, resource, json.dumps(cur), stamp))

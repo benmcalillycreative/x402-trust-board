@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 os.environ.setdefault("X402T_DATA_DIR", tempfile.mkdtemp())
 
-from x402trust import alerts, config, db, notes, score  # noqa: E402
+from x402trust import alerts, config, db, notes, payout, score  # noqa: E402
 
 HOST = "api.example.com"
 GOOD = "0x1111111111111111111111111111111111111111"
@@ -268,6 +268,122 @@ class Bundling(Fixture):
         alerts.watch("owner@example.com", "api.elsewhere.example")
         self.cycle()
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert_pending").fetchone()[0], 0)
+
+
+class NewWalletInProof(Fixture):
+    """A thief in the seller's DNS lists their wallet first and waits out the hold. The seller hears about it then,
+    not when the endpoint starts asking for it."""
+
+    def setUp(self):
+        super().setUp()
+        for _ in range(2):
+            self.probe("/a")
+        alerts.watch("seller@example.com", HOST, "Sam")
+        payout._migrate(self.conn)
+
+    def proof(self, *addresses, source="dns", days_ago=0.0, host=HOST, signer="unsigned"):
+        from datetime import datetime, timedelta, timezone
+        now = (datetime.now(timezone.utc) - timedelta(days=days_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        payout.save(self.conn, host, [{"source": source, "domain": "example.com" if source == "dns" else host,
+                    "address": a, "issued": None, "signer": signer, "detail": "", "family": None, "network": None}
+                    for a in addresses], "test", now=now)
+        self.conn.commit()
+
+    def last(self):
+        import email
+        from email import policy
+        m = email.message_from_bytes(self.outbox()[-1].read_bytes(), policy=policy.default)
+        return m["Subject"], m.get_content()
+
+    def test_a_wallet_added_to_dns_is_reported_once_with_the_end_of_its_hold(self):
+        self.proof(GOOD, days_ago=20)
+        self.assertEqual(len(self.cycle()), 1, "the welcome")
+        self.proof(GOOD, NEW)
+        self.assertEqual(len(self.cycle()), 2)
+        subj, body = self.last()
+        self.assertEqual(subj, f"Settle Watch alert: 1 new wallet in the payout proof on {HOST}")
+        self.assertIn(f"{NEW} (DNS record at _x402-payto.example.com)", body)
+        self.assertIn("On hold until", body)
+        self.assertIn("someone else can change your DNS", body)
+        self.assertNotIn("files on your site", body)
+        self.assertNotIn(GOOD, body)
+        self.assertEqual(len(self.cycle()), 2, "said once")
+
+    def test_quiet_when_nothing_was_added(self):
+        self.proof(GOOD, NEW, days_ago=20)
+        self.cycle()
+        self.proof(GOOD, NEW)
+        self.cycle()
+        self.proof(GOOD)                         # one removed
+        self.assertEqual(len(self.cycle()), 1)
+
+    def test_a_wallet_taken_out_and_put_back_is_reported(self):
+        self.proof(GOOD, NEW, days_ago=20)
+        self.cycle()
+        self.proof(GOOD)
+        self.cycle()
+        self.proof(GOOD, NEW)
+        self.cycle()
+        self.assertIn("Settle Watch counts it now", self.last()[1])
+
+    def test_first_proof_is_reported_and_a_proof_never_read_is_not_a_baseline(self):
+        self.cycle()                             # the proof hasn't been read yet
+        self.proof(GOOD, days_ago=1)
+        self.assertEqual(len(self.cycle()), 1, "the first read is the baseline")
+        self.proof()
+        self.cycle()
+        self.proof(GOOD)
+        self.assertEqual(len(self.cycle()), 2)
+
+    def test_only_the_proof_that_decides_counts(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        payout.save(self.conn, HOST, [
+            {"source": s, "domain": HOST, "address": a, "issued": None, "signer": "unsigned", "detail": "",
+             "family": None, "network": None} for s, a in (("dns", GOOD), ("site", NEW))], "test")
+        self.assertEqual(len(self.cycle()), 1, "a file entry doesn't count beside DNS")
+
+    def test_a_proof_file_gets_its_own_advice(self):
+        self.proof(GOOD, source="site", days_ago=20, signer="wallet")
+        self.cycle()
+        self.proof(GOOD, NEW, source="site", signer="wallet")
+        self.cycle()
+        body = self.last()[1]
+        self.assertIn(f"{NEW} (proof file on {HOST})", body)
+        self.assertIn("change files on your site", body)
+        self.assertNotIn("your DNS", body)
+
+    def test_the_same_wallet_on_two_watched_services(self):
+        other = "shop.example.com"
+        self.conn.execute("INSERT INTO endpoints (resource, host, first_seen, last_seen) VALUES (?,?,?,?)",
+                          (f"https://{other}/x", other, "2026-10-29T00:00:00Z", "2026-10-29T00:00:00Z"))
+        alerts.watch("seller@example.com", other, "Sam")
+        for h in (HOST, other):
+            self.proof(GOOD, days_ago=20, host=h)
+        n = len(self.cycle())
+        for h in (HOST, other):
+            self.proof(GOOD, NEW, host=h)
+        self.assertEqual(len(self.cycle()), n + 1, "one email")
+        subj, body = self.last()
+        self.assertIn("2 new wallets in the payout proof on 2 services", subj)
+        self.assertEqual(body.count(NEW), 2)
+
+    def test_watched_hosts_are_read_every_cycle(self):
+        self.proof(GOOD)                         # read a moment ago, so not due by itself
+        self.assertIn(HOST, payout.due_hosts(self.conn))
+        alerts.unwatch("seller@example.com")
+        self.assertNotIn(HOST, payout.due_hosts(self.conn))
+
+    def test_a_failed_send_is_tried_again(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        self.proof(GOOD, NEW)
+        real, alerts.deliver = alerts.deliver, lambda *a, **k: "failed: test"
+        try:
+            self.cycle()
+        finally:
+            alerts.deliver = real
+        self.assertEqual(len(self.cycle()), 2)
 
 
 if __name__ == "__main__":
