@@ -390,8 +390,8 @@ app.get("/v1/check", async (c) => {
   const payTo = c.req.query("payTo");
   let result = verdict(target, seller, payTo, c.env.BOARD_URL, Date.now(), c.get("network"));
   // The board reads payout proofs about daily. When its data says the address contradicts the seller's
-  // proof, or holds it as new, look at DNS live before answering (proofs.js reconcile decides).
-  if (seller && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
+  // proof, holds it as new, or remembers a proof that's gone, look at DNS live before answering (proofs.js reconcile decides).
+  if (seller && (result.pay_to?.contradicts_seller_proof || result.pay_to?.proof_gone_since || seller.payout?.held?.length)) {
     const live = await proofCache(c.env).check(target.host, payTo, { fresh: true, network: c.get("network") });
     result = reconcile(result, live);
   }

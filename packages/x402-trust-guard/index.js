@@ -173,8 +173,8 @@ export function trustGuardHook(opts = {}) {
       if (!res.ok) throw new Error(`board returned HTTP ${res.status}`);
       const seller = await res.json();
       const result = verdict(target, seller, payTo, o.board, Date.now(), req?.network);
-      // The board's file says the address contradicts the seller's proof, or holds it as new: ask DNS live.
-      if (o.dnsProofs && (result.pay_to?.contradicts_seller_proof || seller.payout?.held?.length)) {
+      // The board's file says the address contradicts the seller's proof, holds it as new, or remembers a proof that's gone: ask DNS live.
+      if (o.dnsProofs && (result.pay_to?.contradicts_seller_proof || result.pay_to?.proof_gone_since || seller.payout?.held?.length)) {
         const live = await proofs.check(target.host, payTo, { fresh: true, network: req?.network });
         return reconcile(result, live);
       }

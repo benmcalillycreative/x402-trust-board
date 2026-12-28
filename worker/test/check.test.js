@@ -148,3 +148,34 @@ test("an answer names no address but the one asked about", () => {
   assert.deepEqual([v.seller.payout.proven_addresses, v.seller.payout.held_addresses, v.seller.payout.levels], [1, 1, ["dns_signed"]]);
   assert.equal(v.pay_to.contradicts_seller_proof, true);
 });
+
+// A DNS record that was there and isn't now: the board remembers, or whoever takes a domain could delete the record
+// and skip the hold a new wallet gets.
+test("a payout proof that disappeared: caution for a wallet it didn't list, nothing for one it did", async () => {
+  const { reconcile } = await import("../src/proofs.js");
+  const SOL = "Hv2N2XJT9QXNZeo7FjtNZdL3Ms4iqj1mKy75dGCh57Ru", NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+  const at = (gone, proofs = []) => ({ ...seller([ep("https://api.example.com/x", "A", [], null)], []), payout: { proofs, held: [], ...(gone ? { gone } : {}) } });
+  const gone = { last_seen: "2026-12-20T09:00:00Z", addresses: [A.toLowerCase()] };
+  const ask = (s, payTo, net = "eip155:8453") => verdict(T("https://api.example.com/x"), s, payTo, "b", Date.now(), net);
+  const v = ask(at(gone), B);
+  assert.equal(v.verdict, "caution");
+  assert.equal(v.pay_to.proof_gone_since, "2026-12-20T09:00:00Z");
+  assert.match(v.reasons[0], /had a payout proof in its DNS until 2026-12-20/);
+  assert.ok(!JSON.stringify(v).toLowerCase().includes(A.toLowerCase()), "never names the wallet it listed");
+  assert.equal(v.seller.payout.gone_since, "2026-12-20T09:00:00Z");
+  for (const [name, r] of [["the wallet it listed", ask(at(gone), A)], ["never had one", ask(at(null), B)],
+    ["another kind of chain", ask(at(gone), SOL, NET)], ["no wallet given", ask(at(gone), undefined)]]) {
+    assert.equal(r.verdict, "ok", name);
+    assert.equal(r.pay_to?.proof_gone_since, undefined, name);
+  }
+  // A file on the web server can't stand in for the record: whoever has the server can write it.
+  assert.equal(ask(at(gone, [{ address: B, level: "site_signed" }]), B).verdict, "caution");
+  assert.equal(ask({ ...at({ last_seen: "2026-12-20T09:00:00Z", addresses: [SOL.toLowerCase()] }) }, "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", NET).verdict, "caution");
+  // Live DNS, asked before answering: back with this wallet is a new one (held), back without it is a mismatch.
+  const back = reconcile(v, { status: "match", level: "dns" });
+  assert.deepEqual([back.verdict, back.pay_to.on_hold, back.pay_to.proof_gone_since], ["avoid", true, undefined]);
+  assert.ok(!back.reasons.some((r) => r.includes("until 2026-12-20")));
+  const other = reconcile(v, { status: "mismatch" });
+  assert.deepEqual([other.verdict, other.pay_to.contradicts_seller_proof, other.pay_to.proof_gone_since], ["avoid", true, undefined]);
+  for (const status of ["none", "error"]) assert.equal(reconcile(v, { status }).pay_to.proof_gone_since, "2026-12-20T09:00:00Z");
+});

@@ -270,9 +270,8 @@ class Bundling(Fixture):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM alert_pending").fetchone()[0], 0)
 
 
-class NewWalletInProof(Fixture):
-    """A thief in the seller's DNS lists their wallet first and waits out the hold. The seller hears about it then,
-    not when the endpoint starts asking for it."""
+class ProofFixture(Fixture):
+    """One watched seller, and proof(): what a read of its payout proof found."""
 
     def setUp(self):
         super().setUp()
@@ -294,6 +293,11 @@ class NewWalletInProof(Fixture):
         from email import policy
         m = email.message_from_bytes(self.outbox()[-1].read_bytes(), policy=policy.default)
         return m["Subject"], m.get_content()
+
+
+class NewWalletInProof(ProofFixture):
+    """A thief in the seller's DNS lists their wallet first and waits out the hold. The seller hears about it then,
+    not when the endpoint starts asking for it."""
 
     def test_a_wallet_added_to_dns_is_reported_once_with_the_end_of_its_hold(self):
         self.proof(GOOD, days_ago=20)
@@ -331,9 +335,10 @@ class NewWalletInProof(Fixture):
         self.proof(GOOD, days_ago=1)
         self.assertEqual(len(self.cycle()), 1, "the first read is the baseline")
         self.proof()
-        self.cycle()
+        self.assertEqual(len(self.cycle()), 2, "gone")
         self.proof(GOOD)
-        self.assertEqual(len(self.cycle()), 2)
+        self.assertEqual(len(self.cycle()), 3, "back, so new again")
+        self.assertIn("1 new wallet in the payout proof", self.last()[0])
 
     def test_only_the_proof_that_decides_counts(self):
         self.proof(GOOD, days_ago=20)
@@ -395,6 +400,156 @@ class SubjectLine(Fixture):
             raw = self.outbox()[-1].read_bytes()
             self.assertIn(b"\nSubject: " + s.encode() + b"\n", raw)
             self.assertEqual(subject(self.outbox()[-1]), s)
+class ProofGone(ProofFixture):
+    """Deleting the DNS record reads the same as never having had one, so the seller hears about it."""
+
+    def test_a_dns_record_that_disappears_is_reported_once(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        self.proof()
+        self.assertEqual(len(self.cycle()), 2)
+        subj, body = self.last()
+        self.assertEqual(subj, f"Settle Watch alert: 1 payout proof gone on {HOST}")
+        self.assertIn("no working DNS record at _x402-payto.example.com any more", body)
+        self.assertIn("someone else can change your DNS", body)
+        self.assertNotIn("files on your site", body)
+        self.assertEqual(len(self.cycle()), 2, "said once")
+
+    def test_dns_gone_with_the_file_still_up_is_reported(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        self.proof(GOOD, source="site")
+        self.assertEqual(len(self.cycle()), 2)
+        self.assertIn("DNS record", self.last()[1])
+        self.assertEqual(len(self.cycle()), 2, "said once")
+
+    def test_moving_from_the_file_to_dns_is_not_a_loss(self):
+        self.proof(GOOD, source="site", days_ago=20)
+        self.cycle()
+        self.proof(GOOD)
+        self.assertEqual(len(self.cycle()), 1)
+        self.assertEqual(len(self.cycle()), 1)
+
+    def test_a_file_that_disappears_gets_its_own_advice(self):
+        self.proof(GOOD, source="site", days_ago=20)
+        self.cycle()
+        self.proof()
+        self.cycle()
+        body = self.last()[1]
+        self.assertIn(f"no working proof file on {HOST} any more", body)
+        self.assertNotIn("your DNS.", body)
+
+    def test_a_failed_lookup_is_not_a_loss(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        real, payout.check_host = payout.check_host, lambda h: (None, "DNS unchecked")
+        try:
+            payout.run(self.conn, hosts=[HOST], log=lambda *_: None)
+        finally:
+            payout.check_host = real
+        self.assertEqual(len(self.cycle()), 1)
+        self.assertEqual(payout.gone(self.conn), {})
+
+    def test_remembered_before_the_source_was_kept(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        self.conn.execute("DELETE FROM alert_proof_source")
+        self.cycle()
+        self.conn.execute("DELETE FROM alert_proof_source")
+        self.proof()
+        self.assertEqual(len(self.cycle()), 2)
+
+    def test_a_failed_send_about_a_lost_record_is_tried_again(self):
+        self.proof(GOOD, days_ago=20)
+        self.cycle()
+        self.proof()
+        real, alerts.deliver = alerts.deliver, lambda *a, **k: "failed: test"
+        try:
+            self.cycle()
+        finally:
+            alerts.deliver = real
+        self.assertEqual(len(self.cycle()), 2)
+
+
+class Gone(ProofFixture):
+    """payout.gone(): what the check and the seller page read."""
+
+    def gone(self):
+        return payout.gone(self.conn).get(HOST)
+
+    def test_an_established_record_that_disappears(self):
+        self.proof(GOOD, days_ago=20)
+        self.proof(GOOD, days_ago=1)
+        self.assertIsNone(self.gone())
+        self.proof()
+        g = self.gone()
+        self.assertEqual((g["addresses"], g["domain"]), ([GOOD], "example.com"))
+
+    def test_a_short_test_or_an_old_one_says_nothing(self):
+        self.proof(GOOD, days_ago=2)
+        self.proof(GOOD, days_ago=1)
+        self.proof()
+        self.assertIsNone(self.gone())
+        self.conn.execute("UPDATE payout_seen SET first_seen='2026-01-01T00:00:00Z', last_seen='2026-02-01T00:00:00Z'")
+        self.assertIsNone(self.gone())
+
+    def test_a_wallet_swapped_in_just_before_does_not_count_as_the_sellers(self):
+        self.proof(GOOD, days_ago=20)
+        self.proof(GOOD, days_ago=3)
+        self.proof(NEW, days_ago=2)              # the thief's, alone
+        self.proof(NEW, days_ago=1)
+        self.proof()
+        self.assertEqual(self.gone()["addresses"], [GOOD])
+
+    def test_a_wallet_retired_long_before_is_not_one_it_listed(self):
+        self.proof(GOOD, days_ago=25)
+        self.proof(GOOD, NEW, days_ago=20)
+        self.proof(NEW, days_ago=10)
+        self.proof(NEW, days_ago=1)
+        self.proof()
+        self.assertEqual(self.gone()["addresses"], [NEW])
+
+    def test_a_record_that_no_longer_verifies_counts_as_gone_and_a_file_does_not_replace_it(self):
+        self.proof(GOOD, days_ago=20)
+        self.proof(GOOD, days_ago=1)
+        self.proof(GOOD, signer="invalid")
+        self.assertEqual(self.gone()["addresses"], [GOOD])
+        self.proof(NEW, source="site")
+        self.assertEqual(self.gone()["addresses"], [GOOD])
+
+    def test_back_again(self):
+        self.proof(GOOD, days_ago=20)
+        self.proof(GOOD, days_ago=1)
+        self.proof()
+        self.proof(GOOD)
+        self.assertIsNone(self.gone())
+
+    def test_the_published_seller_file_and_page_carry_it(self):
+        from x402trust import pages, report
+        self.proof(GOOD, days_ago=20)
+        self.proof(GOOD, days_ago=1)
+        score.run(self.conn)
+        out = Path(tempfile.mkdtemp())
+
+        def built():
+            pages.build(self.conn, report.load(self.conn), out, log=lambda *_: None)
+            return (json.loads((out / "seller" / f"{HOST}.json").read_text())["payout"],
+                    (out / "seller" / f"{HOST}.html").read_text(), (out / "seller" / f"{HOST}.md").read_text())
+        payout_, page, md = built()
+        self.assertNotIn("gone", payout_)
+        self.assertNotIn("DNS record gone", page + md)
+        self.proof()
+        payout_, page, md = built()
+        self.assertEqual(payout_["gone"]["addresses"], [GOOD])
+        self.assertIn("DNS record gone", page)
+        self.assertIn("DNS record gone", md)
+
+    def test_a_file_that_disappears_is_not_a_lost_record(self):
+        self.proof(GOOD, source="site", days_ago=20)
+        self.proof(GOOD, source="site", days_ago=1)
+        self.proof()
+        self.assertIsNone(self.gone())
+
 
 if __name__ == "__main__":
     unittest.main()

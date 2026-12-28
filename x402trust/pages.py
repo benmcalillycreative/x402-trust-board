@@ -261,7 +261,8 @@ def site_signature_card(host, rows, signature):
             f'signature x402scan reads, checked here by the board.</p><p class="muted">{step}</p></div>')
 
 
-def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None, signature=None):
+def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kept=None, looks=None, signature=None,
+                gone=None):
     grade, avg = host_grade(rows)
     level = best_level(levels)
     verified = level in ("dns_signed", "site_signed")
@@ -309,6 +310,10 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                     f'at least 99% of the time over 30 days (above 99.5% gets priority), measured by its own probe. These '
                     f'are the board\'s unpaid checks: a second opinion, not Coinbase\'s number. Not showing up in the '
                     f'Bazaar? <a href="../listing.html">Run the free listing check</a>.</p></div>')
+    if gone:
+        body.append(f'<div class="card"><h2>DNS record gone</h2><p>This seller had a payout proof in its DNS until '
+                    f'{esc(gone["last_seen"][:10])}. The board finds no working one there now. The seller may have taken it down on '
+                    f'purpose. If the endpoints ask for a different wallet than before, check with the seller first.</p></div>')
     if proofs:
         items = "".join(
             f'<li><code>{esc(p["address"])}</code>: {esc(LEVEL_TEXT.get(p["level"], p["level"]))}</li>' for p in proofs)
@@ -390,7 +395,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
     if config.PUBLIC_API:
         body.append(
             f'<div class="card"><h2>Get alerts</h2><p>An email after the next check when an endpoint here stops '
-            f'answering or comes back, asks to be paid at a different wallet, lists a new wallet in its payout proof, or drops out of the Bazaar. Price changes, '
+            f'answering or comes back, asks to be paid at a different wallet, lists a new wallet in its payout proof, loses that proof, or drops out of the Bazaar. Price changes, '
             f'new listings and the 99% availability bar come together in one email a day at most. Nothing otherwise.</p>'
             f'<form class="alert" method="post" action="{esc(config.PUBLIC_API)}/v1/alerts/subscribe">'
             f'<input type="hidden" name="host" value="{esc(host)}">'
@@ -435,7 +440,7 @@ JSON_ENDPOINT_CAP = 1000  # per host; listing farms have tens of thousands
 
 
 def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=None, teppi_kept=None, looks=None,
-                forwarded=None, signature=None):
+                forwarded=None, signature=None, gone=None):
     """Machine-readable seller record: what the check-before-you-pay API reads."""
     from .report import listed_on
     grade, avg = host_grade(rows)
@@ -501,6 +506,8 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             # A relay's validly signed forwarded list (spec 3.2): publishers' addresses it pays on their behalf.
             # They read "forwarded", never verified, and never as a contradiction.
             "forwarded": sorted(forwarded or []),
+            # A DNS record that was there and isn't now (payout.gone): when it was last read, and what it listed.
+            **({"gone": {"last_seen": gone["last_seen"], "addresses": gone["addresses"]}} if gone else {}),
         },
         # The wallet signed for this site in its openapi.json (sitesig.py). Outside "payout" on purpose: it is not a
         # payout proof, and nothing that decides a verdict or a grade reads it.
@@ -929,6 +936,7 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
     fams = payout.families(conn)
     nets = payout.scopes(conn)
     fwd = payout.forwarded(conn)
+    went = payout.gone(conn)
     proofs = defaultdict(list)
     for host, address, lv in ((h, a, l) for h, m in levels.items() for a, l in m.items()):
         proofs[host].append({"address": address, "level": lv, "family": fams.get(host, {}).get(address),
@@ -955,12 +963,12 @@ def build(conn, rows, outdir, onchain_hosts=None, log=print):
         looks = looks_all.get(host.lower())
         html_text, svg, grade, verified, name = seller_page(
             host, hrows, set(levels.get(host, {}).values()), proofs.get(host, []), hn, website(host), chain.get(host), tk, looks,
-            site_signed.get(host))
+            site_signed.get(host), went.get(host.split(":")[0]))
         (outdir / "seller" / f"{s}.html").write_text(html_text)
         (outdir / "badge" / f"{s}.svg").write_text(svg)
         sj = seller_json(host, hrows, proofs.get(host, []), name, chain.get(host),
                          checked.get(host.split(":")[0]), holding.get(host.split(":")[0]), tk, looks,
-                         fwd.get(host.split(":")[0]), site_signed.get(host))
+                         fwd.get(host.split(":")[0]), site_signed.get(host), went.get(host.split(":")[0]))
         (outdir / "seller" / f"{s}.json").write_text(json.dumps(sj, separators=(",", ":")))
         (outdir / "seller" / f"{s}.md").write_text(agentdocs.seller_md(sj))
         index.append((name, s, grade, verified, len(hrows), categories.seller_category(hrows)))

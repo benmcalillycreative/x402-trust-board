@@ -133,6 +133,7 @@ CREATE TABLE IF NOT EXISTS payout_seen (
 # the new address alongside the old one, wait out the hold, then switch. First-time proofs aren't held.
 HOLD_HOURS = 72
 ANCHOR_DAYS = 30  # an earlier address only anchors the host if a check saw it this recently
+GONE_DAYS = 30    # how long a DNS proof that disappeared is still mentioned (see gone())
 
 
 # ---------- proof checking ----------
@@ -842,6 +843,45 @@ def listed(conn, now=None):
     return out
 
 
+def gone(conn, now=None):
+    """{host: {"last_seen", "domain", "addresses"}} for hosts whose DNS listed a payout wallet and lists none now.
+
+    On its own a missing record reads the same as one that was never there, so whoever takes over a domain could
+    delete it and skip the hold a new wallet gets (Andrii Barabash found his agent paying in that case). The board
+    remembers. "addresses" are the wallets the record last listed: being asked for one of those is nothing new,
+    being asked for another is worth stopping for.
+
+    Only a record that was up for at least HOLD_HOURS and seen in the last GONE_DAYS: taking one down is a seller's
+    right, and a test that lasted an hour was never relied on. A failed lookup keeps the stored proof (run()), so it
+    never counts as gone."""
+    conn.executescript(SCHEMA)
+    _migrate(conn)
+    now = datetime.strptime(now or db.now(), "%Y-%m-%dT%H:%M:%SZ")
+    since = (now - timedelta(days=GONE_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    there = {h for h, signer in conn.execute("SELECT host, signer FROM payout_proofs WHERE source='dns'")
+             if level_of("dns", signer)}
+    rows = {}
+    for host, address, first, last in conn.execute(
+            "SELECT host, address, first_seen, last_seen FROM payout_seen WHERE source='dns'"):
+        if host not in there:
+            rows.setdefault(host, []).append((address, first, last))
+    out = {}
+    for host, seen in rows.items():
+        # Only wallets the record listed past the hold count as the seller's. A thief who swaps their own wallet in for
+        # a day and then deletes the record would otherwise leave that wallet behind as the one it listed.
+        settled = [(a, last) for a, first, last in seen if last >= since
+                   and datetime.strptime(last, "%Y-%m-%dT%H:%M:%SZ") - datetime.strptime(first, "%Y-%m-%dT%H:%M:%SZ")
+                   >= timedelta(hours=HOLD_HOURS)]
+        if not settled:
+            continue
+        domain = conn.execute("SELECT domain FROM payout_history WHERE host=? AND source='dns' AND domain IS NOT NULL "
+                              "ORDER BY first_seen DESC LIMIT 1", (host,)).fetchone()
+        latest = max(last for _, last in settled)
+        out[host] = {"last_seen": max(r[2] for r in seen), "domain": domain[0] if domain else host,
+                     "addresses": sorted(a for a, last in settled if last == latest)}
+    return out
+
+
 def describe(conn, host):
     """Human-readable result for one host (for the `payout HOST` command)."""
     conn.executescript(SCHEMA)
@@ -856,6 +896,9 @@ def describe(conn, host):
     for address in held(conn).get(host, []):
         lines.append(f"  HELD     {address}  new in the payout proof; counts {HOLD_HOURS}h after first seen "
                      "(the earlier address keeps counting until then)")
+    was = gone(conn).get(host)
+    if was:
+        lines.append(f"  GONE     the DNS record at {DNS_LABEL}{was['domain']} was last there {was['last_seen']}")
     return "\n".join(lines)
 
 

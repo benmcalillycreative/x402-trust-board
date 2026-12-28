@@ -1,6 +1,6 @@
 // The verdict logic, kept free of Workers APIs so it can be tested with plain Node.
 
-import { appliesTo, quoteFamily } from "./proofs.js";
+import { appliesTo, goneReason, quoteFamily } from "./proofs.js";
 
 export const RED = "red";
 export const STALE_HOURS = 24; // the board refreshes every 6 hours; a day without one means something is wrong
@@ -84,14 +84,29 @@ export function payToCheck(seller, endpoint, payTo, network = null) {
   // about its Algorand address. Untagged non-EVM proofs and quotes of unknown family count everywhere.
   const fam = quoteFamily(payTo, network);
   const strong = proofs.some((p) => p.level !== "manifest" && (fam === null || proofFamily(p) === null || proofFamily(p) === fam));
+  const gone = goneFor(seller, payTo, fam);
   return {
     address: payTo,
+    ...(gone ? { proof_gone_since: gone } : {}),
     proven_by_seller: proof ? proof.level : null,
     matches_listing: endpoint?.listed_pay_to ? norm(endpoint.listed_pay_to) === norm(payTo) : null,
     // The seller published a payout proof in this address's family and this address isn't in it.
     contradicts_seller_proof: !proof && strong,
     history: "monitor",
   };
+}
+
+/**
+ * When the seller's DNS listed payout wallets until recently, lists none now, and this isn't one of them: the last
+ * time the board saw the record. Deleting the record is how someone with the domain would skip the hold a new wallet
+ * gets, and it reads the same as never having had one. Null for a wallet the record listed (nothing changed about
+ * where the money goes) and for a different kind of chain than the record was about.
+ */
+function goneFor(seller, payTo, fam) {
+  const gone = seller?.payout?.gone;
+  if (!gone?.last_seen || !gone.addresses?.length || gone.addresses.some((a) => norm(a) === norm(payTo))) return null;
+  const evm = fam === null ? EVM.test(String(payTo)) : fam === "eip155";
+  return gone.addresses.some((a) => EVM.test(a) === evm) ? gone.last_seen : null;
 }
 
 /**
@@ -112,6 +127,7 @@ export function payoutSummary(payout) {
     networks: [...new Set(proofs.map((p) => p.network).filter(Boolean))],
     held_addresses: (payout.held || []).length,
     forwarded_addresses: (payout.forwarded || []).length,
+    ...(payout.gone ? { gone_since: payout.gone.last_seen } : {}),
   };
 }
 
@@ -168,7 +184,9 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
         "no proof on that chain, it reads as unproven, not avoid.");
     }
   }
+  if (pay?.proof_gone_since) reasons.push(goneReason(pay.proof_gone_since));
   if (v !== "avoid") {
+    if (pay?.proof_gone_since) v = "caution";
     if (warn.length) {
       v = "caution";
       // The look-alike detail below says more than the generic flag text.

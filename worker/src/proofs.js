@@ -457,6 +457,11 @@ const PROOF_REASON = "The address you're about to pay isn't in the payout proof 
 const HELD = "The seller's DNS proof lists this address, but it's new: payout addresses count only after a 72-hour hold " +
   "(a domain takeover looks exactly like a wallet change at first). If the seller changed wallets on purpose, it clears by itself.";
 
+/** What `proof_gone_since` means for this payment, in a sentence. */
+export const goneReason = (since) => `${GONE} until ${String(since).slice(0, 10)}, and the board found no working one there since. ` +
+  "This address isn't one it listed. The seller may have taken it down, or someone else may have. Check with the seller before paying.";
+const GONE = "The seller had a payout proof in its DNS";
+
 /** The board's seller data with one more proof (kept for callers that rebuild a verdict). */
 export const withProof = (seller, proof) =>
   seller ? { ...seller, payout: { ...(seller.payout || {}), proofs: [...(seller.payout?.proofs || []), proof] } } : seller;
@@ -485,7 +490,13 @@ export function reconcile(result, live) {
     ...liveFields(live) };
   // The answer no longer carries the held list (no addresses in answers); the verdict marks the quoted one.
   const held = result.pay_to.on_hold === true;
-  if (live.status === "match" && (result.pay_to.contradicts_seller_proof || held)) {
+  // A record that was gone and is back answers for itself. If the board never saw it list this wallet, it's a new one.
+  const gone = !!result.pay_to.proof_gone_since;
+  if (gone && (live.status === "match" || live.status === "mismatch")) {
+    delete out.pay_to.proof_gone_since;
+    out.reasons = out.reasons.filter((r) => !r.startsWith(GONE));
+  }
+  if (live.status === "match" && (result.pay_to.contradicts_seller_proof || held || gone)) {
     out.pay_to.contradicts_seller_proof = false;
     out.pay_to.proven_by_seller = live.level;
     out.pay_to.on_hold = true;
