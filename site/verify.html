@@ -2,10 +2,10 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Verify Your Payout</title>
-<meta name="description" content="Prove the wallet your x402 endpoint gets paid to is really yours. Free, takes five minutes.">
+<meta name="description" content="Prove the wallet your x402 endpoint gets paid to is really yours. One DNS record, and one click if your domain is on Cloudflare. Free.">
 <meta property="og:site_name" content="Settle Watch"><meta property="og:type" content="website">
 <meta property="og:title" content="Verify your payout address">
-<meta property="og:description" content="Prove the wallet your x402 endpoint gets paid to is really yours. One DNS record, signed by your payout wallet. Free.">
+<meta property="og:description" content="Prove the wallet your x402 endpoint gets paid to is really yours. One DNS record, and one click if your domain is on Cloudflare. Free.">
 <meta property="og:image" content="https://settlewatch.com/og-verify.png?v=2"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:image" content="https://settlewatch.com/og-verify.png?v=2">
 <style>
@@ -67,12 +67,18 @@ table { width:100%; border-collapse:collapse; font-size:14px; }
 td, th { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; }
 th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
 .note { color:var(--muted); font-size:13.5px; }
+.card { padding:4px 18px 14px; }
+a.btn { display:inline-block; font-weight:600; padding:11px 18px; border-radius:8px; background:var(--accent);
+  border:1px solid var(--accent); color:var(--panel); text-decoration:none; }
+.oneclick { border:1px solid var(--accent); border-radius:10px; padding:14px 16px; margin:10px 0 4px; }
+.oneclick pre { margin:8px 0; }
+summary { cursor:pointer; font-weight:700; }
 </style><link rel="icon" href="/seal.svg" type="image/svg+xml"><link rel="stylesheet" href="/brand.css"></head>
 <body><main><a class="brand small" href="/"><svg viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="currentColor"><circle cx="50" cy="50" r="45" stroke-width="5"/><circle cx="50" cy="50" r="33" stroke-width="2"/><path d="M34 51 L45 62 L67 38" stroke-width="8" stroke-linecap="square" stroke-linejoin="miter"/></svg><span>Settle Watch</span></a>
 <a class="back" href="./">← Back to the board</a>
 <h1>Verify your payout address</h1>
 <p class="sub">An x402 or MPP listing can name any wallet (or none), and nothing in either protocol proves the wallet getting paid belongs
-to whoever runs the endpoint. This page helps you prove it, for free, in about five minutes. Once you do, the board shows a
+to whoever runs the endpoint. This page helps you prove it, for free, in a few minutes. Once you do, the board shows a
 green mark on your endpoints, and if one ever asks to be paid anywhere else, it gets flagged right away.
 <a href="proofs.html">See who already publishes one</a>.</p>
 
@@ -85,13 +91,12 @@ green mark on your endpoints, and if one ever asks to be paid anywhere else, it 
 </div>
 
 <h2>How it works</h2>
-<p>You publish two things that only the real owner could publish together:</p>
-<p><b>Your domain or site names the address.</b> Either a DNS record on your domain, or a small file on the same host as
-your endpoints. That shows whoever controls the domain or site chose this wallet.</p>
-<p><b>The wallet signs a message naming your domain.</b> That shows whoever holds the wallet agrees. It's a free
-signature, not a transaction. Nothing is sent and no gas is spent.</p>
+<p><b>Your domain names the wallet.</b> You add one DNS record that says which wallet your endpoints get paid at. Agents look
+it up before they pay, and stop if your endpoint asks for a different one. If your domain is on Cloudflare, that's one click below.</p>
+<p><b>The wallet can sign too.</b> That's optional. It shows whoever holds the wallet agrees. It's a free signature, not a
+transaction. Nothing is sent and no gas is spent.</p>
 <p>The board checks once a day. Use DNS if you can: someone who breaks into a web server usually can't change your
-domain's DNS, but they can change a file on it. If your endpoints live on shared hosting (onrender.com, workers.dev, vercel.app and similar), use the file.</p>
+domain's DNS, but they can change a file on it. If your endpoints live on shared hosting (onrender.com, workers.dev, vercel.app and similar), use the file, and sign it.</p>
 
 <h2>Make your proof</h2>
 <div class="panel steps">
@@ -104,12 +109,8 @@ domain's DNS, but they can change a file on it. If your endpoints live on shared
   </div>
   <div class="step">
     <b>Which wallet gets paid?</b>
-    <div class="row">
-      <div><label for="addr">Payout address</label>
-        <input type="text" id="addr" placeholder="0x… (or a Solana, Algorand or other address)" autocomplete="off" spellcheck="false"></div>
-      <div style="flex:0 1 170px"><label for="issued">Date</label>
-        <input type="date" id="issued"></div>
-    </div>
+    <label for="addr">Payout address</label>
+    <input type="text" id="addr" placeholder="0x… (or a Solana, Algorand or other address)" autocomplete="off" spellcheck="false">
     <div class="row" id="nsBox" style="display:none;margin-top:8px">
       <div style="flex:0 1 220px"><label for="ns">Chain</label>
         <select id="ns"><option value="solana">Solana</option><option value="algorand">Algorand</option>
@@ -122,7 +123,11 @@ domain's DNS, but they can change a file on it. If your endpoints live on shared
       doesn't hold your other chains' records against it.</p>
   </div>
   <div class="step">
-    <b>Sign this message with that wallet</b>
+    <details id="signBox"><summary>Sign it with that wallet (optional)</summary>
+    <p class="hint" id="signWhy">You can skip this and use the DNS record as it is. A signature also shows that whoever holds
+      the wallet agrees, which is the strongest proof. The file option needs it to count as verified.</p>
+    <div style="max-width:170px"><label for="issued">Date</label><input type="date" id="issued"></div>
+    <label>Message</label>
     <pre id="message">Fill in the domain and address above.</pre>
     <div class="row" style="margin-top:8px">
       <div style="flex:0 0 auto"><button id="sign" disabled>Sign with my wallet</button></div>
@@ -135,36 +140,42 @@ domain's DNS, but they can change a file on it. If your endpoints live on shared
       hardware wallet. This page never asks for a private key or seed phrase, so don't type one here or into a
       command. Smart wallets (like Coinbase Smart Wallet) work
       too, as long as the wallet is deployed on Base (or on Tempo, for MPP payouts).</p>
+    </details>
+    <p class="note" id="nonEvmNote" style="display:none">Signatures are only defined for 0x… addresses so far, so skip this step.
+      The DNS record still ties the address to your domain.</p>
   </div>
   <div class="step">
-    <b>Publish one of these</b>
+    <b>Publish it</b>
     <div class="out" id="out">
-      <h3>Option A: a DNS record (recommended)</h3>
+      <p class="note" id="allWallets">Get paid at more than one wallet? Publish a record for each one. Once you list one, agents
+        that check will stop at any other wallet of that kind you haven't listed.</p>
+      <div id="oneClick" class="oneclick" style="display:none">
+        <a class="btn" id="oneClickBtn" href="#" target="_blank" rel="noopener">Publish with one click</a>
+        <pre id="oneClickValue"></pre>
+        <p class="note" id="oneClickNote"></p>
+      </div>
+      <p class="note" id="noOneClick" style="display:none"></p>
+      <h3 id="dnsHead">A DNS record (recommended)</h3>
       <div id="dnsBlock">
         <label>Type</label><pre>TXT</pre>
         <label>Name</label><pre id="txtName"></pre>
         <label>Value</label><pre id="txtValue"></pre>
         <div class="row" style="margin-top:8px"><div style="flex:0 0 auto"><button class="ghost" id="copyTxt">Copy value</button></div></div>
-        <div id="oneClick" style="display:none;margin-top:12px">
-          <button type="button" id="oneClickBtn">Publish with one click</button>
-          <p class="note" id="oneClickNote"></p>
-        </div>
         <p class="note">One record per payout address. Some DNS providers want the name without your domain on the end
           (just <code id="txtShort"></code>).</p>
       </div>
       <p class="note" id="dnsShared" style="display:none">This domain is on shared hosting, so a DNS record can't prove it's
         yours. Use the file below instead.</p>
-      <h3>Option B: a file on your site</h3>
+      <h3>Or a file on your site</h3>
       <p class="note">For endpoints on shared hosting, or if you can't change your DNS. Serve this at <code id="fileUrl"></code>, as JSON, with no redirect. Got more than one payout address?
-        Add each one to the <code>payTo</code> list.</p>
+        Add each one to the <code>payTo</code> list. <span id="fileUnsigned">Without a signature the board shows it as listed, not
+        verified.</span></p>
       <pre id="fileOut"></pre>
       <div class="row"><div style="flex:0 0 auto"><button class="ghost" id="copyFile">Copy</button></div>
         <div style="flex:0 0 auto"><button class="ghost" id="dlFile">Download x402-payto.json</button></div></div>
       <p class="note">After you publish, use <a href="#check">Check it now</a> below. The board picks it up within a day.</p>
     </div>
-    <p class="note" id="outWaiting">Your file and DNS record appear here once there's a signature.</p>
-    <p class="note" id="nonEvmNote" style="display:none">Signatures are only defined for 0x… addresses so far, so this record is
-      unsigned. It still binds the address to your domain through DNS (level <code>dns</code>).</p>
+    <p class="note" id="outWaiting">Fill in your domain and payout address, and your record appears here.</p>
   </div>
 </div>
 
@@ -251,69 +262,96 @@ function render() {
   $("nsOtherBox").style.display = other && $("ns").value === "other" ? "block" : "none";
   $("nonEvmNote").style.display = other ? "block" : "none";
   if (other) return renderNonEvm(s);
-  const ready = validDomain(s.domain) && validAddr(s.addr) && s.issued;
+  const ready = validDomain(s.domain) && validAddr(s.addr);
   $("message").textContent = ready ? message(s)
     : (!validDomain(s.domain) ? "Enter the domain your endpoints run on." : "Enter a 0x… payout address.");
-  $("sign").disabled = !ready; $("copyMsg").disabled = !ready;
-  const sigOk = /^0x[0-9a-fA-F]{130,}$/.test(s.sig);
-  $("out").classList.toggle("show", ready && sigOk);
-  $("outWaiting").style.display = ready && sigOk ? "none" : "block";
-  if (!(ready && sigOk)) { hideOneClick(); return; }
-  const file = { version: 1, domain: s.domain, payTo: [{ address: s.addr, issued: s.issued, signature: s.sig }] };
+  $("sign").disabled = $("copyMsg").disabled = !(ready && s.issued);
+  $("signBox").style.display = "block";
+  // A signature covers the domain, address and date, so it's dropped when one of them changes.
+  if (!s.sig) signedFor = null;
+  else if (ready && signedFor === null) signedFor = message(s);
+  else if (signedFor !== null && signedFor !== message(s)) {
+    signedFor = null; s.sig = ""; $("sig").value = "";
+    status("You changed something the signature covers, so it was cleared. Sign again if you want one.", "err");
+  }
+  const sigOk = /^0x[0-9a-fA-F]{130,}$/.test(s.sig) && !!s.issued, badSig = s.sig !== "" && !sigOk;
+  $("out").classList.toggle("show", ready && !badSig);
+  $("outWaiting").style.display = ready && !badSig ? "none" : "block";
+  $("outWaiting").textContent = badSig ? "That doesn't look like a whole signature. Paste it again, or clear it to publish without one."
+    : "Fill in your domain and payout address, and your record appears here.";
+  if (!ready || badSig) { hideOneClick(); return; }
+  if (!sigOk) s.sig = "";
+  const entry = sigOk ? { address: s.addr, issued: s.issued, signature: s.sig } : { address: s.addr };
+  const value = "v=x402payto1; a=" + s.addr + (sigOk ? "; d=" + s.issued + "; s=" + s.sig : "");
+  show(s, value, entry, sigOk, { address: s.addr, ...(sigOk ? { issued: s.issued, signature: s.sig } : {}) });
+}
+let signedFor = null;
+
+/** Fills in the record, the file and the one-click button. `click` is what the button's API needs, or null. */
+function show(s, value, entry, signed, click) {
   $("fileUrl").textContent = "https://" + s.domain + "/.well-known/x402-payto.json";
-  $("fileOut").textContent = JSON.stringify(file, null, 2);
+  $("fileOut").textContent = JSON.stringify({ version: 1, domain: s.domain, payTo: [entry] }, null, 2);
+  $("fileUnsigned").style.display = signed ? "none" : "inline";
   const shared = SHARED.some(x => s.domain === x || s.domain.endsWith("." + x));
-  $("dnsBlock").style.display = shared ? "none" : "block";
+  $("dnsHead").style.display = $("dnsBlock").style.display = shared ? "none" : "block";
   $("dnsShared").style.display = shared ? "block" : "none";
+  if (shared && !signed) $("signBox").open = true;   // the file needs the signature
   $("txtName").textContent = "_x402-payto." + s.domain;
   $("txtShort").textContent = "_x402-payto" + (s.domain.split(".").length > 2 ? "." + s.domain.split(".").slice(0, -2).join(".") : "");
-  $("txtValue").textContent = "v=x402payto1; a=" + s.addr + "; d=" + s.issued + "; s=" + s.sig;
-  if (!shared) oneClickSoon(s); else $("oneClick").style.display = "none";
+  $("txtValue").textContent = value;
+  if (!shared && click) oneClickSoon(s.domain, click); else hideOneClick();
 }
-// One click: when the domain's DNS provider supports Settle Watch's Domain Connect template, a signed link to the
-// provider's own page, where the seller sees this exact record and approves it. Otherwise nothing is shown.
-let oneClickTimer = null, oneClickUrl = null, oneClickFor = "";
-function oneClickSoon(s) {
-  const key = [s.domain, s.addr, s.issued, s.sig].join("|");
-  if (key === oneClickFor) return;
-  oneClickFor = key; oneClickUrl = null; $("oneClick").style.display = "none";
+
+// One click: when the domain's DNS provider supports Settle Watch's Domain Connect templates, a signed link to the
+// provider's own page, where the seller sees the exact record and approves it. It opens in a new tab, so this page is
+// still here to check the result.
+let oneClickTimer = null, oneClickFor = "";
+function clearOneClick() {
   clearTimeout(oneClickTimer);
+  $("oneClick").style.display = $("noOneClick").style.display = "none";
+  $("oneClickBtn").removeAttribute("href");
+  $("dnsHead").textContent = "A DNS record (recommended)";
+}
+function hideOneClick() { oneClickFor = ""; clearOneClick(); }
+function oneClickSoon(domain, click) {
+  const q = new URLSearchParams({ domain, ...click }).toString();
+  if (q === oneClickFor) return;
+  clearOneClick(); oneClickFor = q;
   oneClickTimer = setTimeout(async () => {
-    const q = new URLSearchParams({ domain: s.domain, address: s.addr, issued: s.issued, signature: s.sig });
     try {
-      const r = await fetch("https://api.settlewatch.com/v1/domain-connect?" + q.toString(), { cache: "no-store" }).then((x) => x.json());
-      if (oneClickFor !== key || !r.supported || !/^https:\/\//.test(r.url || "")) return;
-      oneClickUrl = r.url;
-      $("oneClickBtn").textContent = "Publish with one click at " + r.provider;
-      $("oneClickNote").textContent = (r.signature_checked === false
-        ? "Careful: this signature doesn't match the address. Sign again with that wallet first. " : "") +
-        r.provider + " shows you this exact record and asks you to approve it. Nothing is changed until you do.";
-      $("oneClick").style.display = "block";
+      const r = await fetch("https://api.settlewatch.com/v1/domain-connect?" + q, { cache: "no-store" }).then((x) => x.json());
+      if (oneClickFor !== q) return;
+      if (r.supported && /^https:\/\//.test(r.url || "")) {
+        $("oneClickBtn").href = r.url;
+        $("oneClickBtn").textContent = "Publish with one click at " + r.provider;
+        $("oneClickValue").textContent = r.record.name + "\n" + r.record.value;
+        $("oneClickNote").textContent = (r.signature_checked === false
+          ? "Careful: this signature doesn't match the address. Sign again with that wallet first. " : "") +
+          r.provider + " shows you this record and asks you to approve it. Nothing is changed until you do. Then come back and press Check my proof.";
+        $("oneClick").style.display = "block";
+        $("dnsHead").textContent = "Or add the DNS record yourself";
+      } else if (r.reason === "provider_unsupported" || r.reason === "template_not_supported") {
+        $("noOneClick").textContent = "One click works when a domain's DNS is on Cloudflare. For yours, copy the record below.";
+        $("noOneClick").style.display = "block";
+      }
     } catch (e) {}
   }, 600);
 }
-$("oneClickBtn").onclick = () => { if (oneClickUrl) window.location.href = oneClickUrl; };
+
 // A non-EVM address: no signing step (not defined for these yet); the record and file entry carry n= / namespace.
-function hideOneClick() { oneClickFor = ""; oneClickUrl = null; $("oneClick").style.display = "none"; }
+const SOLANA = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 function renderNonEvm(s) {
-  hideOneClick();
-  const ready = validDomain(s.domain) && validNs(s.ns);
-  $("message").textContent = !validDomain(s.domain) ? "Enter the domain your endpoints run on."
-    : !validNs(s.ns) ? "Enter the chain's CAIP-2 namespace (3 to 8 lowercase letters, digits or dashes)."
-    : "No signature for this address: signatures are only defined for 0x… addresses so far. Publish the record below.";
-  $("sign").disabled = true; $("copyMsg").disabled = true;
+  $("signBox").style.display = "none";
+  const badSol = s.ns === "solana" && !/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s.addr);
+  const ready = validDomain(s.domain) && validNs(s.ns) && !badSol;
   $("out").classList.toggle("show", ready);
   $("outWaiting").style.display = ready ? "none" : "block";
-  if (!ready) return;
-  const file = { version: 1, domain: s.domain, payTo: [{ address: s.addr, namespace: s.ns }] };
-  $("fileUrl").textContent = "https://" + s.domain + "/.well-known/x402-payto.json";
-  $("fileOut").textContent = JSON.stringify(file, null, 2);
-  const shared = SHARED.some(x => s.domain === x || s.domain.endsWith("." + x));
-  $("dnsBlock").style.display = shared ? "none" : "block";
-  $("dnsShared").style.display = shared ? "block" : "none";
-  $("txtName").textContent = "_x402-payto." + s.domain;
-  $("txtShort").textContent = "_x402-payto" + (s.domain.split(".").length > 2 ? "." + s.domain.split(".").slice(0, -2).join(".") : "");
-  $("txtValue").textContent = "v=x402payto1; a=" + s.addr + "; n=" + s.ns;
+  $("outWaiting").textContent = !validDomain(s.domain) ? "Enter the domain your endpoints run on."
+    : badSol ? "That doesn't look like a Solana address. Check it, or pick its chain above."
+    : "Enter the chain's CAIP-2 namespace (3 to 8 lowercase letters, digits or dashes).";
+  if (!ready) { hideOneClick(); return; }
+  show(s, "v=x402payto1; a=" + s.addr + "; n=" + s.ns, { address: s.addr, namespace: s.ns }, false,
+    s.ns === "solana" ? { address: s.addr, network: SOLANA } : null);
 }
 ["domain", "addr", "issued", "sig", "nsOther"].forEach(id => $(id).addEventListener("input", render));
 $("ns").addEventListener("change", render);
@@ -351,7 +389,7 @@ $("sign").onclick = async () => {
     const hex = "0x" + Array.from(new TextEncoder().encode(message(s))).map(b => b.toString(16).padStart(2, "0")).join("");
     const sig = await window.ethereum.request({ method: "personal_sign", params: [hex, s.addr] });
     $("sig").value = sig;
-    status("Signed. Now publish one of the options below.", "ok");
+    status("Signed. The record and file below now carry your signature.", "ok");
     render();
   } catch (e) {
     status("Signing didn't finish: " + (e && e.message ? e.message : e), "err");
