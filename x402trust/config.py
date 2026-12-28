@@ -126,7 +126,7 @@ CHAIN_ENABLED = os.environ.get("X402T_CHAIN", "1") == "1"
 # Daily private snapshot of facilitator settlement wallets (balance, nonce, reverted transactions).
 FACILITATORS_ENABLED = os.environ.get("X402T_FACILITATORS", "1") == "1"
 CHAIN_WINDOW_DAYS = int(os.environ.get("X402T_CHAIN_WINDOW_DAYS", "30"))
-CHAIN_BLOCK_STEP = int(os.environ.get("X402T_CHAIN_BLOCK_STEP", "5000"))
+CHAIN_BLOCK_STEP = int(os.environ.get("X402T_CHAIN_BLOCK_STEP", "10000"))
 CHAIN_GROUP = int(os.environ.get("X402T_CHAIN_GROUP", "200"))
 CHAIN_MAX_SECONDS = int(os.environ.get("X402T_CHAIN_MAX_SECONDS", "900"))
 # Free public Base RPCs rate-limit hard, so the payment check spreads its requests over several
@@ -138,7 +138,6 @@ CHAIN_RPC_URLS = [u.strip() for u in (
                      "https://1rpc.io/base").split(",")) if u.strip()]
 CHAIN_MAX_WAIT = int(os.environ.get("X402T_CHAIN_MAX_WAIT", "300"))  # seconds to sit out rate limits before stopping
 CHAIN_MIN_INTERVAL = float(os.environ.get("X402T_CHAIN_MIN_INTERVAL", "0.3"))  # seconds between requests
-BASE_BLOCK_SECONDS = 2
 # Solana USDC payments (chain_sol.py). Public RPCs are slow and strict, so each run is capped.
 SOL_ENABLED = os.environ.get("X402T_SOLANA", "1") == "1"
 SOL_RPC_URLS = [u.strip() for u in os.environ.get(

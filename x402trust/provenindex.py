@@ -70,10 +70,9 @@ def compute(conn, days=WINDOW_DAYS, now=None):
     now = now or datetime.now(timezone.utc)
     since = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     until = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    row = conn.execute("SELECT value FROM chain_meta WHERE key='head'").fetchone()
-    if not row:
+    ready_from = chain.ready_from(conn)
+    if ready_from is None:
         return None
-    ready_from = int(row[0]) - int(2 * 86400 / config.BASE_BLOCK_SECONDS)
     ready = {a for a, s in conn.execute("SELECT address, synced_to FROM chain_addresses") if s and s >= ready_from}
 
     excluded = {(a or "").lower() for h, a in conn.execute("SELECT host, address FROM payout_proofs") if h in OWN_HOSTS}

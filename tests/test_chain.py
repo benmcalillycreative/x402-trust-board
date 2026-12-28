@@ -16,7 +16,10 @@ USDC = chain.USDC_BASE
 A = "0x" + "aa" * 20          # honest seller (host-a)
 B, B2 = "0x" + "bb" * 20, "0x" + "b2" * 20   # host-b asks for B, and also lists B2 (its own wallet)
 C = "0x" + "cc" * 20          # host-c: nearly all money from one outside wallet
-STATE = {"head": 20_000_000, "logs": [], "calls": 0, "max_range": 50_000}
+# Base today: five blocks a second since the Denim upgrade. The fake node's head is where the real one would be.
+HEAD = chain.DENIM[0] + int((time.time() - chain.DENIM[1]) * 5)
+DAY = 432_000
+STATE = {"head": HEAD, "logs": [], "calls": 0, "max_range": 50_000}
 
 
 def pad(a):
@@ -117,7 +120,7 @@ class OnChain(unittest.TestCase):
                      "'2026-01-01T00:00:00Z','GET',?,?,?,'{}')", (chain.CHAIN, USDC, B2))
         conn.commit()
         h = STATE["head"]
-        old = h - int(31 * 86400 / 2)  # outside the window: must be ignored
+        old = h - 31 * DAY  # outside the window: must be ignored
         STATE["logs"] = (
             [transfer(h - 1000 * i, "0x" + "%040x" % (i + 1), A, 0.01) for i in range(25)]   # 25 customers
             + [transfer(old, "0x" + "9" * 40, A, 5.0)]
@@ -236,7 +239,7 @@ class OnChain(unittest.TestCase):
         head = int(self.conn.execute("SELECT value FROM chain_meta WHERE key='head'").fetchone()[0])
         E = "0x" + "ee" * 20
         self.conn.execute("INSERT OR REPLACE INTO chain_addresses VALUES (?, ?, '2026-11-13T00:00:00Z')",
-                          (E, head - int(10 * 86400 / 2)))
+                          (E, head - 10 * DAY))
         self.conn.commit()
         self.assertNotIn(E, chain.summaries(self.conn), "10 days behind the head: still backfilling")
         self.conn.execute("DELETE FROM chain_addresses WHERE address=?", (E,))
@@ -254,7 +257,7 @@ class OnChain(unittest.TestCase):
                               "VALUES (?,?,'healthy',402,?,?)", (res, now, chain.CHAIN, addr))
             self.conn.execute("INSERT OR REPLACE INTO chain_addresses VALUES (?,?,?)", (addr, synced, now))
         add("half.example", "0x" + "71" * 20, head)                        # caught up
-        add("half.example", "0x" + "72" * 20, head - int(6 * 86400 / 2))  # 6 days behind
+        add("half.example", "0x" + "72" * 20, head - 6 * DAY)  # 6 days behind
         for i in range(7):                                                 # a fresh address per request
             add("rotate.example", "0x%040x" % (0x900 + i), head)
         self.conn.commit()

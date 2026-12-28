@@ -16,8 +16,10 @@ How: eth_getLogs over the USDC contract, filtered to Transfer events whose recip
 is one of our addresses. The scan is incremental. Each address remembers the last
 block it was synced to, a new address is backfilled 30 days, and every run is capped
 in time so a slow public RPC just means the backfill finishes over a few cycles.
-Block times are estimated from the chain head (Base makes a block every 2 seconds),
-which saves one RPC call per block.
+Block times are worked out from known points (Clock), which saves one RPC call per block. Base made a block every
+2 seconds until its Denim upgrade on November 5, 2026 and makes five a second since. Until December 28, 2026 this
+module still assumed 2 seconds, so a new address was backfilled 3 days instead of 30 and payments were dated up to
+a couple of days early; _repair() puts that right once.
 
 Once the incoming scan is caught up, the same addresses are scanned for USDC going out
 (chain_outgoing), with whatever time is left in the run. That feeds outside_buyers(): how
@@ -25,6 +27,7 @@ much of a seller's income comes from distinct outside buyers rather than its own
 wallets it pays. Those numbers are private for now (`python -m x402trust buyers HOST`).
 """
 
+import bisect
 import http.client
 import json
 import time
@@ -78,7 +81,75 @@ CREATE TABLE IF NOT EXISTS chain_meta (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
+-- When the chain head was at which block, one row per run: how Clock notices if Base changes speed again.
+CREATE TABLE IF NOT EXISTS chain_clock (
+    block INTEGER PRIMARY KEY,
+    ts    INTEGER NOT NULL
+);
+-- Blocks an address still has to be read for, before the ones it was first read from (see _repair).
+CREATE TABLE IF NOT EXISTS chain_gaps (
+    direction TEXT NOT NULL,       -- 'in' or 'out'
+    address   TEXT NOT NULL,
+    lo        INTEGER NOT NULL,    -- next block to read
+    hi        INTEGER NOT NULL,
+    PRIMARY KEY (direction, address)
+);
 """
+
+
+# Base's genesis, and its Denim upgrade (November 5, 2026, 18:00 UTC): one block every 2 seconds between them.
+GENESIS = (0, 1686789347)
+DENIM = (53_556_127, 1793901600)
+BLOCKS_PER_DAY = 432_000        # since Denim; used only where no clock has been stored yet
+OLD_BACKFILL = 1_296_000        # blocks in 30 days at the old speed: what a new address was read back for
+
+
+class Clock:
+    """Block number <-> time, by drawing straight lines between known (block, unix time) points. Exact while the
+    speed is constant between two points; before the first point and after the last it keeps the nearest speed."""
+
+    def __init__(self, points):
+        pts = []
+        for b, t in sorted(set(points)):
+            if not pts or (b > pts[-1][0] and t > pts[-1][1]):
+                pts.append((b, t))
+        if len(pts) < 2:
+            pts = [GENESIS, DENIM]
+        self.blocks, self.times = [p[0] for p in pts], [p[1] for p in pts]
+
+    @staticmethod
+    def _line(xs, ys, x):
+        i = min(max(bisect.bisect_right(xs, x), 1), len(xs) - 1)
+        return ys[i - 1] + (x - xs[i - 1]) * (ys[i] - ys[i - 1]) / (xs[i] - xs[i - 1])
+
+    def time_of(self, block):
+        return self._line(self.blocks, self.times, block)
+
+    def block_at(self, unix_time):
+        return max(0, int(self._line(self.times, self.blocks, unix_time)))
+
+    def iso(self, block):
+        return datetime.fromtimestamp(self.time_of(block), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def clock(conn, now_block=None, now_ts=None):
+    """The clock from what earlier runs stored, plus the head just read."""
+    points = [tuple(r) for r in conn.execute("SELECT block, ts FROM chain_clock")]
+    if now_block is not None:
+        points = [p for p in points if p[0] < now_block and p[1] < now_ts] + [(now_block, now_ts)]
+    top = max((b for b, _ in points), default=None)
+    return Clock([p for p in (GENESIS, DENIM) if top is None or p[0] < top] + points)
+
+
+def ready_from(conn):
+    """An address counts as read up to the head when it was read past this block: the head less two days."""
+    row = conn.execute("SELECT value FROM chain_meta WHERE key='head'").fetchone()
+    if not row:
+        return None
+    last = conn.execute("SELECT block, ts FROM chain_clock ORDER BY block DESC LIMIT 1").fetchone()
+    if last and last[0] == int(row[0]):
+        return clock(conn).block_at(last[1] - 2 * 86400)
+    return int(row[0]) - 2 * BLOCKS_PER_DAY
 
 
 class RangeTooBig(Exception):
@@ -233,20 +304,20 @@ def run(conn=None, log=print, budget_seconds=None):
     except RateLimited as exc:
         log(f"On-chain payments: skipped this cycle ({exc}); progress is kept")
         return {"addresses": 0, "transfers": 0, "finished": False, "rate_limited": True}
+    clk = clock(conn, now_block, now_ts)
+    ts_of = clk.iso
+    floor = clk.block_at(now_ts - config.CHAIN_WINDOW_DAYS * 86400)
+    _repair(conn, clk, floor)
     conn.execute("INSERT OR REPLACE INTO chain_meta VALUES ('head', ?)", (str(now_block),))
+    conn.execute("INSERT OR REPLACE INTO chain_clock VALUES (?, ?)", (now_block, now_ts))
+    conn.execute("DELETE FROM chain_clock WHERE ts < ?", (now_ts - 90 * 86400,))
     conn.commit()
-    window = int(config.CHAIN_WINDOW_DAYS * 86400 / config.BASE_BLOCK_SECONDS)
-    floor = max(0, now_block - window)
 
     addrs = tracked_addresses(conn)
     conn.executemany("INSERT OR IGNORE INTO chain_addresses (address, added) VALUES (?, ?)",
                      [(a, db.now()) for a in addrs])
     conn.commit()
     wanted = set(addrs)
-
-    def ts_of(block):
-        return datetime.fromtimestamp(now_ts - (now_block - block) * config.BASE_BLOCK_SECONDS,
-                                      timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     found, finished, limited = _scan(conn, "in", wanted, floor, now_block, ts_of, started, budget)
     # Then money going out of the same addresses, with whatever time is left. Incoming comes first: it's
@@ -258,8 +329,11 @@ def run(conn=None, log=print, budget_seconds=None):
         limited = limited or out_limited
     else:
         out_finished = False
+    # Last, the older days an address is still missing. New payments always come first.
+    if finished and out_finished and not limited:
+        limited = _fill_gaps(conn, floor, ts_of, started, budget)
 
-    cutoff = ts_of(max(0, now_block - int((config.CHAIN_WINDOW_DAYS + 5) * 86400 / config.BASE_BLOCK_SECONDS)))
+    cutoff = ts_of(clk.block_at(now_ts - (config.CHAIN_WINDOW_DAYS + 5) * 86400))
     # Keep per-day totals before the transfers expire (history.py); whole days only, so none is counted in part.
     cutoff = history.roll_up_base(conn, cutoff[:10])
     conn.execute("DELETE FROM chain_transfers WHERE ts < ?", (cutoff,))
@@ -272,6 +346,79 @@ def run(conn=None, log=print, budget_seconds=None):
         + (f"; stopped early: {limited}" if limited else ""))
     return {"addresses": len(addrs), "transfers": found, "finished": finished, "outgoing_finished": out_finished,
             "rate_limited": bool(limited)}
+
+
+def _store(conn, logs, direction, ts_of):
+    n = 0
+    for lg in logs:
+        topics = lg.get("topics") or []
+        if len(topics) < 3:
+            continue
+        block = int(lg["blockNumber"], 16)
+        frm, to = "0x" + topics[1][-40:].lower(), "0x" + topics[2][-40:].lower()
+        row = (lg["transactionHash"], int(lg["logIndex"], 16), block, ts_of(block))
+        value = int(lg.get("data") or "0x0", 16)
+        if direction == "in":
+            conn.execute("INSERT OR IGNORE INTO chain_transfers VALUES (?,?,?,?,?,?,?)", row + (to, frm, value))
+        else:
+            conn.execute("INSERT OR IGNORE INTO chain_outgoing VALUES (?,?,?,?,?,?,?)", row + (frm, to, value))
+        n += 1
+    return n
+
+
+def _repair(conn, clk, floor):
+    """Once: undo what counting 2 seconds a block did after Denim. Re-dates the payments still stored (their block
+    numbers were always right) and notes which older days each address was never read for, for _fill_gaps. Days already
+    rolled into chain_daily keep the dates they were given: the payments behind them are gone."""
+    if conn.execute("SELECT 1 FROM chain_meta WHERE key='denim_repair'").fetchone():
+        return
+    conn.create_function("block_ts", 1, clk.iso)
+    for table in ("chain_transfers", "chain_outgoing"):
+        conn.execute(f"UPDATE {table} SET ts = block_ts(block) WHERE block > ? AND ts <> block_ts(block)", (DENIM[0],))
+    margin = 50_000
+    first_out = conn.execute("SELECT MIN(block) FROM chain_outgoing").fetchone()[0]
+    outs = {a for (a,) in conn.execute("SELECT address FROM chain_out_sync WHERE synced_to IS NOT NULL")}
+    for addr, added in conn.execute("SELECT address, added FROM chain_addresses WHERE synced_to IS NOT NULL").fetchall():
+        try:
+            since = datetime.strptime(added, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except (TypeError, ValueError):
+            continue
+        read_from = clk.block_at(since) - OLD_BACKFILL
+        if read_from > floor:
+            conn.execute("INSERT OR IGNORE INTO chain_gaps VALUES ('in', ?, ?, ?)", (addr, floor, read_from + margin))
+        if addr in outs:
+            # Money out has only been read since that scan was added, for every address at once.
+            out_from = max(read_from, first_out or 0)
+            if out_from > floor:
+                conn.execute("INSERT OR IGNORE INTO chain_gaps VALUES ('out', ?, ?, ?)", (addr, floor, out_from + margin))
+    conn.execute("INSERT OR REPLACE INTO chain_meta VALUES ('denim_repair', ?)", (db.now(),))
+    conn.commit()
+
+
+def _fill_gaps(conn, floor, ts_of, started, budget):
+    """Read the older blocks in chain_gaps with the time that's left. Returns why it stopped early, or None."""
+    step, group_size = config.CHAIN_BLOCK_STEP, config.CHAIN_GROUP
+    for direction in ("in", "out"):
+        conn.execute("UPDATE chain_gaps SET lo = ? WHERE direction = ? AND lo < ?", (floor, direction, floor))
+        while True:
+            conn.execute("DELETE FROM chain_gaps WHERE lo > hi")
+            conn.commit()
+            lo = conn.execute("SELECT MIN(lo) FROM chain_gaps WHERE direction = ?", (direction,)).fetchone()[0]
+            if lo is None:
+                break
+            if time.monotonic() - started > budget:
+                return None
+            hi = lo + step - 1
+            group = [a for (a,) in conn.execute(
+                "SELECT address FROM chain_gaps WHERE direction = ? AND lo = ? ORDER BY address", (direction, lo))]
+            try:
+                for i in range(0, len(group), group_size):
+                    _store(conn, get_logs(lo, hi, group[i:i + group_size], direction), direction, ts_of)
+            except (RateLimited, RangeTooBig) as exc:
+                conn.commit()
+                return str(exc)[:120]
+            conn.execute("UPDATE chain_gaps SET lo = ? WHERE direction = ? AND lo = ?", (hi + 1, direction, lo))
+    return None
 
 
 def _scan(conn, direction, wanted, floor, now_block, ts_of, started, budget):
@@ -300,19 +447,7 @@ def _scan(conn, direction, wanted, floor, now_block, ts_of, started, budget):
                 limited = str(exc)[:120]
                 finished = False
                 break
-            for lg in logs:
-                topics = lg.get("topics") or []
-                if len(topics) < 3:
-                    continue
-                block = int(lg["blockNumber"], 16)
-                frm, to = "0x" + topics[1][-40:].lower(), "0x" + topics[2][-40:].lower()
-                row = (lg["transactionHash"], int(lg["logIndex"], 16), block, ts_of(block))
-                value = int(lg.get("data") or "0x0", 16)
-                if direction == "in":
-                    conn.execute("INSERT OR IGNORE INTO chain_transfers VALUES (?,?,?,?,?,?,?)", row + (to, frm, value))
-                else:
-                    conn.execute("INSERT OR IGNORE INTO chain_outgoing VALUES (?,?,?,?,?,?,?)", row + (frm, to, value))
-                found += 1
+            found += _store(conn, logs, direction, ts_of)
             conn.executemany(f"UPDATE {sync_table} SET synced_to=? WHERE address=?", [(hi, a) for a in group_all])
             conn.commit()
             lo = hi + 1
@@ -350,14 +485,14 @@ def summaries(conn):
             "SELECT to_addr, from_addr, value FROM chain_transfers WHERE ts >= ?", (since,)):
         rows[to].append((frm, value))
     synced = {a: s for a, s in conn.execute("SELECT address, synced_to FROM chain_addresses")}
-    row = conn.execute("SELECT value FROM chain_meta WHERE key='head'").fetchone()
     # Only addresses scanned up to (nearly) the chain head: a 30-day count that stops
     # partway through the backfill would look like a seller with no customers.
-    latest = int(row[0]) if row else max((s for s in synced.values() if s), default=0)
-    lag = int(2 * 86400 / config.BASE_BLOCK_SECONDS)
+    ready = ready_from(conn)
+    if ready is None:
+        ready = max((s for s in synced.values() if s), default=0) - 2 * BLOCKS_PER_DAY
     out = {}
     for addr, s in synced.items():
-        if s is None or s < latest - lag:
+        if s is None or s < ready:
             continue  # still backfilling: partial counts would mislead
         txs = rows.get(addr, [])
         mine = own.get(addr, set()) | {addr}
@@ -389,13 +524,14 @@ def outside_buyers(conn):
     """{address: {...}} for addresses scanned up to (nearly) the head both ways."""
     conn.executescript(SCHEMA)
     since = (datetime.now(timezone.utc) - timedelta(days=config.CHAIN_WINDOW_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    row = conn.execute("SELECT value FROM chain_meta WHERE key='head'").fetchone()
-    if not row:
+    since_block = ready_from(conn)
+    if since_block is None:
         return {}
-    ready_from = int(row[0]) - int(2 * 86400 / config.BASE_BLOCK_SECONDS)
+    missing = {a for (a,) in conn.execute("SELECT DISTINCT address FROM chain_gaps")}
     synced_in = {a: s for a, s in conn.execute("SELECT address, synced_to FROM chain_addresses")}
     synced_out = {a: s for a, s in conn.execute("SELECT address, synced_to FROM chain_out_sync")}
-    ready = {a for a, s in synced_in.items() if s and s >= ready_from and (synced_out.get(a) or 0) >= ready_from}
+    ready = {a for a, s in synced_in.items()
+             if s and s >= since_block and (synced_out.get(a) or 0) >= since_block and a not in missing}
     own = own_wallets(conn)
     incoming, outgoing = defaultdict(list), defaultdict(list)
     for to, frm, value, ts in conn.execute(

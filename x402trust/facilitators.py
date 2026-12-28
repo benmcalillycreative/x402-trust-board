@@ -29,7 +29,7 @@ from . import chain, config, db, netguard
 WALLETS_FILE = Path(__file__).with_name("facilitator_wallets.json")
 BLOCKSCOUT = "https://base.blockscout.com/api"
 SAMPLE_CAP = 1000            # transactions read per wallet per day; busier wallets are sampled (capped = 1)
-BLOCKS_PER_DAY = 43_200      # Base: one block every 2 s
+BLOCKS_PER_DAY = 432_000     # Base: five blocks a second since November 5, 2026
 EVERY_HOURS = 20             # one snapshot a day, whatever time the cycle runs
 PACE = 0.25                  # seconds between Blockscout requests (its public limit is 10 a second)
 MAX_SECONDS = 600
