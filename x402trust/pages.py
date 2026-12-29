@@ -133,7 +133,8 @@ BRAND_LINK = f'<a class="brand small" href="/">{SEAL_SVG}<span>Settle Watch</spa
 
 
 # Bump ?v= whenever og.png changes: X and LinkedIn keep the old picture for as long as its address stays the same.
-SHARE_IMAGE = "https://settlewatch.com/og.png?v=2"
+SHARE_IMAGE = "https://settlewatch.com/og.png?v=3"
+TAGLINE = "The record of who's really getting paid online, and what changed."
 
 
 def share_tags(title, description, image=SHARE_IMAGE):
@@ -152,7 +153,7 @@ def page(title, body, description="", alternate=None):
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">{alt}'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}">'
-            f'{share_tags(title, description or "Check an x402 seller before your agent pays it.")}'
+            f'{share_tags(title, description or TAGLINE)}'
             f'<style>{PAGE_CSS}</style>{BRAND_HEAD}</head><body><main>{BRAND_LINK}{body}{run_by()}</main></body></html>')
 
 
