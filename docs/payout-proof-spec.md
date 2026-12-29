@@ -18,6 +18,11 @@ the wallet's holder agrees. Clients and facilitators can check it before paying.
 
 It needs no change to x402 itself, no registry, and no transaction.
 
+**What it doesn't prove.** `verified` means the domain declares this address, and nothing more. It doesn't say who
+the business is, whether it is entitled to the money, or that a payment is approved. Those are separate checks (seller
+onboarding, an approved beneficiary, the payer's own limits and compliance rules). This draft sits beside them and
+replaces none of them. (Raised by skpanigrahy.)
+
 ## 2. Terms
 
 - **Seller domain**: the DNS name the paid resource is served from (`api.example.com`), or a parent of
@@ -172,6 +177,9 @@ signature from a wallet the domain has already proven:
   `mismatch` and a removed one still reads `forwarded`. The age rule for proofs (6.2) applies to lists too: a
   list isn't ignored for its age alone, and a client that applies its own maximum age treats the listed
   addresses as `absent` past it, never as `mismatch`. (Raised by iris, from a run against a live relay.)
+- `forwarded` says the host's signer declared this address as one it pays on someone's behalf. It doesn't say that the
+  seller behind it was vetted, is owed the money or is still approved. A marketplace stays responsible for checking its
+  sellers and for keeping the list current. (Raised by skpanigrahy.)
 - There is no host-wide "I am a relay" flag: a relay's own routes keep the full check, and only the
   addresses in the signed list are treated differently (6.2). (Shape proposed by iris.)
 
@@ -261,7 +269,11 @@ fix it.
 
 ## 6. Using proofs before paying
 
-Given a 402 response with `payTo = P` for a resource on host `H`:
+Given an `accepts` entry with `payTo = P` and its `network`, for a resource on host `H`:
+
+The input is one `accepts` entry, not the whole 402. A document that offers several networks or addresses gets one
+outcome for each entry the client is willing to pay. A `verified` on one entry says nothing about another, and a
+`mismatch` on an entry the client won't use doesn't block the one it will. (Raised by iris.)
 
 `H` is the host the client sent its request to. It MUST NOT be taken from the 402 itself (`resource.url` or anything else
 in the response): whoever swapped `payTo` on a hijacked server can also name a host that publishes no proof. When the
@@ -286,6 +298,15 @@ request was redirected, `H` is the host it was first sent to, and clients SHOULD
    family count here, and an address in the host's signed forwarded list is `forwarded`, not a mismatch
    (6.2).
 
+**Tie the result to the payment.** An outcome is for one `payTo` on one `network`. Clients MUST rely on it only for a payment to that address on that
+network: compare both with the payment about to be signed or sent, and check again if either has changed since (a new
+402, a retry with fresh requirements, an intermediary that supplies the destination). The proof doesn't cover the
+amount. A client that approves an amount SHOULD tie that approval to the same payment.
+
+**An outcome isn't an approval.** When software such as an AI agent drives the payment, an outcome SHOULD NOT by itself add a payee to an approved
+list or change one already on it. That stays with whoever set the agent's limits. (Both raised by
+skpanigrahy.)
+
 Step 4 is the point of this spec: once a seller publishes a proof, a hijacked endpoint can no longer
 silently redirect payments.
 
@@ -298,8 +319,8 @@ A live DNS lookup should not sit in front of every payment. Clients SHOULD:
    for at most 24 hours, and record when it was last fetched successfully, meaning a 200 with a body, or
    a 304 answering a strong `ETag` the client already holds (sent as `If-None-Match`). Clients MUST NOT
    revalidate the file by date (`If-Modified-Since`): a deploy that keeps file times changes the body
-   without changing `Last-Modified`, and the old claim would be kept forever. With no `ETag`, fetch the
-   whole file; it is at most 64 KB. A 304 that doesn't answer a held `ETag` is a failed fetch, not a pass.
+   without changing `Last-Modified`, and the old claim would be kept forever. With no strong `ETag`, fetch the
+   whole file again; it is at most 64 KB. A seller that wants cheaper revalidation has to serve one. A 304 that doesn't answer a held `ETag` is a failed fetch, not a pass.
 2. When the quoted `payTo` **is** in the cached set, pay. No lookup.
 3. When it **isn't**, look up DNS live (bypassing the cache) before deciding. An address swapped on a
    compromised server fails this re-check, because the attacker can't change the domain's DNS. An address
@@ -325,7 +346,7 @@ there.
 
 | Outcome | When | What the client does |
 |---|---|---|
-| `verified` | A proof that counts for the quote lists `P` (level per section 5). A verifier that keeps history reports `held` while `P` is still inside the hold (section 7) | Pay, unless `held`: then don't pay without confirmation (step 4). May show the level and the proof's `Issued` date |
+| `verified` | A proof that counts for the quote lists `P` (level per section 5). A verifier that keeps history reports `held` while `P` is still inside the hold (section 7) | This check doesn't stop the payment, unless `held`: then don't pay without confirmation (step 4). May show the level and the proof's `Issued` date |
 | `mismatch` | Proofs in `P`'s family exist and `P` isn't in any of them, nor in a valid forwarded list, after the live re-check (6.1, step 3). A listed address inside the hold is never a `mismatch` | Don't pay without confirmation (step 4) |
 | `forwarded` | `P` isn't one of the host's own addresses, but is in its validly signed forwarded list (3.2) | Normal policy, as for `absent`. Never shown as `verified`: the host declares it pays this address on someone's behalf, which says nothing about who that is |
 | `malformed` | A `_x402-payto` record or file exists but can't be parsed or names another domain | Report it to the seller; decide as if `absent`. It never blocks on its own |
@@ -465,6 +486,10 @@ Exceptions verifiers should handle:
   proof in one move). A first proof for the address already in use, or from a host with no history, counts
   at once. A proof binds an address to whoever runs the domain; it says nothing about whether that party is
   honest, which is what the rest of the board's record is for.
+- **The hold buys time. It doesn't prove the address is right.** It gives a seller or a monitor the chance to notice a
+  wrong one. On a domain taken over before any verifier had history, the first address seen may already be the wrong one,
+  and staying published for the length of the hold doesn't change that. A payer that onboarded the seller SHOULD check
+  the first payout address against the details it collected then, and rely on the hold for later changes. (Raised by skpanigrahy.)
 - There is no expiry field: a stale proof is removed, not timed out.
 - A relay's forwarded list changes with its listings. Each change is a new signed list (4.4); there is no
   hold for forwarded addresses, because `forwarded` never counts as `verified`. Verifiers with history MAY
@@ -521,6 +546,14 @@ Exceptions verifiers should handle:
   `poison_sellers_targeted_7d` in https://agenticfinancegraph.com/api/state; see #4320). An address seen before is
   not a verified one: payment destinations, including a seller's own payouts, SHOULD come from a proof or another
   verifiable source.
+- **Rollback:** a wallet signature stays valid after the seller retires that address, so anyone who can write the
+  record or the file can restore an old, honestly signed entry, and the most tempting one to restore is an
+  address retired because its key leaked. A client that remembers a domain's addresses catches a restore it has
+  already seen superseded; a client with no prior state can't. A signed manifest with a sequence floor, proposed
+  as a separate profile in #4320, addresses this.
+- **A valid signature isn't a current one.** It shows that the key holder signed, not that this is the latest address the
+  seller approved. A verifier with no history can't tell the two apart, so on a first check `verified` means the address
+  is bound to the domain in the record as served now. `history: none` is how a consumer sees that this is all it has. (Raised by skpanigrahy.)
 - **Privacy:** proofs publish an association between a domain and an address. That association is
   already public in every 402 response.
 - **Resolver trust:** verifiers SHOULD use DNSSEC-validating resolvers or DNS-over-HTTPS to a resolver
