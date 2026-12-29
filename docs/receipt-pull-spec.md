@@ -69,6 +69,9 @@ to this seller. A nonce that is `true` is read from the token contract's logs fo
 In this document a nonce is **paid** when the first case holds with a matching transfer, and **cancelled** in the
 second. A reader that can't get the logs doesn't know which one it is, and treats the answer as unknown.
 
+Both are read at a block with the confirmation depth the reader's own policy requires. A reorg can drop a
+cancellation, and the first authorization can then settle after all, until its `validBefore`.
+
 ### 4.1 Normalization per scheme
 
 | Scheme | `payer` | `nonce` | `tx` |
@@ -307,7 +310,8 @@ outcome:
    is `true`, read the logs to tell a payment from a cancellation (section 4).
 2. **Paid:** the payment happened. Pull the receipt (section 5) with that nonce. Never pay again for this
    purchase id. If the logs can't be read, treat it as paid.
-   **Cancelled:** no money moved and that nonce can never settle. The buyer MAY pay again, under a new purchase id.
+   **Cancelled:** no money moved and that nonce can never settle. Once the
+   cancellation has the confirmation depth in section 4, the buyer MAY pay again, under a new purchase id.
 3. **Unused:** the payment hasn't settled, and it may still be in flight: an authorization signed before the
    crash can land until its `validBefore`. Either re-send the same signed authorization if it survived, or wait
    until the latest `validBefore` the buyer could have signed has passed. To try again, sign a new authorization
