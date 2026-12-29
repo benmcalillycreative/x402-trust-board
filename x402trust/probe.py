@@ -281,13 +281,16 @@ def is_template(url):
 def classify_status(status, url=""):
     """Non-402, non-2xx answers, judged fairly:
     400/422  the server is up and wants input before quoting a price
+    405      the server is up and takes another method. A seller's own manifest often names only a URL, so we
+             ask with GET; a POST-only route saying so isn't down, and we don't POST to a route nobody said
+             to POST to (it may place an order or delete an account)
     404/410  gone, unless the listing is a route pattern we can't fill in
     401/403  on a route pattern: the server is refusing a made-up id (e.g. /inboxes/:inbox_id),
              which says nothing about whether the real route works
     429      we were rate limited: says nothing about the endpoint
     3xx      the server is up and points somewhere else
     """
-    if status in (400, 422):
+    if status in (400, 405, 422):
         return "needs_input"
     if status in (404, 410):
         return "inconclusive" if is_template(url) else "not_found"

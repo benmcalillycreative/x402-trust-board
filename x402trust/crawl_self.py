@@ -14,6 +14,7 @@ A manifest only names URLs. Price and pay-to come from each endpoint's live 402,
 """
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -24,6 +25,8 @@ PATH = "/.well-known/x402"
 MAX_PER_HOST = 100
 CHECK_EVERY_HOURS = 20
 MAX_ORIGINS_PER_RUN = 400   # spread the reading over cycles so one cycle never runs long
+
+OPEN_ROUTE = re.compile(r"…|\.\.\.|\*|/:[A-Za-z_]|\{[A-Za-z_]+\}|<[A-Za-z_]+>")  # a route with a part left to fill in
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS self_listed (
@@ -91,6 +94,8 @@ def parse(text, origin):
         url = it if isinstance(it, str) else (it.get("resource") or it.get("url")) if isinstance(it, dict) else None
         if not isinstance(url, str):
             continue
+        if isinstance(it, dict) and isinstance(it.get("route"), str) and OPEN_ROUTE.search(it["route"]):
+            continue  # "url": "/api/products", "route": "/api/products/…": the bare URL isn't a page to check
         p = urlsplit(url.strip())
         if p.scheme != o.scheme or not p.hostname or not _same_site(p.hostname.lower(), o.hostname):
             continue

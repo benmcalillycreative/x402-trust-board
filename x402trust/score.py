@@ -48,7 +48,7 @@ FLAG_TEXT = {
     "shared_wallet": "Pays to a wallet a different service lists",
     "free_but_listed": "Listed as paid but answered for free",
     "broken_terms": "Returns 402 without readable payment terms",
-    "dead": "Never answered in this window",
+    "dead": "Every check failed in this window",
     "gone": "Listed URL returns 404",
     "flaky": "Unreliable (under 90% uptime)",
     "test_network_only": "Listed on a live network but asks for test-network payment",
@@ -72,7 +72,7 @@ FLAG_TEXT = {
     "variable_price": "Variable pricing: charges after use, up to a ceiling",
     "long_payment_window": "Asks for a payment signature that stays valid for over an hour (it can be collected "
                            "any time in that window; most sellers ask for five minutes)",
-    "needs_input": "Wants input before quoting a price",
+    "needs_input": "Up, but wants input or another request method before quoting a price",
     "redirects": "Listed URL redirects elsewhere",
     "route_pattern": "Listed as a route pattern (e.g. /:id), partly checkable",
     "listing_farm": "One of thousands of near-identical listings from this host",
