@@ -414,13 +414,13 @@ def build_html(rows, crawl, onchain=None, proofs=None):
         )
 
     from .pages import share_tags  # here, not at the top: pages imports from this module
-    share = share_tags("Settle Watch: check an x402 seller before you pay",
-                       "Uptime, prices and payout-address proofs for thousands of agent-payable APIs, checked around the clock.")
+    share = share_tags("Settle Watch: the record of who's really getting paid",
+                       "Is the account really theirs, how long have they had it, and what changed. Watching the sellers AI agents pay.")
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><link rel="alternate" type="text/markdown" href="llms.txt" title="For AI agents">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Settle Watch</title>
-<meta name="description" content="Check an x402 seller before your agent pays it: uptime, prices and payout-address proofs for thousands of agent-payable APIs.">
+<meta name="description" content="The record of who's really getting paid online, and what changed. Check an x402, MPP or L402 seller before your agent pays: payout-address proofs, history, prices and uptime.">
 {share}
 <style>
 :root {{
@@ -509,8 +509,8 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
 </style>{BRAND_HEAD}</head>
 <body><main>
 <h1 class="brand">{SEAL_SVG}<span>Settle Watch</span></h1>
-<p class="pitch">Check an x402 seller before your agent pays it.</p>
-<p class="pitch2">Built on payout proofs: sellers publish their payout wallet in their own DNS, so a hijacked server can't send your agent's payment somewhere else. Plus weeks of history on every listing.</p>
+<p class="pitch">The record of who's really getting paid online, and what changed.</p>
+<p class="pitch2">When software pays somebody, it sees them for one second. It can't tell that the account changed this week. Settle Watch can, because it's been keeping track. Right now it watches the sellers AI agents pay, across x402, MPP and Lightning.</p>
 <div class="start">
   <div class="way"><b>In Claude, Cursor, Grok or any MCP client</b><span>Add the connector, free, no key:</span><code>https://api.settlewatch.com/mcp</code>
     <p class="howto"><a href="{CURSOR_INSTALL}">Add to Cursor</a> · Claude: Settings, Connectors, Add custom connector, paste the address · Claude Code: <code>claude mcp add --transport http settle-watch https://api.settlewatch.com/mcp</code> · Grok: tell it "add the MCP server https://api.settlewatch.com/mcp" · <a href="https://glama.ai/mcp/connectors/io.github.benmcalillycreative/settle-watch">Listed on Glama</a></p></div>
@@ -519,7 +519,7 @@ h2 {{ font-size:17px; margin:30px 0 4px; }}
     <p class="howto">Not showing up in the Bazaar? <a href="listing.html">Run the free listing check</a></p></div>
   <p class="more"><a href="https://github.com/benmcalillycreative/x402-trust-board/tree/main/packages/x402-trust-guard">Guard docs</a> · <a href="method.html">What it checks, and what it can't</a><br>Guides: <a href="verify-x402-seller.html">verify a seller before paying</a> · <a href="x402-payout-proof.html">what a payout proof is</a> · <a href="x402-payment-security.html">security checklist</a></p>
 </div>
-<p class="sub">An agent paying for an API can check what's true right this second. What it can't know is history: it sees a seller for one second, so it can't tell that the payout wallet changed this week, that the endpoint has been failing for days, or that the price no longer matches the listing. Settle Watch keeps that history for every listing in the x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 services in 402 Index, checking each one without paying, and answers one question before an agent pays: given everything seen so far, is this safe? It never holds or moves the payment. And the part about the wallet, you can confirm without trusting Settle Watch at all, because a seller's payout proof lives in the seller's own DNS.</p>
+<p class="sub">Settle Watch keeps the history of every listing in the x402 Bazaar, Circle's Agent Marketplace, the MPP directory and L402 services in 402 Index, and checks each one without paying. Before an agent pays, it answers one question: given everything seen so far, is this safe? It catches a payout wallet that changed this week, an endpoint that's been failing for days, and a price that no longer matches the listing. It never holds or moves the payment. You don't have to take its word on the wallet, either. A seller who proves a wallet publishes it in their own DNS, so anyone can look it up.</p>
 <p class="muted">{crawl_line}</p>
 <div class="stats">
   <div class="stat"><b>{total:,}</b><span>endpoints listed</span></div>

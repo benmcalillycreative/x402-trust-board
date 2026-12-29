@@ -183,7 +183,7 @@ def seller_md(d):
             row += f" {_cell(vt or 'n/a')}" + (f" ([evidence]({rec}))" if rec else "") + " |"
         out.append(row)
     if any_v:
-        out.append("\nDelivered: vet402's record of paid calls it watched (vet402.com, CC BY 4.0); not part of the grade.")
+        out.append("\nDelivered: vet402's record of paid calls it made (vet402.com, CC BY 4.0); not part of the grade.")
     out += ["", f"Before paying any of these, check the live terms: `GET {API}/v1/check?url=<endpoint>&payTo=<address>` "
                 f"or the `check_payment` tool on the MCP server at {API}/mcp.",
             f"HTML: {d.get('page') or BOARD + 'seller/' + host + '.html'} · JSON: {BOARD}seller/{host}.json", ""]

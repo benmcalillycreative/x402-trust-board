@@ -55,7 +55,22 @@ A pull identifies one payment by **(network, payer, nonce)**, with the settlemen
 
 The buyer always has its own address and the nonce it signed, even when the response died and the facilitator
 holds the hash. The nonce is enough to check the chain directly: for EIP-3009 tokens (USDC among them),
-`authorizationState(payer, nonce)` says whether that authorization was used.
+`authorizationState(payer, nonce)` says whether that nonce is spent.
+
+**Spent is not the same as paid.** `authorizationState` also returns `true` after the payer calls
+`cancelAuthorization`, and it doesn't say who was paid or how much. So `true` alone MUST NOT be read as a payment
+to this seller. A nonce that is `true` is read from the token contract's logs for that `(authorizer, nonce)`:
+
+- **`AuthorizationUsed`:** money moved. It is this payment only if the `Transfer` made by that authorization, in the
+  same transaction, goes from the payer to the seller's `payTo` for the expected amount. Otherwise the payer spent
+  the nonce somewhere else.
+- **`AuthorizationCanceled`:** no money moved, and this authorization can never settle.
+
+In this document a nonce is **paid** when the first case holds with a matching transfer, and **cancelled** in the
+second. A reader that can't get the logs doesn't know which one it is, and treats the answer as unknown.
+
+Both are read at a block with the confirmation depth the reader's own policy requires. A reorg can drop a
+cancellation, and the first authorization can then settle after all, until its `validBefore`.
 
 ### 4.1 Normalization per scheme
 
@@ -73,7 +88,8 @@ before broadcast, the seller sees it once the transaction lands. So the nonce is
 The used-on-chain check is a scan of the buyer's address, not a single lookup. Transactions the buyer signed
 index under the buyer's address, but `getSignaturesForAddress` returns only each transaction's first
 signature (its ID, the fee payer's), so the seller fetches each candidate with `getTransaction` and matches the
-nonce against its full signature list. A match proves `used`. The scan SHOULD be bounded by time, from shortly
+nonce against its full signature list. A match proves `used`. It is a payment to this seller only if that
+transaction succeeded and transferred the expected amount to the seller's `payTo`. The scan SHOULD be bounded by time, from shortly
 before the payment to the blockhash expiry below, so a busy address isn't walked without end.
 
 A miss proves `unused` only once the transaction can no longer land. A Solana transaction is valid only while
@@ -166,7 +182,7 @@ The buyer signs again with that `challenge`. The seller accepts each challenge o
 | `delivered` | Settled, and the seller has a record of delivering. | Keep the receipt. Fetch the content again through `redelivery` if offered. |
 | `pending` | Verified but not yet settled, the window in a two-phase settle. | Wait for `Retry-After` and pull again. **Don't pay again.** |
 | `credited` | Settled, but no delivery was recorded (the process died, or settlement succeeded after the handler failed). The seller makes the buyer whole. | Use the `credit`: a refund transaction, or a balance or one-time token for the same resource. |
-| `not_found` | No record, and the chain shows the nonce **unused**. Nothing was settled. | It's safe to retry the purchase, ideally re-sending the same signed authorization so it can settle at most once. |
+| `not_found` | No record, and the chain shows no payment to this seller for the nonce: it is **unused**, or it was cancelled, or it paid somebody else (section 4). Nothing was settled here. | If the nonce is unused, it's safe to retry the purchase, ideally re-sending the same signed authorization so it can settle at most once. |
 
 ```json
 {
@@ -216,8 +232,12 @@ Receipt extension SHOULD include its signed receipt.
 
 **The rule that makes `not_found` trustworthy.** Before answering `not_found`, a seller MUST check the chain for
 the nonce (`authorizationState` on EIP-3009 tokens, or the transaction for schemes keyed on it). If the chain
-says the nonce was used but the seller has no record, which is the crashed-after-settle case, the answer is
-never `not_found`. The seller records the payment and answers `delivered` (if it can still serve) or `credited`.
+says the nonce was paid (section 4) but the seller has no record, which is the crashed-after-settle case, the
+answer is never `not_found`. The seller records the payment and answers `delivered` (if it can still serve) or
+`credited`. A nonce that was cancelled, or that paid somebody else, is not a payment to this seller: the answer is
+`not_found`, and the seller MUST NOT serve or credit it. Without this check, a buyer could cancel an authorization,
+or spend it elsewhere, and pull a credit for money that never arrived. If the seller can't read the logs, the
+answer is `pending`.
 Where the chain can't show a nonce is unused yet (on Solana, before the transaction's blockhash expires; see
 section 4.1), the answer is `pending`, never `not_found`.
 
@@ -286,9 +306,12 @@ in a library, gives none of this protection and SHOULD NOT be used.
 **Recovering.** After a crash, for each journal entry that was signed or about to be signed and has no recorded
 outcome:
 
-1. Recompute the nonce from the purchase id and ask the token contract `authorizationState(payer, nonce)`.
-2. **Used:** the payment happened. Pull the receipt (section 5) with that nonce. Never pay again for this
-   purchase id.
+1. Recompute the nonce from the purchase id and ask the token contract `authorizationState(payer, nonce)`. If it
+   is `true`, read the logs to tell a payment from a cancellation (section 4).
+2. **Paid:** the payment happened. Pull the receipt (section 5) with that nonce. Never pay again for this
+   purchase id. If the logs can't be read, treat it as paid.
+   **Cancelled:** no money moved and that nonce can never settle. Once the
+   cancellation has the confirmation depth in section 4, the buyer MAY pay again, under a new purchase id.
 3. **Unused:** the payment hasn't settled, and it may still be in flight: an authorization signed before the
    crash can land until its `validBefore`. Either re-send the same signed authorization if it survived, or wait
    until the latest `validBefore` the buyer could have signed has passed. To try again, sign a new authorization

@@ -133,7 +133,8 @@ BRAND_LINK = f'<a class="brand small" href="/">{SEAL_SVG}<span>Settle Watch</spa
 
 
 # Bump ?v= whenever og.png changes: X and LinkedIn keep the old picture for as long as its address stays the same.
-SHARE_IMAGE = "https://settlewatch.com/og.png?v=2"
+SHARE_IMAGE = "https://settlewatch.com/og.png?v=3"
+TAGLINE = "The record of who's really getting paid online, and what changed."
 
 
 def share_tags(title, description, image=SHARE_IMAGE):
@@ -152,7 +153,7 @@ def page(title, body, description="", alternate=None):
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">{alt}'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{esc(title)}</title><meta name="description" content="{esc(description)}">'
-            f'{share_tags(title, description or "Check an x402 seller before your agent pays it.")}'
+            f'{share_tags(title, description or TAGLINE)}'
             f'<style>{PAGE_CSS}</style>{BRAND_HEAD}</head><body><main>{BRAND_LINK}{body}{run_by()}</main></body></html>')
 
 
@@ -387,7 +388,7 @@ def seller_page(host, rows, levels, proofs, host_notes, site, onchain, teppi_kep
                 + ('<p class="muted">The Teppi column is Teppi\'s result from calls it paid for, read from its daily '
                    'index; it isn\'t part of the grade. Each links to Teppi\'s signed scorecard.</p>' if any_teppi else "")
                 + ('<p class="muted">The Delivered column is <a href="https://vet402.com" rel="nofollow noopener">vet402</a>\'s '
-                   'record of paid calls it watched in the last 30 days (CC BY 4.0). It isn\'t part of the grade, and a '
+                   'record of paid calls it made in the last 30 days (CC BY 4.0). It isn\'t part of the grade, and a '
                    'call or two proves little either way, and a seller that recognizes vet402\'s wallets could treat it '
                    'differently (<a href="https://vet402.com/observatory/methodology" rel="nofollow noopener">their '
                    'methodology</a>). Each links to vet402\'s evidence.</p>' if any_vet else "")
@@ -468,7 +469,7 @@ def seller_json(host, rows, proofs, name, onchain=None, checked_at=None, held=No
             # Teppi's line in its daily index (calls Teppi paid for). Beside the grade, never in it.
             "teppi": ({k: r["teppi"].get(k) for k in ("tier", "band", "sample_count", "defects", "scorecard")}
                       if r.get("teppi") else None),
-            # vet402's record of paid calls it watched (30 days, CC BY 4.0). Beside the grade, never in it.
+            # vet402's record of paid calls it made (30 days, CC BY 4.0). Beside the grade, never in it.
             "vet402": ({k: r["vet402"].get(k) for k in ("attempts", "delivered", "not_delivered", "last_delivered",
                                                          "record_url")} if r.get("vet402") else None),
             "flags": [{"code": f, "severity": severity(f), "text": FLAG_TEXT.get(f, f)} for f in r["flags"]],
