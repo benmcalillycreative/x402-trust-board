@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "x402-payout-proof"
+version = "0.1.0"
+description = "Check that the wallet in a 402 belongs to the site your agent asked, before it pays. Works with AWS AgentCore payments."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [{ name = "Ben McAlilly", email = "ben@settlewatch.com" }]
+keywords = ["x402", "mpp", "agents", "payments", "agentcore", "payout-proof"]
+dependencies = []
+
+[project.optional-dependencies]
+agentcore = ["bedrock-agentcore>=1.30"]
+langgraph = ["bedrock-agentcore>=1.30", "langchain>=1.0", "langgraph>=1.0"]
+strands = ["bedrock-agentcore>=1.30", "strands-agents>=1.0"]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://settlewatch.com"
+Repository = "https://github.com/benmcalillycreative/x402-trust-board"
+Spec = "https://github.com/x402-foundation/x402/pull/4524"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/x402_payout_proof"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
