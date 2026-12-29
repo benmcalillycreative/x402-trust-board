@@ -21,6 +21,7 @@ Before your client signs a payment, the guard reads the seller's own DNS record 
 [Settle Watch](https://settlewatch.com/), decides on your side, and **stops the payment** when the answer is `avoid`:
 
 - the endpoint switched to a different wallet, or asks to be paid at a burn address
+- the payment request doesn't name a wallet at all
 - the address isn't in the payout proof the seller published (a hijacked server can change where money goes; it can't change the seller's DNS)
 - the seller's proof covers one network, say Base, and the payment is on another one your wallet can also sign for, say
   Polygon: that's how a hijacked server would get around the proof. `onUncovered: "allow"` turns this into `caution`. A

@@ -262,6 +262,13 @@ export function trustGuardHook(opts = {}) {
     }
     const payTo = selectedRequirements?.payTo;
     const target = parseTarget(url);
+    // No address, or something that isn't one: there's nobody to check, and an agent (or the model driving it) that
+    // fills one in from somewhere else would pay a wallet nobody looked at.
+    if (typeof payTo !== "string" || !payTo.trim()) {
+      const result = { url, host: target.host, verdict: "avoid", reasons: ["The payment request doesn't say which wallet gets paid."], pay_to: { address: null } };
+      o.onResult?.(result, await decided(result, "block", null, undefined, false));
+      return { abort: true, reason: new PaymentBlocked(result).message };
+    }
     // The seller's own DNS proof, read live (cached by TTL). A mismatch blocks without asking anyone else.
     // The quote's network decides its chain family: only proofs in that family can make a mismatch (spec 6.2).
     const live = o.dnsProofs && target ? await liveProof(target.host, asked, claimed, payTo, selectedRequirements?.network) : null;

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { x402Client } from "@x402/core/client";
 import { ProofCache, decide, reconcile } from "../proofs.js";
 import { verdict, parseTarget } from "../verdict.js";
-import { blockedBy, withTrustGuard } from "../index.js";
+import { blockedBy, trustGuardHook, withTrustGuard } from "../index.js";
 
 const A = "0x" + "a1".repeat(20), B = "0x" + "b2".repeat(20);
 const SOL = "7EqQdEULxWcraVx3mXKFjc84LhCkMGZCkRuDpvcMwJeK", MAIN = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -104,4 +104,19 @@ test("a stale board that still thinks the network is uncovered gives way to live
   const r = reconcile(board, { status: "match", outcome: "verified", level: "dns" });
   assert.equal(r.pay_to.uncovered, undefined);
   assert.ok(!r.reasons.some((x) => /covers/.test(x)));
+});
+
+test("a payment request that names no wallet is refused, whatever the options say", async () => {
+  const ok = { scheme: "exact", network: "eip155:8453", asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", amount: "1000" };
+  const seen = [];
+  const hook = trustGuardHook({ mode: "free", fetch: async () => { throw new Error("offline"); }, onUnknown: "allow", onError: "allow",
+    onProofMismatch: "allow", onUncovered: "allow", onResult: (r) => seen.push(r.verdict) });
+  for (const payTo of [undefined, null, "", "  ", 5, ["0xb0F1dB8AeDF5043493c405347167611dD0F0C391"], {}]) {
+    const r = { ...ok, payTo };
+    const out = await hook({ paymentRequired: { x402Version: 2, resource: { url: "https://api.example.com/x" }, accepts: [r] },
+      selectedRequirements: r, requestUrl: "https://api.example.com/x" });
+    assert.equal(out?.abort, true, JSON.stringify(payTo));
+    assert.match(out.reason, /doesn't say which wallet gets paid/);
+  }
+  assert.deepEqual([...new Set(seen)], ["avoid"]);
 });
