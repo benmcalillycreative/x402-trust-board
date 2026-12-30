@@ -134,7 +134,7 @@ class ProofChecker:
         if "." not in host or ":" in host or re.fullmatch(r"[0-9.]+", host):
             return None
         status, body = self._get(f"https://{host}/.well-known/x402-payto.json", {"Accept": "application/json"}, self._timeout)
-        if status == 429 or status >= 500:
+        if status in (402, 429) or status >= 500:  # a 402 on the proof file says nothing about whether there is one
             raise RuntimeError(f"the site answered HTTP {status} for its payout file")
         if status != 200 or body.lstrip()[:1] == b"<":  # many sites answer any path with their home page
             return None

@@ -106,7 +106,7 @@ def test_file_when_dns_is_not_an_option():
     ((200, b"<!doctype html><p>home"), "absent"), ((302, b""), "absent"), ((403, b""), "absent"),
     ((200, b"{nope"), "malformed"), ((200, b"[]"), "malformed"), ((200, b"[" * 60000), "malformed"),
     ((200, b" " * 70000 + b"{}"), "malformed"), ((200, b'{"domain":"else.example","payTo":[]}'), "malformed"),
-    ((503, b""), "unchecked"), (OSError("refused"), "unchecked"),
+    ((503, b""), "unchecked"), ((402, b"{}"), "unchecked"), (OSError("refused"), "unchecked"),
 ])
 def test_files_that_do_not_work(file, want):
     assert out(Net(file=file), A) == want
