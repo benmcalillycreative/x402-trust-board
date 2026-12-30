@@ -296,6 +296,80 @@ class UnknownStoppingPoint(unittest.TestCase):
              chain_sol.tracked_owners) = saved
 
 
+class NodeFaults(unittest.TestCase):
+    """-32019 "Failed to query long-term storage; please try again" stopped whole runs on December 29, 2026."""
+
+    def setUp(self):
+        self.saved = (chain_sol.urllib.request.urlopen, chain_sol.FAULT_WAIT, config.SOL_RPC_URLS, config.SOL_MIN_INTERVAL)
+        chain_sol.FAULT_WAIT = config.SOL_MIN_INTERVAL = 0
+        config.SOL_RPC_URLS = ["https://one.example", "https://two.example"]
+        chain_sol._state.update(last=0.0, next=0, cooldown={})
+        self.asked = []
+
+    def tearDown(self):
+        chain_sol.urllib.request.urlopen, chain_sol.FAULT_WAIT, config.SOL_RPC_URLS, config.SOL_MIN_INTERVAL = self.saved
+
+    def answer(self, reply):
+        import io
+
+        class Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def urlopen(req, timeout=None):
+            body = json.loads(req.data)
+            self.asked.append(req.full_url)
+            return Resp(json.dumps(reply(req.full_url, body["method"], body["params"])).encode())
+        chain_sol.urllib.request.urlopen = urlopen
+
+    FAULT = {"error": {"code": -32019, "message": "Failed to query long-term storage; please try again"}}
+
+    def test_the_next_node_is_asked(self):
+        self.answer(lambda url, m, p: self.FAULT if "one" in url else {"result": "ok"})
+        self.assertEqual(chain_sol.rpc("getTransaction", ["x"]), "ok")
+        self.assertEqual(self.asked, ["https://one.example", "https://two.example"])
+
+    def test_gives_up_on_one_request_after_two_rounds(self):
+        self.answer(lambda url, m, p: self.FAULT)
+        with self.assertRaises(chain_sol.Unanswered):
+            chain_sol.rpc("getTransaction", ["x"])
+        self.assertEqual(len(self.asked), 4)
+
+    def test_one_stuck_address_does_not_stop_the_others(self):
+        good, stuck = "GoodOwner", "BadOwner"  # the stuck one sorts first
+
+        def reply(url, method, params):
+            if method == "getTokenAccountsByOwner":
+                return {"result": {"value": [{"pubkey": params[0] + "Ata"}]}}
+            if method == "getSignaturesForAddress":
+                if params[0] == stuck + "Ata":
+                    return self.FAULT
+                return {"result": [{"signature": "s1", "blockTime": NOW - 60, "err": None}]}
+            return {"result": {"meta": {"err": None,
+                "preTokenBalances": [{"accountIndex": 0, "mint": MINT, "owner": "Payer", "uiTokenAmount": {"amount": "900"}}],
+                "postTokenBalances": [{"accountIndex": 0, "mint": MINT, "owner": "Payer", "uiTokenAmount": {"amount": "400"}},
+                                      {"accountIndex": 1, "mint": MINT, "owner": good, "uiTokenAmount": {"amount": "500"}}]},
+                "transaction": {"message": {"accountKeys": [{"pubkey": "PayerAta"}, {"pubkey": good + "Ata"}]}}}}
+        self.answer(reply)
+        owners, chain_sol.tracked_owners = chain_sol.tracked_owners, lambda conn: [stuck, good]
+        said = []
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                conn = db.connect(Path(d) / "t.db")
+                got = chain_sol.run(conn, log=said.append)
+                counted = chain_sol.summaries(conn)
+                conn.close()
+        finally:
+            chain_sol.tracked_owners = owners
+        self.assertFalse(got["finished"])
+        self.assertEqual(list(counted), [good])  # the stuck address shows no number rather than a wrong one
+        self.assertEqual(counted[good]["payments"], 1)
+        self.assertIn("1 put off", said[0])
+
+
 class NetworkErrors(unittest.TestCase):
     """A read timeout on one RPC must not end the Solana step. Before Python 3.10 a socket
     timeout ("The read operation timed out") is an OSError but not a TimeoutError."""
