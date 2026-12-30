@@ -179,3 +179,46 @@ test("a payout proof that disappeared: caution for a wallet it didn't list, noth
   assert.deepEqual([other.verdict, other.pay_to.contradicts_seller_proof, other.pay_to.proof_gone_since], ["avoid", true, undefined]);
   for (const status of ["none", "error"]) assert.equal(reconcile(v, { status }).pay_to.proof_gone_since, "2026-12-20T09:00:00Z");
 });
+
+const P = "https://api.example.com/buy";
+const near = "This exact URL isn't on the board.";
+
+test("a listing with something else after the ? says so before anything else", () => {
+  for (const asked of [`${P}?item=2`, P]) {
+    const v = verdict(T(asked), seller([ep(`${P}?item=1`, "A")]), A, "b");
+    assert.equal(v.match, "other_query");
+    assert.equal(v.verdict, "ok"); // a listing's query is often only an example, so this alone is no reason to stop
+    assert.ok(v.reasons[0].startsWith(near) && v.reasons[0].includes("?"));
+    assert.equal(v.endpoint.resource, `${P}?item=1`);
+  }
+});
+
+test("the exact listing, or the path listed with no query, needs no warning", () => {
+  const both = seller([ep(`${P}?item=1`, "F"), ep(`${P}?item=2`, "A")]);
+  const v = verdict(T(`${P}?item=2`), both, A, "b");
+  assert.equal(v.match, "exact");
+  assert.equal(v.endpoint.grade, "A");
+  for (const listed of [P, `${P}/`]) {
+    const w = verdict(T(`${P}?item=2`), seller([ep(`${P}?item=1`, "F"), ep(listed, "A")]), A, "b");
+    assert.equal(w.match, "exact");
+    assert.equal(w.endpoint.grade, "A");
+    assert.ok(!w.reasons.some((x) => x.startsWith(near)));
+  }
+});
+
+test("with several listings at the path, the answer uses the one with most against it", () => {
+  const f = [{ code: "wallet_switched", severity: "red", text: "Wallet switched" }];
+  const eps = [ep(`${P}?item=1`, "A"), ep(`${P}?item=2`, "B", f), ep(`${P}?item=3`, "F")];
+  for (const list of [eps, [...eps].reverse()]) {
+    assert.equal(verdict(T(`${P}?item=9`), seller(list), A, "b").verdict, "avoid");
+    assert.equal(verdict(T(`${P}?item=9`), seller(list.filter((e) => !e.flags.length)), A, "b").endpoint.grade, "F");
+  }
+});
+
+test("nothing at the path: the answer is about the seller, and says that first", () => {
+  const v = verdict(T("https://api.example.com/other"), seller([ep(P, "A")]), A, "b");
+  assert.equal(v.match, null);
+  assert.equal(v.endpoint, null);
+  assert.ok(v.reasons[0].startsWith(near));
+  assert.ok(!v.reasons.some((x) => x.includes("match its listing")));
+});

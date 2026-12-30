@@ -33,16 +33,27 @@ export function cleanName(s) {
   return t.length <= 60 ? t : `${t.slice(0, 59).trimEnd()}…`;
 }
 
-/** Find the endpoint record that matches the URL: exact, then without the query, then trailing slash. */
-export function findEndpoint(seller, target) {
+/**
+ * The board's record for the URL, and how close it is:
+ *   exact        this URL, or this path listed with nothing after the "?" (what follows is the buyer's own input)
+ *   other_query  the same path, listed only with something else after the "?". On some APIs that part decides what
+ *                you're buying, so the answer has to say so. With several to pick from, the one with most against it
+ *   null         nothing at this path: the answer is about the seller's other endpoints
+ */
+export function matchEndpoint(seller, target) {
   const eps = seller?.endpoints || [];
-  return (
-    eps.find((e) => e.resource === target.url) ||
-    eps.find((e) => e.resource === target.noQuery) ||
-    eps.find((e) => strip(e.resource.split("?")[0]) === strip(target.noQuery)) ||
-    null
-  );
+  const same = eps.filter((e) => strip(e.resource.split("?")[0]) === strip(target.noQuery));
+  const hit = eps.find((e) => e.resource === target.url) || eps.find((e) => e.resource === target.noQuery) ||
+    same.find((e) => !e.resource.includes("?"));
+  if (hit) return { endpoint: hit, match: "exact" };
+  if (!same.length) return { endpoint: null, match: null };
+  const count = (e, severity) => (e.flags || []).filter((f) => f.severity === severity).length;
+  const against = (e) => [count(e, RED), count(e, "warn"), "ABCDF".indexOf(e.grade || "C")];
+  const worse = (a, b) => { const x = against(a), y = against(b); const k = x.findIndex((n, i) => n !== y[i]); return k >= 0 && x[k] > y[k]; };
+  return { endpoint: same.reduce((a, b) => (worse(b, a) ? b : a)), match: "other_query" };
 }
+
+export const findEndpoint = (seller, target) => matchEndpoint(seller, target).endpoint;
 
 const EVM = /^0x[0-9a-fA-F]{40}$/;
 // The board stores every wallet in lower case, so its copies can only be compared that way. Capitals matter in
@@ -153,16 +164,21 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
       ...base,
       verdict: "unknown",
       reasons: ["This seller isn't in the x402 Bazaar, Circle's marketplace or the MPP directory, so the board has no history for it."],
+      match: null,
       endpoint: null,
       seller: null,
       pay_to: payTo ? { address: payTo, proven_by_seller: null, matches_listing: null, contradicts_seller_proof: false,
         history: "none" } : null,
     };
   }
-  const ep = findEndpoint(seller, target);
+  const { endpoint: ep, match } = matchEndpoint(seller, target);
   const pay = payToCheck(seller, ep, payTo, network);
   const flags = ep?.flags || [];
-  const reasons = [];
+  // First, so an agent reads it before anything that sounds like an answer about its own purchase.
+  const reasons = match === "exact" ? [] : [ep
+    ? "This exact URL isn't on the board. The closest listing has the same path with something different after the " +
+      "\"?\", so it may not be what you're buying. Check that before you pay."
+    : "This exact URL isn't on the board. This answer is about the seller's other endpoints, not the one you're about to pay."];
   let v = "ok";
   const red = flags.filter((f) => f.severity === RED);
   const warn = flags.filter((f) => f.severity === "warn");
@@ -206,7 +222,7 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
     const grade = ep ? ep.grade : seller.grade;
     if (!grade) {
       v = "caution";
-      reasons.push(ep ? "Not enough checks yet to grade this endpoint." : "This exact URL isn't graded; the seller's other endpoints are summarised instead.");
+      reasons.push(ep ? "Not enough checks yet to grade this endpoint." : "The seller's other endpoints aren't graded yet either.");
     } else if (grade === "D" || grade === "F") {
       v = "caution";
       reasons.push(`Graded ${grade}: it often fails to answer or is slow.`);
@@ -224,12 +240,13 @@ export function verdict(target, seller, payTo, board, now = Date.now(), network 
       ? "The board's data on this seller has no date, so it may be out of date."
       : `The board's data on this seller is ${ageHours} hours old (it normally refreshes every 6 hours).`);
   }
-  if (v === "ok") reasons.push("Answers reliably and its payment terms match its listing.");
+  if (v === "ok") reasons.push(ep ? "Answers reliably and its payment terms match its listing." : "The seller's other endpoints answer reliably.");
   if (seller.payout?.verified) reasons.push("The seller has published a signed proof of its payout address.");
   return {
     ...base,
     verdict: v,
     reasons,
+    match,
     endpoint: ep && {
       resource: ep.resource,
       grade: ep.grade,

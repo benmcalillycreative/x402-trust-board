@@ -6,6 +6,7 @@ export function openapi(env, origin, price) {
     properties: {
       verdict: { type: "string", enum: ["ok", "caution", "avoid", "unknown"] },
       reasons: { type: "array", items: { type: "string" } },
+      match: { type: ["string", "null"], enum: ["exact", "other_query", null], description: "How close the board's record is to the URL you asked about. other_query: the same path with something different after the ?. null: nothing at that path, so the answer is about the seller's other endpoints." },
       endpoint: { type: ["object", "null"] },
       seller: { type: ["object", "null"] },
       pay_to: { type: ["object", "null"] },
