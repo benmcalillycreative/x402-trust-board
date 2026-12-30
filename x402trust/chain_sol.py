@@ -60,13 +60,21 @@ class RateLimited(Exception):
     pass
 
 
+class Unanswered(Exception):
+    """Every node kept failing on this one request (its own storage trouble), while still answering others."""
+
+
+NODE_FAULTS = (-32019, -32603, -32004, -32005, -32014, -32016)  # the node's trouble, not the question's
+
+
 _state = {"last": 0.0, "next": 0, "cooldown": {}}
+FAULT_WAIT = 2  # seconds, times the number of faults so far on one request
 
 
 def rpc(method, params):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
     urls = list(dict.fromkeys(config.SOL_RPC_URLS))
-    waited = 0.0
+    waited, faults = 0.0, 0
     for _ in range(len(urls) * 4 + 10):
         now = time.monotonic()
         ready = [u for u in urls if _state["cooldown"].get(u, 0) <= now]
@@ -108,6 +116,14 @@ def rpc(method, params):
             if err.get("code") in (429, -32005) or any(w in msg for w in ("rate", "too many", "limit")):
                 _state["cooldown"][url] = time.monotonic() + 30
                 _state["next"] += 1
+                continue
+            if err.get("code") in NODE_FAULTS or "try again" in msg:
+                # "Failed to query long-term storage; please try again" (-32019): ask the next node, twice round.
+                faults += 1
+                if faults >= 2 * len(urls):
+                    raise Unanswered(err)
+                _state["next"] += 1
+                time.sleep(FAULT_WAIT * faults)
                 continue
             raise RuntimeError(err)
         return out.get("result")
@@ -229,7 +245,7 @@ def run(conn=None, log=print, budget_seconds=None):
     budget = budget_seconds if budget_seconds is not None else config.SOL_MAX_SECONDS
     since_t = time.time() - config.CHAIN_WINDOW_DAYS * 86400
     owners = tracked_owners(conn)
-    fetched = finished_n = missing = 0
+    fetched = finished_n = missing = unanswered = 0
     limited = None
     out_of_time = False
 
@@ -244,7 +260,12 @@ def run(conn=None, log=print, budget_seconds=None):
             row = conn.execute("SELECT accounts_at FROM sol_owners WHERE owner=?", (owner,)).fetchone()
             stale = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
             if not row or not row[0] or row[0] < stale:
-                res = rpc("getTokenAccountsByOwner", [owner, {"mint": USDC_MINT}, {"encoding": "jsonParsed"}])
+                try:
+                    res = rpc("getTokenAccountsByOwner", [owner, {"mint": USDC_MINT}, {"encoding": "jsonParsed"}])
+                except Unanswered:
+                    unanswered += 1  # this address waits for the next cycle; the others still get read
+                    out_of_time = True
+                    continue
                 for acc in (res or {}).get("value") or []:
                     conn.execute("INSERT OR IGNORE INTO sol_accounts (owner, account) VALUES (?, ?)",
                                  (owner, acc["pubkey"]))
@@ -264,7 +285,12 @@ def run(conn=None, log=print, budget_seconds=None):
                         opts["before"] = before
                     if newest:
                         opts["until"] = newest
-                    page = list_signatures(account, opts)
+                    try:
+                        page = list_signatures(account, opts)
+                    except Unanswered:
+                        unanswered += 1
+                        listed = False
+                        break
                     if page is NOT_FOUND:
                         missing += 1
                         if newest and not before:
@@ -309,7 +335,13 @@ def run(conn=None, log=print, budget_seconds=None):
                     ts = _iso(s.get("blockTime") or time.time())
                     value, payer = 0, None
                     if s.get("err") is None:
-                        tx = get_transaction(s["signature"])
+                        try:
+                            tx = get_transaction(s["signature"])
+                        except Unanswered:
+                            unanswered += 1
+                            complete = False
+                            out_of_time = True
+                            break
                         if tx is NOT_FOUND:
                             missing += 1
                             if (s.get("blockTime") or time.time()) > time.time() - RECHECK_SECONDS:
@@ -336,6 +368,7 @@ def run(conn=None, log=print, budget_seconds=None):
     conn.commit()
     log(f"Solana payments: {len(owners):,} addresses, {fetched:,} transactions read"
         + (f"; {missing:,} not served by any RPC" if missing else "")
+        + (f"; {unanswered:,} put off, every RPC failed on them" if unanswered else "")
         + ("; more next cycle" if out_of_time else "") + (f"; stopped early: {limited}" if limited else ""))
     return {"owners": len(owners), "fetched": fetched, "finished": not out_of_time and not limited}
 
